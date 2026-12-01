@@ -19,6 +19,7 @@ public class TeamspeakServerLaunchTests
     private readonly Mock<IProcessUtilities> _mockProcessUtilities = new();
     private readonly Mock<IVariablesService> _mockVariablesService = new();
     private readonly TaskCompletionSource<string> _launched = new();
+    private readonly TaskCompletionSource _loopReachedSync = new();
     private readonly TeamspeakManagerService _subject;
 
     public TeamspeakServerLaunchTests()
@@ -39,9 +40,12 @@ public class TeamspeakServerLaunchTests
                              )
                              .Returns(1234);
 
+        var mockTeamspeakService = new Mock<ITeamspeakService>();
+        mockTeamspeakService.Setup(x => x.Enabled).Callback(() => _loopReachedSync.TrySetResult()).Returns(false);
+
         _subject = new TeamspeakManagerService(
             mockQuery.Object,
-            new Mock<ITeamspeakService>().Object,
+            mockTeamspeakService.Object,
             new Mock<ITeamspeakGroupService>().Object,
             _mockProcessUtilities.Object,
             _mockVariablesService.Object,
@@ -49,22 +53,38 @@ public class TeamspeakServerLaunchTests
         );
     }
 
-    [Fact]
-    public async Task Loop_starts_a_missing_teamspeak_server_at_above_normal_priority()
+    [OsFact(windows: true)]
+    public async Task Loop_starts_a_missing_teamspeak_server_at_above_normal_priority_on_windows()
     {
-        var serverPath = OperatingSystem.IsWindows() ? "C:/Server/Teamspeak/ts3server.exe" : "/srv/teamspeak/ts3server";
         _mockVariablesService.Setup(x => x.GetVariable("TEAMSPEAK_SERVER_PATH"))
-                             .Returns(new DomainVariableItem { Key = "TEAMSPEAK_SERVER_PATH", Item = serverPath });
+                             .Returns(new DomainVariableItem { Key = "TEAMSPEAK_SERVER_PATH", Item = "C:/Server/Teamspeak/ts3server.exe" });
 
         _subject.Start();
         var launch = await _launched.Task.WaitAsync(TimeSpan.FromSeconds(5));
         _subject.Stop();
 
-        launch.Should()
-              .Be(
-                  OperatingSystem.IsWindows()
-                      ? "external: start \"\" /abovenormal \"C:/Server/Teamspeak/ts3server.exe\""
-                      : "managed: /srv/teamspeak/ts3server license_accepted=1 AboveNormal"
-              );
+        launch.Should().Be("external: start \"\" /abovenormal \"C:/Server/Teamspeak/ts3server.exe\"");
+    }
+
+    [OsFact(windows: false)]
+    public async Task Loop_never_starts_a_teamspeak_server_on_linux()
+    {
+        _subject.Start();
+        await _loopReachedSync.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        _subject.Stop();
+
+        _launched.Task.IsCompleted.Should().BeFalse();
+        _mockProcessUtilities.Verify(x => x.GetProcessesByName(It.IsAny<string>()), Times.Never);
+    }
+}
+
+public sealed class OsFactAttribute : FactAttribute
+{
+    public OsFactAttribute(bool windows)
+    {
+        if (OperatingSystem.IsWindows() != windows)
+        {
+            Skip = windows ? "The API starts the TeamSpeak server on Windows only" : "systemd owns the TeamSpeak server on Linux";
+        }
     }
 }
