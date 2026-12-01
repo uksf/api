@@ -1,1 +1,1 @@
-dotnet test -c Release full solution: 3603 passed, 3 skipped, 0 failed; pre-commit jb CleanupCode passed
+full suite 3603 passed on a9efcf75 content; workflow exercised by dev-linux-deploy tag run 46715799912
