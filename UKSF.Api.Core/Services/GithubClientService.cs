@@ -22,7 +22,7 @@ public class GithubClientService : IGithubClientService
     public GithubClientService(IOptions<AppSettings> options)
     {
         var appSettings = options.Value;
-        _appPrivateKey = appSettings.Secrets.Github.AppPrivateKey;
+        _appPrivateKey = appSettings.Secrets.Github.ResolveAppPrivateKey();
     }
 
     public async Task<GitHubClient> GetAuthenticatedClient()
