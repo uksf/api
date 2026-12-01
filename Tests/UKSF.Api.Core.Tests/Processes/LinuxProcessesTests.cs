@@ -76,6 +76,29 @@ public class LinuxProcessesTests : IDisposable
     }
 
     [Fact]
+    public void UnitSpec_is_workdir_log_and_command_each_ended_by_nul()
+    {
+        LinuxProcesses.UnitSpec(
+                          "/srv/arma/dev",
+                          "/srv/p/x.rpt",
+                          "/srv/arma/dev/arma3server_x64",
+                          ["-password=$(touch x)", "-port=2302"],
+                          ProcessPriorityClass.AboveNormal
+                      )
+                      .Should()
+                      .Be("/srv/arma/dev\0/srv/p/x.rpt\0nice\0-n\0-5\0/srv/arma/dev/arma3server_x64\0-password=$(touch x)\0-port=2302\0");
+    }
+
+    [Fact]
+    public void UnitInstance_is_a_name_the_polkit_rule_allows()
+    {
+        var instance = LinuxProcesses.UnitInstance(Now, Guid.Parse("0123456789abcdef0123456789abcdef"));
+
+        instance.Should().Be("20261110170509042-01234567");
+        $"uksf-arma@{instance}.service".Should().MatchRegex("^uksf-arma@[A-Za-z0-9_-]+\\.service$");
+    }
+
+    [Fact]
     public void LaunchDetached_passes_shell_metacharacters_literally()
     {
         if (!OperatingSystem.IsLinux())
@@ -90,7 +113,12 @@ public class LinuxProcessesTests : IDisposable
         File.SetUnixFileMode(printer, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var profiles = Path.Combine(_procRoot, "my profiles");
 
-        var pid = LinuxProcesses.LaunchDetached(printer, $"\"-password=$(touch {marker})\" -x=`id`;$HOME&* -profiles=\"{profiles}\"", ProcessPriorityClass.Normal, Now);
+        var pid = LinuxProcesses.LaunchDetached(
+            printer,
+            $"\"-password=$(touch {marker})\" -x=`id`;$HOME&* -profiles=\"{profiles}\"",
+            ProcessPriorityClass.Normal,
+            Now
+        );
         Process.GetProcessById(pid).WaitForExit(5000);
 
         File.Exists(marker).Should().BeFalse();

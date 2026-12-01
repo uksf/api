@@ -6,6 +6,7 @@ namespace UKSF.Api.Core.Processes;
 public static class LinuxProcesses
 {
     private const string RedirectAndExec = "log=\"$1\"; shift; exec \"$@\" < /dev/null >> \"$log\" 2>&1";
+    private const string UnitSpecDirectory = "/run/uksf-arma";
 
     public static int LaunchDetached(string executable, string arguments, ProcessPriorityClass priority, DateTime now)
     {
@@ -13,6 +14,11 @@ public static class LinuxProcesses
         var argv = SplitArguments(arguments);
         var logPath = LogPath(executable, argv, now);
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
+
+        if (Directory.Exists(UnitSpecDirectory))
+        {
+            return LaunchUnit(UnitInstance(now, Guid.NewGuid()), UnitSpec(workingDirectory, logPath, executable, argv, priority));
+        }
 
         var startInfo = new ProcessStartInfo("setsid") { WorkingDirectory = workingDirectory, UseShellExecute = false };
         foreach (var argument in SetsidArguments(executable, argv, logPath, priority))
@@ -26,25 +32,71 @@ public static class LinuxProcesses
 
     public static IReadOnlyList<string> SetsidArguments(string executable, IReadOnlyList<string> argv, string logPath, ProcessPriorityClass priority)
     {
-        string[] command = [executable, .. argv];
-        if (NiceValue(priority) is { } niceness)
+        return ["sh", "-c", RedirectAndExec, "sh", logPath, .. Command(executable, argv, priority)];
+    }
+
+    public static string UnitSpec(string workingDirectory, string logPath, string executable, IReadOnlyList<string> argv, ProcessPriorityClass priority)
+    {
+        return string.Concat(new[] { workingDirectory, logPath }.Concat(Command(executable, argv, priority)).Select(value => value + '\0'));
+    }
+
+    public static string UnitInstance(DateTime now, Guid id) => $"{now:yyyyMMddHHmmssfff}-{id:N}"[..26];
+
+    private static int LaunchUnit(string instance, string spec)
+    {
+        File.WriteAllText(Path.Combine(UnitSpecDirectory, instance), spec);
+        var unit = $"uksf-arma@{instance}.service";
+        Systemctl("start", unit);
+        var processId = int.Parse(Systemctl("show", "-P", "MainPID", unit));
+        return processId > 0 ? processId : throw new InvalidOperationException($"{unit} started but has no main process");
+    }
+
+    private static string Systemctl(params string[] arguments)
+    {
+        var startInfo = new ProcessStartInfo("systemctl")
         {
-            command = ["nice", "-n", niceness.ToString(), .. command];
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false
+        };
+        foreach (var argument in arguments)
+        {
+            startInfo.ArgumentList.Add(argument);
         }
 
-        return ["sh", "-c", RedirectAndExec, "sh", logPath, .. command];
+        using var process = Process.Start(startInfo)!;
+        var output = process.StandardOutput.ReadToEndAsync();
+        var error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(TimeSpan.FromSeconds(30)))
+        {
+            process.Kill();
+            throw new TimeoutException($"systemctl {string.Join(' ', arguments)} did not finish in 30 seconds");
+        }
+
+        if (process.ExitCode != 0)
+        {
+            throw new InvalidOperationException($"systemctl {string.Join(' ', arguments)} failed: {error.Result.Trim()}");
+        }
+
+        return output.Result.Trim();
+    }
+
+    private static string[] Command(string executable, IReadOnlyList<string> argv, ProcessPriorityClass priority)
+    {
+        string[] command = [executable, .. argv];
+        return NiceValue(priority) is { } niceness ? ["nice", "-n", niceness.ToString(), .. command] : command;
     }
 
     private static int? NiceValue(ProcessPriorityClass priority)
     {
         return priority switch
         {
-            ProcessPriorityClass.Idle => 19,
+            ProcessPriorityClass.Idle        => 19,
             ProcessPriorityClass.BelowNormal => 10,
             ProcessPriorityClass.AboveNormal => -5,
-            ProcessPriorityClass.High => -10,
-            ProcessPriorityClass.RealTime => -20,
-            _ => null
+            ProcessPriorityClass.High        => -10,
+            ProcessPriorityClass.RealTime    => -20,
+            _                                => null
         };
     }
 
