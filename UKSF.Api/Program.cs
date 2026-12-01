@@ -14,9 +14,6 @@ using UKSF.Api.Integrations.Teamspeak;
 using UKSF.Api.Middleware;
 using UKSF.Api.Modpack;
 
-var developmentOrigins = new[] { "http://localhost:4200", "http://localhost:4300", "https://dev.uk-sf.co.uk", "https://api-dev.uk-sf.co.uk" };
-var productionOrigins = new[] { "https://uk-sf.co.uk", "https://api.uk-sf.co.uk" };
-
 WebApplicationBuilder builder;
 if (WindowsServiceHelpers.IsWindowsService())
 {
@@ -47,12 +44,12 @@ builder.Services.AddCors(options =>
                    {
                        var appSettings = new AppSettings();
                        builder.Configuration.GetSection(nameof(AppSettings)).Bind(appSettings);
-                       var origins = appSettings.Environment switch
+                       var origins = appSettings.CorsOrigins();
+                       if (origins.Length == 0)
                        {
-                           "Development" => developmentOrigins,
-                           "Production"  => productionOrigins,
-                           _             => throw new InvalidOperationException($"Invalid environment {appSettings.Environment}")
-                       };
+                           throw new InvalidOperationException($"No CORS origins for environment {appSettings.Environment}");
+                       }
+
                        policy.AllowAnyMethod().AllowAnyHeader().WithOrigins(origins).AllowCredentials();
                    }
                );

@@ -12,7 +12,19 @@ public class CorsMiddlewareTests
 {
     private static CorsMiddleware CreateMiddleware(string environment = "Development")
     {
-        var appSettings = new AppSettings { Environment = environment };
+        var appSettings = environment == "Production"
+            ? new AppSettings
+            {
+                Environment = environment,
+                WebUrl = "https://uk-sf.co.uk",
+                ApiUrl = "https://api.uk-sf.co.uk"
+            }
+            : new AppSettings
+            {
+                Environment = environment,
+                WebUrl = "https://dev.uk-sf.co.uk",
+                ApiUrl = "https://api-dev.uk-sf.co.uk"
+            };
         return new CorsMiddleware(Options.Create(appSettings));
     }
 
@@ -142,6 +154,17 @@ public class CorsMiddlewareTests
         await middleware.InvokeAsync(context, _ => Task.CompletedTask);
 
         context.Response.Headers["Access-Control-Allow-Origin"].ToString().Should().Be(origin);
+    }
+
+    [Fact]
+    public async Task InvokeAsync_HubPath_ProductionDoesNotAllowDevelopmentOrigin()
+    {
+        var middleware = CreateMiddleware("Production");
+        var context = CreateContext("/hub/test", "https://dev.uk-sf.co.uk");
+
+        await middleware.InvokeAsync(context, _ => Task.CompletedTask);
+
+        context.Response.Headers.ContainsKey("Access-Control-Allow-Origin").Should().BeFalse();
     }
 
     [Fact]

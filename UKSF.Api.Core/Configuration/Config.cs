@@ -11,6 +11,22 @@ public class AppSettings
     public ConnectionStringsConfig ConnectionStrings { get; set; }
     public SecretsConfig Secrets { get; set; }
 
+    public string[] CorsOrigins()
+    {
+        string[] localFrontends = Environment switch
+        {
+            "Development" => ["http://localhost:4200", "http://localhost:4300"],
+            "Production"  => [],
+            _             => null
+        };
+        if (localFrontends is null)
+        {
+            return [];
+        }
+
+        return localFrontends.Concat(new[] { WebUrl, ApiUrl }.Where(url => !string.IsNullOrWhiteSpace(url)).Select(url => url.TrimEnd('/'))).ToArray();
+    }
+
     public class ConnectionStringsConfig
     {
         public string Database { get; set; }
