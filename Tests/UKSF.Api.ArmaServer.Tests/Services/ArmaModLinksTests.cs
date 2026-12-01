@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using FluentAssertions;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
@@ -109,5 +110,74 @@ public class ArmaModLinksTests : IDisposable
         GameServerMod[] mods = [new() { Name = "@CBA_A3", Path = Path.Combine(_repo, "@CBA_A3") }];
 
         ArmaModLinks.FormatMods(mods, () => _server, false).Should().MatchRegex("^modlinks/[0-9a-f]{12}/@CBA_A3;$");
+    }
+
+    [Fact]
+    public void LaunchPath_OnLinux_LowercasesAddonsBeforeLaunch()
+    {
+        WriteAddon(_server, "@JBad", "Addons", "Afghan_Houses.pbo");
+
+        ArmaModLinks.LaunchPath(_server, Path.Combine(_server, "@JBad"), false).Should().Be("@JBad");
+
+        Names(Path.Combine(_server, "@JBad")).Should().Equal("addons");
+        Names(Path.Combine(_server, "@JBad", "addons")).Should().Equal("afghan_houses.pbo");
+    }
+
+    [Fact]
+    public void LaunchPath_OnWindows_LeavesAddonCaseAlone()
+    {
+        WriteAddon(_server, "@JBad", "Addons", "Afghan_Houses.pbo");
+
+        ArmaModLinks.LaunchPath(_server, Path.Combine(_server, "@JBad"), true);
+
+        Names(Path.Combine(_server, "@JBad")).Should().Equal("Addons");
+        Names(Path.Combine(_server, "@JBad", "Addons")).Should().Equal("Afghan_Houses.pbo");
+    }
+
+    [Fact]
+    public void FormatMods_OnLinux_LowercasesModsGivenRelativeToServer()
+    {
+        WriteAddon(_server, "@ocap", "addons", "OCAP_Main.pbo");
+        GameServerMod[] mods =
+        [
+            new()
+            {
+                Name = "@ocap",
+                Path = Path.Combine(_server, "@ocap"),
+                PathRelativeToServerExecutable = "@ocap"
+            }
+        ];
+
+        ArmaModLinks.FormatMods(mods, () => _server, false).Should().Be("@ocap;");
+
+        Names(Path.Combine(_server, "@ocap", "addons")).Should().Equal("ocap_main.pbo");
+    }
+
+    [Fact]
+    public void FormatServerMods_OnLinux_LowercasesAndJoinsNames()
+    {
+        WriteAddon(_server, "@KAT", "Addons", "KAT_Main.pbo");
+        GameServerMod[] mods = [new() { Name = "@KAT", Path = Path.Combine(_server, "@KAT") }];
+
+        ArmaModLinks.FormatServerMods(mods, false).Should().Be("@KAT;");
+
+        Names(Path.Combine(_server, "@KAT", "addons")).Should().Equal("kat_main.pbo");
+    }
+
+    [Fact]
+    public void FormatServerMods_Empty_ReturnsEmpty()
+    {
+        ArmaModLinks.FormatServerMods([], false).Should().BeEmpty();
+    }
+
+    private static void WriteAddon(string root, string mod, string addons, string file)
+    {
+        Directory.CreateDirectory(Path.Combine(root, mod, addons));
+        File.WriteAllText(Path.Combine(root, mod, addons, file), "pbo");
+    }
+
+    private static string[] Names(string directory)
+    {
+        return Directory.EnumerateFileSystemEntries(directory).Select(Path.GetFileName).ToArray();
     }
 }

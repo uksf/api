@@ -2,10 +2,10 @@ using System;
 using System.IO;
 using System.Linq;
 using FluentAssertions;
-using UKSF.Api.Modpack.BuildProcess.Steps.Common;
+using UKSF.Api.ArmaServer.Services;
 using Xunit;
 
-namespace UKSF.Api.Modpack.Tests;
+namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public class AddonFileCaseTests : IDisposable
 {

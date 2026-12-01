@@ -16,7 +16,23 @@ public static class ArmaModLinks
         }
 
         var directory = windows ? string.Empty : serverDirectory();
-        return $"{string.Join(";", mods.Select(x => x.PathRelativeToServerExecutable ?? LaunchPath(directory, x.Path, windows)))};";
+        return
+            $"{string.Join(";", mods.Select(x => x.PathRelativeToServerExecutable is { } relative ? Prepared(x.Path, relative, windows) : LaunchPath(directory, x.Path, windows)))};";
+    }
+
+    public static string FormatServerMods(IReadOnlyCollection<GameServerMod> mods, bool windows)
+    {
+        return mods.Count == 0 ? string.Empty : $"{string.Join(";", mods.Select(x => Prepared(x.Path, x.Name, windows)))};";
+    }
+
+    private static string Prepared(string modPath, string launchPath, bool windows)
+    {
+        if (!windows && !string.IsNullOrEmpty(modPath))
+        {
+            AddonFileCase.LowercaseMod(modPath);
+        }
+
+        return launchPath;
     }
 
     public static string LaunchPath(string serverDirectory, string modPath, bool windows)
@@ -27,6 +43,7 @@ public static class ArmaModLinks
         }
 
         var mod = Path.TrimEndingDirectorySeparator(Path.GetFullPath(modPath));
+        AddonFileCase.LowercaseMod(mod);
         var relative = Path.GetRelativePath(serverDirectory, mod);
         if (!relative.StartsWith("..", StringComparison.Ordinal) && !Path.IsPathRooted(relative))
         {

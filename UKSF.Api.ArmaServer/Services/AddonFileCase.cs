@@ -1,4 +1,4 @@
-namespace UKSF.Api.Modpack.BuildProcess.Steps.Common;
+namespace UKSF.Api.ArmaServer.Services;
 
 public static class AddonFileCase
 {
@@ -21,15 +21,25 @@ public static class AddonFileCase
         return Path.Join(parts);
     }
 
+    private static readonly Lock RenameLock = new();
+
     public static List<string> LowercaseAddons(string repoPath)
     {
-        List<string> renamed = [];
-        foreach (var modFolder in new DirectoryInfo(repoPath).EnumerateDirectories("@*"))
+        return new DirectoryInfo(repoPath).EnumerateDirectories("@*").SelectMany(x => LowercaseMod(x.FullName)).ToList();
+    }
+
+    public static List<string> LowercaseMod(string modPath)
+    {
+        lock (RenameLock)
         {
-            var addonsFolder = modFolder.EnumerateDirectories().SingleOrDefault(x => x.Name.Equals("addons", StringComparison.OrdinalIgnoreCase));
+            var modFolder = new DirectoryInfo(modPath);
+            List<string> renamed = [];
+            var addonsFolder = modFolder.Exists
+                ? modFolder.EnumerateDirectories().SingleOrDefault(x => x.Name.Equals("addons", StringComparison.OrdinalIgnoreCase))
+                : null;
             if (addonsFolder == null)
             {
-                continue;
+                return renamed;
             }
 
             var addonsPath = Path.Join(modFolder.FullName, "addons");
@@ -56,9 +66,9 @@ public static class AddonFileCase
                 MoveCaseOnly(file.FullName, target, (from, to) => File.Move(from, to));
                 renamed.Add(Path.Join(modFolder.Name, "addons", lowerName));
             }
-        }
 
-        return renamed;
+            return renamed;
+        }
     }
 
     private static void MoveCaseOnly(string from, string to, Action<string, string> move)

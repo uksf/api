@@ -274,7 +274,7 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
 
     private static string FormatGameServerServerMods(DomainGameServer gameServer)
     {
-        return gameServer.ServerMods.Count > 0 ? $"{string.Join(";", gameServer.ServerMods.Select(x => x.Name))};" : string.Empty;
+        return ArmaModLinks.FormatServerMods(gameServer.ServerMods, OperatingSystem.IsWindows());
     }
 
     private string GetGameServerProfilesPath(string profile)
