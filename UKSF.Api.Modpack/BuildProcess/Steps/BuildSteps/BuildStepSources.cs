@@ -28,9 +28,7 @@ public class BuildStepSources : GitBuildStep
             throw new Exception($"{displayName} source directory does not exist. {displayName} should be cloned before running a build.");
         }
 
-        var releasePath = Path.Join(GetBuildSourcesPath(), modName, ".hemttout", "release");
         var repoPath = Path.Join(GetBuildEnvironmentPath(), "Repo", repoName);
-        DirectoryInfo release = new(releasePath);
         DirectoryInfo repo = new(repoPath);
 
         var gitCommand = GitService.CreateGitCommand().WithWorkingDirectory(path).WithCancellationToken(CancellationTokenSource.Token);
@@ -46,15 +44,15 @@ public class BuildStepSources : GitBuildStep
         await quietGitCommand.Execute($"checkout -t origin/{branchName}");
         await quietGitCommand.Execute($"checkout {branchName}");
 
-        var before = await gitCommand.Execute("rev-parse HEAD");
         await gitCommand.Execute("pull");
-        var after = await gitCommand.Execute("rev-parse HEAD");
+        var head = (await gitCommand.Execute("rev-parse HEAD")).Trim();
+        var released = HemttReleaseMarker.Read(path);
 
         var forceBuild = GetEnvironmentVariable<bool>($"{modName}_updated");
         bool updated;
-        if (!release.Exists || !repo.Exists)
+        if (!repo.Exists)
         {
-            StepLogger.Log("No release or repo directory, will build");
+            StepLogger.Log("No repo directory, will build");
             updated = true;
         }
         else if (forceBuild)
@@ -62,13 +60,19 @@ public class BuildStepSources : GitBuildStep
             StepLogger.Log("Force build");
             updated = true;
         }
+        else if (released is null)
+        {
+            StepLogger.Log("No completed release for this source, will build");
+            updated = true;
+        }
         else
         {
-            StepLogger.Log($"{before[..7]} vs {after[..7]}");
-            updated = !string.Equals(before, after);
+            StepLogger.Log($"Released {released[..Math.Min(7, released.Length)]} vs {head[..7]}");
+            updated = !string.Equals(released, head);
         }
 
         SetEnvironmentVariable($"{modName}_updated", updated);
+        SetEnvironmentVariable($"{modName}_commit", head);
         StepLogger.LogSurround($"Checked out latest {displayName}{(updated ? "" : " (No Changes)")}");
     }
 

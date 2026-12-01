@@ -54,6 +54,7 @@ public class BuildStepBuildAcreProcessTests : IDisposable
 
     private string AcreRoot => Path.Combine(_root, "sources", "acre");
     private string Extensions => Path.Combine(AcreRoot, "extensions");
+    private string Marker => Path.Combine(AcreRoot, ".hemttout", "uksf-release-commit");
 
     public void Dispose()
     {
@@ -101,6 +102,31 @@ public class BuildStepBuildAcreProcessTests : IDisposable
     }
 
     [Fact]
+    public async Task Process_Should_RecordTheReleasedCommit_When_HemttSucceeds()
+    {
+        var step = CreateStep(true);
+        await step.Setup();
+        await step.Process();
+
+        File.ReadAllText(Marker).Should().Be("abc1234def");
+    }
+
+    [Fact]
+    public async Task Process_Should_RemoveTheOldReleaseRecord_When_HemttFails()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Marker)!);
+        File.WriteAllText(Marker, "0000000old");
+        var step = CreateStep(true);
+        await step.Setup();
+        _hemttExitCode = 1;
+
+        var act = () => step.Process();
+
+        await act.Should().ThrowAsync<Exception>();
+        File.Exists(Marker).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Process_Should_OnlyCopyRelease_When_AcreDidNotChange()
     {
         var addons = Path.Join(AcreRoot, ".hemttout", "release", "addons");
@@ -131,7 +157,7 @@ public class BuildStepBuildAcreProcessTests : IDisposable
             Id = "test-build",
             Environment = GameEnvironment.Development,
             BuildNumber = 1,
-            EnvironmentVariables = new Dictionary<string, object> { ["acre_updated"] = acreUpdated }
+            EnvironmentVariables = new Dictionary<string, object> { ["acre_updated"] = acreUpdated, ["acre_commit"] = "abc1234def" }
         };
 
         step.Init(

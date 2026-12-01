@@ -33,7 +33,7 @@ public class BuildStepBuildAcre : ModBuildStep
             StepLogger.LogSurround("Built ACRE extensions");
 
             StepLogger.LogSurround("\nRunning hemtt release...");
-            await RunHemttRelease(rootPath, TimeSpan.FromMinutes(10));
+            await RunHemttRelease(ModName, rootPath, TimeSpan.FromMinutes(10));
             StepLogger.LogSurround("Hemtt release complete");
         }
 

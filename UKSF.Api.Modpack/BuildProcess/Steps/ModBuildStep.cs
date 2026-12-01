@@ -20,8 +20,15 @@ public class ModBuildStep : FileBuildStep
         return $"{arguments} -v";
     }
 
-    internal Task RunHemttRelease(string rootPath, TimeSpan timeout)
+    internal async Task RunHemttRelease(string modName, string rootPath, TimeSpan timeout)
     {
-        return RunProcess(rootPath, Hemtt, HemttCommand("release --no-archive"), (int)timeout.TotalMilliseconds, true, redirectStderrToOutput: true);
+        HemttReleaseMarker.Clear(rootPath);
+        await RunProcess(rootPath, Hemtt, HemttCommand("release --no-archive"), (int)timeout.TotalMilliseconds, true, redirectStderrToOutput: true);
+
+        var commit = GetEnvironmentVariable<string>($"{modName}_commit");
+        if (!string.IsNullOrEmpty(commit))
+        {
+            HemttReleaseMarker.Write(rootPath, commit);
+        }
     }
 }

@@ -53,11 +53,11 @@ public class BuildStepSourcesTests : IDisposable
     }
 
     [Fact]
-    public async Task Process_Should_MarkUnchangedModsNotUpdated_When_HemttReleaseExists()
+    public async Task Process_Should_MarkModsNotUpdated_When_TheirLastCompletedReleaseIsTheCurrentHead()
     {
         foreach (var mod in StaticMods)
         {
-            Directory.CreateDirectory(Path.Combine(_root, "sources", mod, ".hemttout", "release"));
+            WriteMarker(mod, Head);
         }
 
         var build = await RunStep();
@@ -66,15 +66,44 @@ public class BuildStepSourcesTests : IDisposable
     }
 
     [Fact]
-    public async Task Process_Should_MarkModUpdated_When_OnlyALegacyReleaseFolderExists()
+    public async Task Process_Should_MarkModUpdated_When_AReleaseFolderExistsWithoutACompletedRelease()
     {
-        Directory.CreateDirectory(Path.Combine(_root, "sources", "ace", ".hemttout", "release"));
-        Directory.CreateDirectory(Path.Combine(_root, "sources", "uksf_air", ".hemttout", "release"));
-        Directory.CreateDirectory(Path.Combine(_root, "sources", "acre", "release", "@acre2"));
+        WriteMarker("ace", Head);
+        WriteMarker("uksf_air", Head);
+        Directory.CreateDirectory(Path.Combine(_root, "sources", "acre", ".hemttout", "release", "addons"));
 
         var build = await RunStep();
 
         build.EnvironmentVariables.Should().Contain("acre_updated", true).And.Contain("ace_updated", false);
+    }
+
+    [Fact]
+    public async Task Process_Should_MarkModUpdated_When_ItsLastCompletedReleaseIsAnOlderCommit()
+    {
+        WriteMarker("ace", "fedcba9876543210");
+        WriteMarker("acre", Head);
+        WriteMarker("uksf_air", Head);
+
+        var build = await RunStep();
+
+        build.EnvironmentVariables.Should().Contain("ace_updated", true).And.Contain("acre_updated", false);
+    }
+
+    [Fact]
+    public async Task Process_Should_RecordTheCheckedOutHeadForEachMod()
+    {
+        var build = await RunStep();
+
+        build.EnvironmentVariables.Should().Contain("ace_commit", Head).And.Contain("acre_commit", Head).And.Contain("uksf_air_commit", Head);
+    }
+
+    private const string Head = "0123456789abcdef";
+
+    private void WriteMarker(string mod, string commit)
+    {
+        var hemttout = Path.Combine(_root, "sources", mod, ".hemttout");
+        Directory.CreateDirectory(Path.Combine(hemttout, "release"));
+        File.WriteAllText(Path.Combine(hemttout, "uksf-release-commit"), commit);
     }
 
     private void SetVariable(string key, object value)
