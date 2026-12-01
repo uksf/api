@@ -13,7 +13,7 @@ public class VariablesServiceForcedFeatureTests
 
     private VariablesService CreateSubject(string? disabledFeatures, string? forcedOnFeatures, bool verifyMode)
     {
-        return new VariablesService(_context.Object, new FeatureOverrides(disabledFeatures, forcedOnFeatures, verifyMode));
+        return new VariablesService(_context.Object, new FeatureOverrides(disabledFeatures, forcedOnFeatures, verifyMode), VariableOverrides.FromEntries([]));
     }
 
     private void GivenStoredFeature(string featureKey, bool enabled)

@@ -103,6 +103,7 @@ public static class ApiSharedExtensions
             return services.AddSingleton<IScheduledActionFactory, ScheduledActionFactory>()
                            .AddSingleton<ISchedulerService, SchedulerService>()
                            .AddSingleton(FeatureOverrides.FromEnvironment())
+                           .AddSingleton(VariableOverrides.FromEnvironment())
                            .AddSingleton(VerifyMode.FromEnvironment())
                            .AddSingleton<IVariablesService, VariablesService>()
                            .AddSingleton<IStaticVariablesService, StaticVariablesService>()
