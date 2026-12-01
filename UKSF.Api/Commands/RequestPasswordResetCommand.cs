@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Options;
 using UKSF.Api.Core;
+using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Commands;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Queries;
@@ -21,7 +23,7 @@ public class RequestPasswordResetCommand(
     IConfirmationCodeService confirmationCodeService,
     ISendTemplatedEmailCommand sendTemplatedEmailCommand,
     IUksfLogger logger,
-    IHostEnvironment currentEnvironment
+    IOptions<AppSettings> appSettings
 ) : IRequestPasswordResetCommand
 {
     public async Task ExecuteAsync(RequestPasswordResetCommandArgs args)
@@ -33,7 +35,7 @@ public class RequestPasswordResetCommand(
         }
 
         var code = await confirmationCodeService.CreateConfirmationCode(account.Id);
-        var url = BuildResetUrl(code);
+        var url = appSettings.Value.WebLink($"login?reset={code}");
         await sendTemplatedEmailCommand.ExecuteAsync(
             new SendTemplatedEmailCommandArgs(
                 account.Email,
@@ -44,10 +46,5 @@ public class RequestPasswordResetCommand(
         );
 
         logger.LogAudit($"Password reset request made for {account.Id}", account.Id);
-    }
-
-    private string BuildResetUrl(string code)
-    {
-        return currentEnvironment.IsDevelopment() ? $"http://localhost:4200/login?reset={code}" : $"https://uk-sf.co.uk/login?reset={code}";
     }
 }

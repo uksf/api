@@ -4,9 +4,11 @@ using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using Moq;
 using UKSF.Api.Core.Commands;
+using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Models;
@@ -51,7 +53,8 @@ public class NotificationsServiceTests
             _mockObjectIdConversionService.Object,
             _mockEventBus.Object,
             _mockVariablesService.Object,
-            _mockLogger.Object
+            _mockLogger.Object,
+            Options.Create(new AppSettings { WebUrl = "https://new.uk-sf.co.uk/" })
         );
     }
 
@@ -79,6 +82,40 @@ public class NotificationsServiceTests
         var act = () => _subject.Add(notification);
 
         act.Should().NotThrow();
+    }
+
+    [Fact]
+    public async Task Add_ShouldLinkToConfiguredWebUrl_InEmailAndTeamspeak()
+    {
+        var account = new DomainAccount
+        {
+            Id = "user1",
+            Email = "user@example.com",
+            MembershipState = MembershipState.Member,
+            TeamspeakIdentities = [7],
+            Settings = new AccountSettings { NotificationsEmail = true, NotificationsTeamspeak = true }
+        };
+        _mockAccountContext.Setup(x => x.GetSingle("user1")).Returns(account);
+        string emailMessage = null;
+        _mockSendEmailCommand.Setup(x => x.ExecuteAsync(It.IsAny<SendTemplatedEmailCommandArgs>()))
+                             .Callback<SendTemplatedEmailCommandArgs>(a => emailMessage = a.Substitutions["message"])
+                             .Returns(Task.CompletedTask);
+        var teamspeakSent = new TaskCompletionSource<string>();
+        _mockEventBus.Setup(x => x.Send(It.IsAny<TeamspeakMessageEventData>(), It.IsAny<string>()))
+                     .Callback<EventData, string>((data, _) => teamspeakSent.TrySetResult(((TeamspeakMessageEventData)data).Message));
+
+        _subject.Add(
+            new DomainNotification
+            {
+                Owner = "user1",
+                Message = "Hi",
+                Link = "/command/requests"
+            }
+        );
+
+        var teamspeakMessage = await teamspeakSent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        emailMessage.Should().Be("Hi<br><a href='https://new.uk-sf.co.uk/command/requests'>https://new.uk-sf.co.uk/command/requests</a>");
+        teamspeakMessage.Should().Be("Hi\n[url]https://new.uk-sf.co.uk/command/requests[/url]");
     }
 
     [Fact]

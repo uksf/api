@@ -1,4 +1,6 @@
 using System.Text;
+using Microsoft.Extensions.Options;
+using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Integrations.Discord.Services;
@@ -11,6 +13,7 @@ namespace UKSF.Api.Modpack.BuildProcess.Steps.ReleaseSteps;
 public class BuildStepNotify : BuildStep
 {
     public const string Name = "Notify";
+    private AppSettings _appSettings;
     private IClock _clock;
     private IDiscordMessageService _discordMessageService;
     private IDiscordTextService _discordTextService;
@@ -23,6 +26,7 @@ public class BuildStepNotify : BuildStep
         _discordMessageService = ServiceProvider.GetService<IDiscordMessageService>();
         _releaseService = ServiceProvider.GetService<IReleaseService>();
         _clock = ServiceProvider.GetService<IClock>();
+        _appSettings = ServiceProvider.GetService<IOptions<AppSettings>>().Value;
 
         _tagEveryone = VariablesService.GetVariable("MODPACK_NOTIFY_TAG_EVERYONE").AsBoolWithDefault(false);
 
@@ -50,7 +54,7 @@ public class BuildStepNotify : BuildStep
         changelog = changelog.Replace("SR3 - Development Team", "*SR3 - Development Team*");
 
         return new StringBuilder().Append($"Modpack Update - {release.Version}")
-                                  .Append($"\nChangelog: <https://uk-sf.co.uk/modpack/releases?version={release.Version}>")
+                                  .Append($"\nChangelog: <{_appSettings.WebLink($"modpack/releases?version={release.Version}")}>")
                                   .Append($"\n\n{changelog}")
                                   .ToString();
     }

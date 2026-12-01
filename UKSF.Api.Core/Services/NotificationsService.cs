@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Options;
 using MongoDB.Driver;
 using UKSF.Api.Core.Commands;
+using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Extensions;
@@ -30,7 +32,8 @@ public class NotificationsService(
     IObjectIdConversionService objectIdConversionService,
     IEventBus eventBus,
     IVariablesService variablesService,
-    IUksfLogger logger
+    IUksfLogger logger,
+    IOptions<AppSettings> appSettings
 ) : INotificationsService
 {
     public void SendTeamspeakNotification(IEnumerable<int> clientDbIds, string rawMessage)
@@ -87,15 +90,10 @@ public class NotificationsService(
             }
 
             await notificationsContext.Add(notification);
-            await SendEmailNotification(
-                account,
-                $"{notification.Message}{(notification.Link is not null ? $"<br><a href='https://uk-sf.co.uk{notification.Link}'>https://uk-sf.co.uk{notification.Link}</a>" : "")}"
-            );
+            var link = notification.Link is null ? null : appSettings.Value.WebLink(notification.Link);
+            await SendEmailNotification(account, $"{notification.Message}{(link is not null ? $"<br><a href='{link}'>{link}</a>" : "")}");
 
-            SendTeamspeakNotification(
-                account,
-                $"{notification.Message}{(notification.Link is not null ? $"\n[url]https://uk-sf.co.uk{notification.Link}[/url]" : "")}"
-            );
+            SendTeamspeakNotification(account, $"{notification.Message}{(link is not null ? $"\n[url]{link}[/url]" : "")}");
         }
         catch (Exception exception)
         {

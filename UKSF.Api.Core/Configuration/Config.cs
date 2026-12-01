@@ -11,6 +11,12 @@ public class AppSettings
     public ConnectionStringsConfig ConnectionStrings { get; set; }
     public SecretsConfig Secrets { get; set; }
 
+    public string WebLink(string path)
+    {
+        var webUrl = string.IsNullOrWhiteSpace(WebUrl) ? "http://localhost:4200" : WebUrl.TrimEnd('/');
+        return $"{webUrl}/{path.TrimStart('/')}";
+    }
+
     public string[] CorsOrigins()
     {
         string[] localFrontends = Environment switch

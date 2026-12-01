@@ -2,11 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Moq;
 using UKSF.Api.Commands;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Commands;
+using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
@@ -20,7 +21,7 @@ public class RequestPasswordResetCommandTests
     private readonly Mock<IConfirmationCodeService> _mockConfirmationCodeService = new();
     private readonly Mock<ISendTemplatedEmailCommand> _mockSendTemplatedEmailCommand = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
-    private readonly Mock<IHostEnvironment> _mockHostEnvironment = new();
+    private readonly AppSettings _appSettings = new() { WebUrl = "https://uk-sf.co.uk/" };
     private readonly RequestPasswordResetCommand _subject;
 
     private readonly List<DomainAccount> _accounts =
@@ -40,15 +41,13 @@ public class RequestPasswordResetCommandTests
             _mockConfirmationCodeService.Object,
             _mockSendTemplatedEmailCommand.Object,
             _mockLogger.Object,
-            _mockHostEnvironment.Object
+            Options.Create(_appSettings)
         );
     }
 
     [Fact]
-    public async Task Sends_email_with_production_url_when_not_development()
+    public async Task Sends_email_with_link_on_configured_web_url()
     {
-        _mockHostEnvironment.Setup(x => x.EnvironmentName).Returns("Production");
-
         await _subject.ExecuteAsync(new RequestPasswordResetCommandArgs("user@example.com"));
 
         _mockSendTemplatedEmailCommand.Verify(
@@ -62,9 +61,9 @@ public class RequestPasswordResetCommandTests
     }
 
     [Fact]
-    public async Task Sends_email_with_localhost_url_in_development()
+    public async Task Sends_email_with_localhost_url_when_web_url_is_not_set()
     {
-        _mockHostEnvironment.Setup(x => x.EnvironmentName).Returns("Development");
+        _appSettings.WebUrl = "";
 
         await _subject.ExecuteAsync(new RequestPasswordResetCommandArgs("user@example.com"));
 
@@ -87,8 +86,6 @@ public class RequestPasswordResetCommandTests
     [Fact]
     public async Task Creates_confirmation_code_with_account_id()
     {
-        _mockHostEnvironment.Setup(x => x.EnvironmentName).Returns("Production");
-
         await _subject.ExecuteAsync(new RequestPasswordResetCommandArgs("user@example.com"));
 
         _mockConfirmationCodeService.Verify(x => x.CreateConfirmationCode("account1"), Times.Once);
@@ -97,8 +94,6 @@ public class RequestPasswordResetCommandTests
     [Fact]
     public async Task Logs_audit_with_account_id()
     {
-        _mockHostEnvironment.Setup(x => x.EnvironmentName).Returns("Production");
-
         await _subject.ExecuteAsync(new RequestPasswordResetCommandArgs("user@example.com"));
 
         _mockLogger.Verify(x => x.LogAudit("Password reset request made for account1", "account1"), Times.Once);
