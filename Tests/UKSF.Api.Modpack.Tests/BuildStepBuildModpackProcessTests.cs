@@ -62,17 +62,33 @@ public class BuildStepBuildModpackProcessTests : IDisposable
         await step.Process();
 
         var whisperCache = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "uksf", "whisper");
+        var whisper = OperatingSystem.IsWindows()
+            ? ("pwsh", ModpackRoot, $"-NoProfile -ExecutionPolicy Bypass -File tools\\fetch_whisper_model.ps1 -CacheDir \"{whisperCache}\"")
+            : ("sh", ModpackRoot, $"tools/fetch_whisper_model.sh \"{whisperCache}\"");
         var expected = ExtensionTargets.For(OperatingSystem.IsWindows())
                                        .Select(target => (target.Executable, Extension, target.Arguments))
-                                       .Append(
-                                           ("pwsh", ModpackRoot,
-                                            $"-NoProfile -ExecutionPolicy Bypass -File {Path.Join("tools", "fetch_whisper_model.ps1")} -CacheDir \"{whisperCache}\"")
-                                       )
+                                       .Append(whisper)
                                        .Append(("hemtt", ModpackRoot, "release --no-archive -v"));
         _commands.Should().Equal(expected);
         File.ReadAllText(Path.Combine(ModpackRoot, "uksf_x64.dll")).Should().Be("uksf_x64.dll");
         File.ReadAllText(Path.Combine(ModpackRoot, "uksf_x64.so")).Should().Be("uksf_x64.so");
         File.Exists(Path.Combine(_root, "env", "Build", "@uksf", "addons", "uksf_main.pbo")).Should().BeTrue();
+    }
+
+    [Fact]
+    public void WhisperFetchCommand_Should_UseShellScript_OffWindows()
+    {
+        BuildStepBuildModpack.WhisperFetchCommand(false, "/var/lib/uksf/.local/share/uksf/whisper")
+                             .Should()
+                             .Be(("sh", "tools/fetch_whisper_model.sh \"/var/lib/uksf/.local/share/uksf/whisper\""));
+    }
+
+    [Fact]
+    public void WhisperFetchCommand_Should_UsePowerShell_OnWindows()
+    {
+        BuildStepBuildModpack.WhisperFetchCommand(true, @"C:\cache")
+                             .Should()
+                             .Be(("pwsh", $"-NoProfile -ExecutionPolicy Bypass -File {Path.Join("tools", "fetch_whisper_model.ps1")} -CacheDir \"C:\\cache\""));
     }
 
     [Fact]

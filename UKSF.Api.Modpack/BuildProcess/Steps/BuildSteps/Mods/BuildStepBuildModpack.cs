@@ -9,6 +9,13 @@ public class BuildStepBuildModpack : ModBuildStep
     public const string Name = "Build UKSF";
     private const string ModName = "modpack";
 
+    public static (string Executable, string Arguments) WhisperFetchCommand(bool isWindows, string cacheDir)
+    {
+        return isWindows
+            ? ("pwsh", $"-NoProfile -ExecutionPolicy Bypass -File {Path.Join("tools", "fetch_whisper_model.ps1")} -CacheDir \"{cacheDir}\"")
+            : ("sh", $"tools/fetch_whisper_model.sh \"{cacheDir}\"");
+    }
+
     protected override async Task ProcessExecute()
     {
         StepLogger.Log("Running build for UKSF");
@@ -55,14 +62,8 @@ public class BuildStepBuildModpack : ModBuildStep
 
         StepLogger.LogSurround("\nProvisioning whisper STT model...");
         var whisperCache = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "uksf", "whisper");
-        await RunProcess(
-            rootPath,
-            "pwsh",
-            $"-NoProfile -ExecutionPolicy Bypass -File {Path.Join("tools", "fetch_whisper_model.ps1")} -CacheDir \"{whisperCache}\"",
-            (int)TimeSpan.FromMinutes(15).TotalMilliseconds,
-            true,
-            redirectStderrToOutput: true
-        );
+        var (whisperExecutable, whisperArguments) = WhisperFetchCommand(OperatingSystem.IsWindows(), whisperCache);
+        await RunProcess(rootPath, whisperExecutable, whisperArguments, (int)TimeSpan.FromMinutes(15).TotalMilliseconds, true, redirectStderrToOutput: true);
         StepLogger.LogSurround("Provisioned whisper STT model");
 
         StepLogger.LogSurround("\nSetting configuration...");
