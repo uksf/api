@@ -76,7 +76,8 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
             }
         }
 
-        var modList = string.Join(";", spec.Mods);
+        var serverDirectory = Path.GetDirectoryName(spec.ServerExecutablePath)!;
+        var modList = string.Join(";", spec.Mods.Select(x => ArmaModLinks.LaunchPath(serverDirectory, x, OperatingSystem.IsWindows())));
         var args = "-server -autoInit" +
                    $" -config=\"{configPath}\"" +
                    $" -profiles=\"{profilePath}\"" +

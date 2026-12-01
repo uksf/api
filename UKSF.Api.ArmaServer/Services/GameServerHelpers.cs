@@ -267,9 +267,9 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
         return dlcModFolders.Select(x => $"(?<!.)({x})(?!.)").Aggregate((a, b) => $"{a}|{b}");
     }
 
-    private static string FormatGameServerMods(DomainGameServer gameServer)
+    private string FormatGameServerMods(DomainGameServer gameServer)
     {
-        return gameServer.Mods.Count > 0 ? $"{string.Join(";", gameServer.Mods.Select(x => x.PathRelativeToServerExecutable ?? x.Path))};" : string.Empty;
+        return ArmaModLinks.FormatMods(gameServer.Mods, () => Path.GetDirectoryName(GetGameServerExecutablePath(gameServer))!, OperatingSystem.IsWindows());
     }
 
     private static string FormatGameServerServerMods(DomainGameServer gameServer)

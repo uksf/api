@@ -44,9 +44,7 @@ public class SyntheticServerLauncherTests : IDisposable
         {
             Directory.Delete(_tempRoot, recursive: true);
         }
-        catch
-        {
-        }
+        catch { }
     }
 
     private SyntheticLaunchSpec BuildSpec(IReadOnlyList<string> mods = null) =>
@@ -91,13 +89,16 @@ public class SyntheticServerLauncherTests : IDisposable
                                          _serverExePath,
                                          It.Is<string>(args => args.Contains("-server") &&
                                                                args.Contains("-autoInit") &&
-                                                               args.Contains($"-mod=\"{_modPath}\"") &&
+                                                               args.Contains($"-mod=\"{ExpectedMod(_modPath)}\"") &&
                                                                args.Contains("-port=3304") &&
                                                                args.Contains("-apiport=3305")
-                                         ), ProcessPriorityClass.Normal
+                                         ),
+                                         ProcessPriorityClass.Normal
                                      )
         );
     }
+
+    private static string ExpectedMod(string path) => OperatingSystem.IsWindows() ? path : Path.GetFileName(path);
 
     [Fact]
     public void Launch_throws_InvalidModPathException_with_missing_paths()
@@ -119,6 +120,11 @@ public class SyntheticServerLauncherTests : IDisposable
 
         launcher.Launch(BuildSpec(new[] { _modPath, modB }));
 
-        _mockProcessUtilities.Verify(x => x.LaunchManagedProcess(It.IsAny<string>(), It.Is<string>(args => args.Contains($"-mod=\"{_modPath};{modB}\"")), ProcessPriorityClass.Normal));
+        _mockProcessUtilities.Verify(x => x.LaunchManagedProcess(
+                                         It.IsAny<string>(),
+                                         It.Is<string>(args => args.Contains($"-mod=\"{ExpectedMod(_modPath)};{ExpectedMod(modB)}\"")),
+                                         ProcessPriorityClass.Normal
+                                     )
+        );
     }
 }
