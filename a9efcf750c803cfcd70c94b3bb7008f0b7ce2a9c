@@ -1,0 +1,1 @@
+dotnet test -c Release full solution: 3603 passed, 3 skipped, 0 failed; pre-commit jb CleanupCode passed
