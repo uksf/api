@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.SignalR;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Signalr.Clients;
@@ -61,9 +60,8 @@ public class UpdateServerInfrastructureCommand(
     private void CopyFiles()
     {
         var serverPath = variablesService.GetVariable("SERVER_INFRA_PATH").AsString();
-        var allowedExtensions = new Regex("exe|dll", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        var serverFiles = new DirectoryInfo(serverPath).EnumerateFiles("*.*", SearchOption.TopDirectoryOnly)
-                                                       .Where(x => allowedExtensions.IsMatch(x.Extension))
+        var serverFiles = new DirectoryInfo(serverPath).EnumerateFiles("*", SearchOption.TopDirectoryOnly)
+                                                       .Where(x => IsServerBinary(x.Name, OperatingSystem.IsWindows()))
                                                        .ToList();
 
         var releasePath = variablesService.GetVariable("SERVER_PATH_RELEASE").AsString();
@@ -78,5 +76,16 @@ public class UpdateServerInfrastructureCommand(
             serverFile.CopyTo(rcFile, true);
             serverFile.CopyTo(devFile, true);
         }
+    }
+
+    internal static bool IsServerBinary(string fileName, bool windows)
+    {
+        var extension = Path.GetExtension(fileName);
+        if (windows)
+        {
+            return extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) || extension.Equals(".dll", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return extension == ".so" || (extension.Length == 0 && fileName.StartsWith("arma3server", StringComparison.Ordinal));
     }
 }

@@ -129,6 +129,7 @@ public class SteamCmdService : ISteamCmdService
         {
             var result = await Cli.Wrap(cmdPath)
                                   .WithWorkingDirectory(steamPath)
+                                  .WithEnvironmentVariables(SteamCmdEnvironment(steamPath, OperatingSystem.IsWindows()))
                                   .WithArguments(arguments)
                                   .WithValidation(CommandResultValidation.None)
                                   .ExecuteBufferedAsync();
@@ -139,6 +140,11 @@ public class SteamCmdService : ISteamCmdService
         {
             OneSteamCmdProcessPerMachine.Release();
         }
+    }
+
+    public static IReadOnlyDictionary<string, string> SteamCmdEnvironment(string steamPath, bool windows)
+    {
+        return windows ? new Dictionary<string, string>() : new Dictionary<string, string> { ["HOME"] = steamPath };
     }
 
     private static readonly SemaphoreSlim OneSteamCmdProcessPerMachine = new(1, 1);

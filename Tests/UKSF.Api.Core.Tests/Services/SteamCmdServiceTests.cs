@@ -141,4 +141,16 @@ public class SteamCmdServiceTests
 
         calls.Should().Be(1);
     }
+
+    [Fact]
+    public void SteamCmdEnvironment_OnLinux_PutsTheSteamLibraryUnderTheSteamPath()
+    {
+        SteamCmdService.SteamCmdEnvironment("/srv/uksf/steamcmd", false).Should().Equal(new Dictionary<string, string> { ["HOME"] = "/srv/uksf/steamcmd" });
+    }
+
+    [Fact]
+    public void SteamCmdEnvironment_OnWindows_LeavesTheEnvironmentAlone()
+    {
+        SteamCmdService.SteamCmdEnvironment("C:\\Server\\SteamCMD", true).Should().BeEmpty();
+    }
 }
