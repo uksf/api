@@ -30,7 +30,8 @@ public partial class GameDataExportServiceTests
 
     public GameDataExportServiceTests()
     {
-        _context.Setup(x => x.Add(It.IsAny<DomainGameDataExport>()))
+        _context.Setup(x => x.Add(It.IsAny<DomainGameDataExport>())).Returns(Task.CompletedTask);
+        _context.Setup(x => x.Replace(It.IsAny<DomainGameDataExport>()))
                 .Callback<DomainGameDataExport>(record => _persistedRecords.Add(record))
                 .Returns(Task.CompletedTask);
 
@@ -106,7 +107,7 @@ public partial class GameDataExportServiceTests
             }
         }
 
-        record.Should().NotBeNull("waited {0}ms but no DomainGameDataExport was persisted via _context.Add", maxWaitMs);
+        record.Should().NotBeNull("waited {0}ms but no finished DomainGameDataExport was persisted via _context.Replace", maxWaitMs);
         return record!;
     }
 

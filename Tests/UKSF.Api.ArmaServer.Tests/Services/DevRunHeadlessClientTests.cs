@@ -104,12 +104,6 @@ public class DevRunHeadlessClientTests : IDisposable
         result.ProcessId.Should().Be(100);
         _processUtilities.Verify(x => x.LaunchManagedProcess(It.IsAny<string>(), It.IsAny<string>(), ProcessPriorityClass.Normal), Times.Once);
         result.PendingHeadlessClients.Should().HaveCount(2).And.OnlyContain(x => x.Executable == "C:/dev/arma3server_x64.exe");
-        var helpers = new GameServerHelpers(
-            new Mock<IVariablesService>().Object,
-            _processUtilities.Object,
-            new Mock<IUksfLogger>().Object,
-            new ConfigurationBuilder().Build()
-        );
         foreach (var (args, index) in result.PendingHeadlessClients.Select((x, i) => (x.Arguments, i + 1)))
         {
             args.Should()
@@ -118,7 +112,6 @@ public class DevRunHeadlessClientTests : IDisposable
                 .And.NotContain("-filePatching")
                 .And.Contain($"-apiport={3305 + index}");
             args.Should().Contain($"-profiles=\"{Path.Combine(profiles, "DevRun_8c1f9d22")}hc{index}\"");
-            helpers.IsSyntheticProcess(args).Should().BeTrue();
             SyntheticApiPorts.IsSynthetic(3305 + index).Should().BeTrue();
         }
     }
@@ -163,9 +156,9 @@ public class DevRunHeadlessClientTests : IDisposable
         serverAlive = false;
         await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        _processUtilities.Verify(x => x.FindProcessById(11), Times.Once);
-        _processUtilities.Verify(x => x.FindProcessById(12), Times.Once);
-        _processUtilities.Verify(x => x.FindProcessById(10), Times.Never);
+        _processUtilities.Verify(x => x.FindProcessById(11), Times.Exactly(2));
+        _processUtilities.Verify(x => x.FindProcessById(12), Times.Exactly(2));
+        _processUtilities.Verify(x => x.FindProcessById(10), Times.Once);
     }
 
     [Theory]

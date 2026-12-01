@@ -7,16 +7,19 @@ using UKSF.Api.Core.Processes;
 
 namespace UKSF.Api.ArmaServer.ScheduledActions;
 
-public class DevRunRecoveryStartup(IGameServerHelpers helpers, IProcessUtilities processUtilities, IDevRunsContext context, IUksfLogger logger) : IHostedService
+public class DevRunRecoveryStartup(IProcessUtilities processUtilities, IDevRunsContext context, IUksfLogger logger) : IHostedService
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         try
         {
-            var devRunProcesses = processUtilities.GetProcessesWithCommandLine("arma3server").Where(x => IsDevRunProfile(x.CommandLine)).ToList();
-            KillOrphanProcesses(devRunProcesses.Where(x => helpers.IsOwnedProcess(x.CommandLine)));
-            var liveForeignProfileIds = devRunProcesses.Where(x => !helpers.IsOwnedProcess(x.CommandLine)).Select(x => ProfileId(x.CommandLine)).ToList();
-            await MarkStuckRecordsFailed(liveForeignProfileIds);
+            foreach (var record in context.Get(x => x.Status == DevRunStatus.Running).ToList())
+            {
+                KillRecordedProcesses(record);
+                await context.Update(record.Id, x => x.Status, DevRunStatus.FailedLaunch);
+                await context.Update(record.Id, x => x.CompletedAt, DateTime.UtcNow);
+                await context.Update(record.Id, x => x.FailureDetail, "API restart while running.");
+            }
         }
         catch (Exception ex)
         {
@@ -26,16 +29,14 @@ public class DevRunRecoveryStartup(IGameServerHelpers helpers, IProcessUtilities
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    private void KillOrphanProcesses(IEnumerable<ProcessCommandLineInfo> ownedDevRunProcesses)
+    private void KillRecordedProcesses(DomainDevRun record)
     {
-        foreach (var process in ownedDevRunProcesses)
+        foreach (var process in record.Processes)
         {
             try
             {
-                var running = processUtilities.FindProcessById(process.ProcessId);
-                if (running is { HasExited: false })
+                if (processUtilities.TryKill(process))
                 {
-                    running.Kill(true);
                     logger.LogInfo($"DevRunRecovery: killed orphan PID {process.ProcessId}");
                 }
             }
@@ -43,28 +44,6 @@ public class DevRunRecoveryStartup(IGameServerHelpers helpers, IProcessUtilities
             {
                 logger.LogError(ex);
             }
-        }
-    }
-
-    private static readonly System.Text.RegularExpressions.Regex DevRunProfile = new(
-        @"-profiles=""?[^\s""]*[/\\]DevRun_(\w+)",
-        System.Text.RegularExpressions.RegexOptions.IgnoreCase
-    );
-
-    private static bool IsDevRunProfile(string commandLine) => !string.IsNullOrEmpty(commandLine) && DevRunProfile.IsMatch(commandLine);
-
-    private static string ProfileId(string commandLine) => DevRunProfile.Match(commandLine).Groups[1].Value;
-
-    private async Task MarkStuckRecordsFailed(List<string> liveForeignProfileIds)
-    {
-        var stuck = context.Get(x => x.Status == DevRunStatus.Running)
-                           .Where(x => !liveForeignProfileIds.Any(id => x.RunId?.StartsWith(id, StringComparison.OrdinalIgnoreCase) == true))
-                           .ToList();
-        foreach (var record in stuck)
-        {
-            await context.Update(record.Id, x => x.Status, DevRunStatus.FailedLaunch);
-            await context.Update(record.Id, x => x.CompletedAt, DateTime.UtcNow);
-            await context.Update(record.Id, x => x.FailureDetail, "API restart while running.");
         }
     }
 }

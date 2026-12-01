@@ -26,14 +26,8 @@ public interface IGameServerHelpers
 
     IReadOnlyList<ProcessCommandLineInfo> GetArmaProcessesWithCommandLine();
 
-    bool IsSyntheticProcess(string commandLine);
-    bool IsOwnedProcess(string commandLine);
-    bool IsOwnedProcessId(int processId);
-    bool IsOwnedApiPort(int apiPort);
     string ApiUrl { get; }
 
-    bool IsGameDataExportProcess(string commandLine);
-    IReadOnlyList<ProcessCommandLineInfo> GetGameServerArmaProcesses();
     bool IsMainOpTime();
     string GetDlcModFoldersRegexString();
 }
@@ -41,11 +35,6 @@ public interface IGameServerHelpers
 public class GameServerHelpers(IVariablesService variablesService, IProcessUtilities processUtilities, IUksfLogger logger, IConfiguration configuration)
     : IGameServerHelpers
 {
-    private static readonly Regex ApiUrlArgument = new(
-        @"(?:^|\s)-apiUrl=(?:""(?<quoted>[^""]*)""|(?<bare>\S+))",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled
-    );
-
     public string ApiUrl => NormaliseLoopback(configuration["Kestrel:Endpoints:Http:Url"] ?? "http://127.0.0.1:5500");
 
     private static string NormaliseLoopback(string url) => url.Replace("localhost", "127.0.0.1", StringComparison.OrdinalIgnoreCase);
@@ -224,37 +213,6 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
         return processUtilities.GetProcessesWithCommandLine("arma3server");
     }
 
-    public bool IsSyntheticProcess(string commandLine)
-    {
-        if (string.IsNullOrEmpty(commandLine)) return false;
-        return Regex.IsMatch(commandLine, @"-profiles=""?[^\s""]*[/\\](GameDataExport|DevRun_[A-Za-z0-9]+)(?:[\s""]|$)", RegexOptions.IgnoreCase);
-    }
-
-    public bool IsGameDataExportProcess(string commandLine) => IsSyntheticProcess(commandLine);
-
-    public bool IsOwnedProcess(string commandLine)
-    {
-        var arguments = ApiUrlArgument.Matches(commandLine ?? string.Empty);
-        if (arguments.Count != 1) return false;
-        var url = arguments[0].Groups["quoted"].Success ? arguments[0].Groups["quoted"].Value : arguments[0].Groups["bare"].Value;
-        return string.Equals(NormaliseLoopback(url), ApiUrl, StringComparison.OrdinalIgnoreCase);
-    }
-
-    public bool IsOwnedProcessId(int processId)
-    {
-        return GetArmaProcessesWithCommandLine().Any(p => p.ProcessId == processId && IsOwnedProcess(p.CommandLine));
-    }
-
-    public bool IsOwnedApiPort(int apiPort)
-    {
-        return GetGameServerArmaProcesses().Any(p => Regex.IsMatch(p.CommandLine, $@"(?:^|\s)-apiport=""?{apiPort}(?:""|\s|$)", RegexOptions.IgnoreCase));
-    }
-
-    public IReadOnlyList<ProcessCommandLineInfo> GetGameServerArmaProcesses()
-    {
-        return GetArmaProcessesWithCommandLine().Where(p => !IsSyntheticProcess(p.CommandLine) && IsOwnedProcess(p.CommandLine)).ToList();
-    }
-
     public bool IsMainOpTime()
     {
         var now = DateTime.UtcNow;
@@ -269,12 +227,17 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
 
     private string FormatGameServerMods(DomainGameServer gameServer)
     {
-        return ArmaModLinks.FormatMods(gameServer.Mods, () => Path.GetDirectoryName(GetGameServerExecutablePath(gameServer))!, OperatingSystem.IsWindows());
+        return ArmaModLinks.FormatMods(
+            gameServer.Mods,
+            () => Path.GetDirectoryName(GetGameServerExecutablePath(gameServer))!,
+            OperatingSystem.IsWindows(),
+            logger.LogWarning
+        );
     }
 
-    private static string FormatGameServerServerMods(DomainGameServer gameServer)
+    private string FormatGameServerServerMods(DomainGameServer gameServer)
     {
-        return ArmaModLinks.FormatServerMods(gameServer.ServerMods, OperatingSystem.IsWindows());
+        return ArmaModLinks.FormatServerMods(gameServer.ServerMods, OperatingSystem.IsWindows(), logger.LogWarning);
     }
 
     private string GetGameServerProfilesPath(string profile)

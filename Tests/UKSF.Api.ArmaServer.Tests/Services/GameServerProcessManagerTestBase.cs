@@ -39,8 +39,6 @@ public abstract class GameServerProcessManagerTestBase
         _mockServersClient = new Mock<IServersClient>();
         mockClients.Setup(x => x.All).Returns(_mockServersClient.Object);
         _mockServersHub.Setup(x => x.Clients).Returns(mockClients.Object);
-        _mockHelpers.Setup(x => x.IsOwnedProcessId(It.IsAny<int>())).Returns(true);
-        _mockHelpers.Setup(x => x.IsOwnedApiPort(It.IsAny<int>())).Returns(true);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<string>()))
                     .Returns<string>(id => _servers.FirstOrDefault(server => server.Id == id) ??
                                            _mockContext.Object.Get()?.FirstOrDefault(server => server.Id == id)

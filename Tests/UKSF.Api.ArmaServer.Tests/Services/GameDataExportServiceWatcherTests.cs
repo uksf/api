@@ -242,7 +242,7 @@ public partial class GameDataExportServiceTests
         persisted.Status.Should().Be(GameDataExportStatus.FailedTimeout);
         persisted.HasConfig.Should().BeFalse();
         File.Exists(Path.Combine(tempConfig, "config_5.23.9.cpp")).Should().BeFalse();
-        _processUtilities.Verify(x => x.FindProcessById(4242), Times.Once);
+        _processUtilities.Verify(x => x.FindProcessById(4242), Times.Exactly(2));
 
         try
         {

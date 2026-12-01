@@ -13,4 +13,5 @@ public class DomainGameDataExport : MongoObject
     public bool HasCbaSettings { get; set; }
     public bool HasCbaSettingsReference { get; set; }
     public string FailureDetail { get; set; }
+    public List<TrackedProcess> Processes { get; set; } = [];
 }

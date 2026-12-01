@@ -25,27 +25,22 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public class GameServerProcessManagerTests : GameServerProcessManagerTestBase
 {
     [Fact]
-    public void GetInstanceCount_ReturnsCountOfArmaProcesses()
-    {
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(1, ""), new ProcessCommandLineInfo(2, "")]);
-
-        _sut.GetInstanceCount().Should().Be(2);
-    }
-
-    [Fact]
     public void GetInstanceCount_WhenNoProcesses_ReturnsZero()
     {
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
-
         _sut.GetInstanceCount().Should().Be(0);
     }
 
     [Fact]
     public async Task PushServerUpdateAsync_SendsReceiveServerUpdateWithInstanceCount()
     {
-        var server = new DomainGameServer { Id = "s1", Name = "Test" };
+        var server = new DomainGameServer
+        {
+            Id = "s1",
+            Name = "Test",
+            ProcessId = 1234
+        };
         _servers.Add(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(1, "")]);
+        _mockContext.Setup(x => x.Get()).Returns(_servers);
 
         await _sut.PushServerUpdateAsync(server);
 
@@ -59,7 +54,6 @@ public class GameServerProcessManagerTests : GameServerProcessManagerTestBase
         var server = new DomainGameServer { Id = "s1" };
         _servers.Add(server);
         var logSources = new List<RptLogSource> { new("server", true) };
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
         _mockRptLogService.Setup(x => x.GetLogSources(server)).Returns(logSources);
 
         await _sut.PushServerUpdateAsync(server);
@@ -73,7 +67,6 @@ public class GameServerProcessManagerTests : GameServerProcessManagerTestBase
         var servers = new List<DomainGameServer> { new() { Id = "s1" } };
         _mockContext.Setup(x => x.Get()).Returns(servers);
         _mockMissionsService.Setup(x => x.GetActiveMissions()).Returns([]);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.PushAllServersUpdateAsync();
 
@@ -90,7 +83,6 @@ public class GameServerProcessManagerTests : GameServerProcessManagerTestBase
         var servers = new List<DomainGameServer> { server1, server2 };
         _mockContext.Setup(x => x.Get()).Returns(servers);
         _mockMissionsService.Setup(x => x.GetActiveMissions()).Returns([]);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
         _mockRptLogService.Setup(x => x.GetLogSources(It.IsAny<DomainGameServer>())).Returns(new List<RptLogSource> { new("server", true) });
 
         await _sut.PushAllServersUpdateAsync();
@@ -110,7 +102,6 @@ public class GameServerProcessManagerTests : GameServerProcessManagerTestBase
         var missions = new List<MissionFile> { new(new FileInfo(tempFile)) };
         _mockContext.Setup(x => x.Get()).Returns(servers);
         _mockMissionsService.Setup(x => x.GetActiveMissions()).Returns(missions);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.PushAllServersUpdateAsync();
 

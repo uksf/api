@@ -38,7 +38,6 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
         _mockHelpers.Setup(x => x.GetMaxPlayerCountFromConfig(server)).Returns("40");
         _mockHelpers.Setup(x => x.StripMilliseconds(It.IsAny<TimeSpan>())).Returns(TimeSpan.Zero);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(1, "")]);
 
         var data = new Dictionary<string, object>
         {
@@ -90,7 +89,6 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
         await _sut.HandleServerStatusAsync(2398, new Dictionary<string, object> { { "map", "Altis" }, { "players", new List<object>() } });
 
         server.Status.Running.Should().BeFalse();
@@ -112,7 +110,6 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
         await _sut.HandleServerStatusAsync(
             2397,
             new Dictionary<string, object> { { "map", "Altis" }, { "players", new List<object>() } },
@@ -135,7 +132,6 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.HandleServerStatusAsync(2399, new Dictionary<string, object> { { "map", "Altis" } });
 
@@ -159,7 +155,6 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
         _mockHelpers.Setup(x => x.GetMaxPlayerCountFromConfig(server)).Returns("40");
         _mockHelpers.Setup(x => x.StripMilliseconds(It.IsAny<TimeSpan>())).Returns(TimeSpan.FromSeconds(120));
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(1, "")]);
 
         var data = new Dictionary<string, object>
         {

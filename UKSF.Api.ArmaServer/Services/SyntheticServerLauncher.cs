@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
@@ -14,13 +15,20 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
     private readonly Func<string> _configsRoot;
     private readonly Func<string> _missionsRoot;
     private readonly Func<string> _apiUrl;
+    private readonly Action<string> _warn;
 
-    public SyntheticServerLauncher(IProcessUtilities processUtilities, IVariablesService variablesService, IGameServerHelpers gameServerHelpers) : this(
+    public SyntheticServerLauncher(
+        IProcessUtilities processUtilities,
+        IVariablesService variablesService,
+        IGameServerHelpers gameServerHelpers,
+        IUksfLogger logger
+    ) : this(
         processUtilities,
         () => variablesService.GetVariable("SERVER_PATH_PROFILES").AsString(),
         () => variablesService.GetVariable("SERVER_PATH_CONFIGS").AsString(),
         () => variablesService.GetVariable("MISSIONS_PATH").AsString(),
-        () => gameServerHelpers.ApiUrl
+        () => gameServerHelpers.ApiUrl,
+        logger.LogWarning
     ) { }
 
     internal SyntheticServerLauncher(
@@ -29,14 +37,15 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         string configsRoot,
         string missionsRoot,
         string apiUrl = "http://localhost:5500"
-    ) : this(processUtilities, () => profilesRoot, () => configsRoot, () => missionsRoot, () => apiUrl) { }
+    ) : this(processUtilities, () => profilesRoot, () => configsRoot, () => missionsRoot, () => apiUrl, null) { }
 
     private SyntheticServerLauncher(
         IProcessUtilities processUtilities,
         Func<string> profilesRoot,
         Func<string> configsRoot,
         Func<string> missionsRoot,
-        Func<string> apiUrl
+        Func<string> apiUrl,
+        Action<string> warn
     )
     {
         _processUtilities = processUtilities;
@@ -44,6 +53,7 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         _configsRoot = configsRoot;
         _missionsRoot = missionsRoot;
         _apiUrl = apiUrl;
+        _warn = warn;
     }
 
     public SyntheticLaunchResult Launch(SyntheticLaunchSpec spec)
@@ -77,7 +87,7 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         }
 
         var serverDirectory = Path.GetDirectoryName(spec.ServerExecutablePath)!;
-        var modList = string.Join(";", spec.Mods.Select(x => ArmaModLinks.LaunchPath(serverDirectory, x, OperatingSystem.IsWindows())));
+        var modList = string.Join(";", spec.Mods.Select(x => ArmaModLinks.LaunchPath(serverDirectory, x, OperatingSystem.IsWindows(), _warn)));
         var args = "-server -autoInit" +
                    $" -config=\"{configPath}\"" +
                    $" -profiles=\"{profilePath}\"" +

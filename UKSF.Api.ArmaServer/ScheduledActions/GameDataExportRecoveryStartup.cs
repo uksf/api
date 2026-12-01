@@ -10,7 +10,6 @@ using UKSF.Api.Core.Services;
 namespace UKSF.Api.ArmaServer.ScheduledActions;
 
 public class GameDataExportRecoveryStartup(
-    IGameServerHelpers helpers,
     IProcessUtilities processUtilities,
     IGameDataExportsContext context,
     IVariablesService variablesService,
@@ -24,7 +23,7 @@ public class GameDataExportRecoveryStartup(
         try
         {
             await SalvageRecentConfigExportsAsync();
-            KillOrphanProcesses();
+            await FailInterruptedRunsAsync();
         }
         catch (Exception ex)
         {
@@ -34,24 +33,29 @@ public class GameDataExportRecoveryStartup(
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-    private void KillOrphanProcesses()
+    private async Task FailInterruptedRunsAsync()
     {
-        foreach (var process in processUtilities.GetProcessesWithCommandLine("arma3server"))
+        foreach (var record in context.Get(x => x.Status == GameDataExportStatus.Running).ToList())
         {
-            if (!helpers.IsGameDataExportProcess(process.CommandLine) || !helpers.IsOwnedProcess(process.CommandLine)) continue;
-            try
+            foreach (var process in record.Processes)
             {
-                var runningProcess = processUtilities.FindProcessById(process.ProcessId);
-                if (runningProcess is { HasExited: false })
+                try
                 {
-                    runningProcess.Kill(true);
-                    logger.LogInfo($"GameDataExportRecovery: killed orphan PID {process.ProcessId}");
+                    if (processUtilities.TryKill(process))
+                    {
+                        logger.LogInfo($"GameDataExportRecovery: killed orphan PID {process.ProcessId}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex);
                 }
             }
-            catch (Exception ex)
-            {
-                logger.LogError(ex);
-            }
+
+            record.Status = GameDataExportStatus.FailedLaunch;
+            record.CompletedAt = DateTime.UtcNow;
+            record.FailureDetail = "API restart while running.";
+            await context.Replace(record);
         }
     }
 

@@ -46,7 +46,6 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
                             return callCount == 1 ? new List<DomainGameServer> { server } : new List<DomainGameServer>();
                         }
                     );
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         _sut.EnsureMonitorRunning();
         await Task.Delay(1000);
@@ -78,7 +77,6 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
                             return callCount == 1 ? new List<DomainGameServer> { server } : new List<DomainGameServer>();
                         }
                     );
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         _sut.EnsureMonitorRunning();
         await Task.Delay(1000);
@@ -95,74 +93,10 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
     public async Task Monitor_WhenNoServersAndNoOrphanedProcesses_ExitsAndPushesZeroCount()
     {
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer>());
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         _sut.EnsureMonitorRunning();
         await Task.Delay(500);
 
         _mockServersClient.Verify(x => x.ReceiveInstanceCount(0), Times.Once);
-    }
-
-    [Fact]
-    public async Task Monitor_WhenOrphanedProcesses_PushesInstanceCountWhenTheyDie()
-    {
-        var instanceCount = 2;
-        _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer>());
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses())
-                    .Returns(() => instanceCount > 0 ? Enumerable.Range(0, instanceCount).Select(i => new ProcessCommandLineInfo(i + 1, "")).ToList() : []);
-
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(500);
-
-        instanceCount = 0;
-        await Task.Delay(3000);
-
-        _mockServersClient.Verify(x => x.ReceiveInstanceCount(0), Times.Once);
-    }
-
-    [Fact]
-    public async Task Monitor_WhenOrphanedProcessesLingerBriefly_DoesNotForceKillBeforeCeiling()
-    {
-        _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer>());
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(1, "")]);
-
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(2500);
-
-        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Monitor_WhenServerLaunchedDuringOrphanDrain_ReconcilesItAfterDrainInsteadOfExiting()
-    {
-        var serverB = new DomainGameServer
-        {
-            Id = "b",
-            Name = "B",
-            ProcessId = 9999,
-            HeadlessClients = [],
-            Status = new GameServerStatus { Running = true }
-        };
-        _servers.Add(serverB);
-        var getCallCount = 0;
-        _mockContext.Setup(x => x.Get())
-                    .Returns(() =>
-                        {
-                            getCallCount++;
-                            return getCallCount == 1 ? new List<DomainGameServer>() : new List<DomainGameServer> { serverB };
-                        }
-                    );
-
-        var orphanPresent = true;
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns(() => orphanPresent ? [new ProcessCommandLineInfo(1, "")] : []);
-        _mockProcessUtilities.Setup(x => x.FindProcessById(9999)).Returns((Process)null);
-
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(500);
-        orphanPresent = false;
-
-        await Task.Delay(3000);
-
-        serverB.ProcessId.Should().BeNull();
     }
 }

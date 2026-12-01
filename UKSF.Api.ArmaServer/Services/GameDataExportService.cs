@@ -72,7 +72,16 @@ public class GameDataExportService : IGameDataExportService
         {
             var launch = _launcher.Launch(modpackVersion);
             _current = new CurrentRun(runId, launch.ProcessId, launch, DateTime.UtcNow, GameDataExportStatus.Running);
-            _ = Task.Run(() => RunWatcherAsync(modpackVersion, launch));
+            var record = new DomainGameDataExport
+            {
+                ModpackVersion = modpackVersion,
+                GameVersion = "unknown",
+                TriggeredAt = _current.StartedAt,
+                Status = GameDataExportStatus.Running,
+                Processes = _processUtilities.Track(launch.ProcessId) is { } tracked ? [tracked] : []
+            };
+            _context.Add(record).GetAwaiter().GetResult();
+            _ = Task.Run(() => RunWatcherAsync(record, launch));
             return new TriggerResult(TriggerOutcome.Started, runId);
         }
         catch
@@ -90,7 +99,7 @@ public class GameDataExportService : IGameDataExportService
             : new GameDataExportStatusResponse(current.RunId, current.Status, current.StartedAt);
     }
 
-    private async Task RunWatcherAsync(string modpackVersion, GameDataExportLaunchResult launch)
+    private async Task RunWatcherAsync(DomainGameDataExport record, GameDataExportLaunchResult launch)
     {
         var deadline = DateTime.UtcNow.AddSeconds(_timeoutSeconds);
 
@@ -105,18 +114,18 @@ public class GameDataExportService : IGameDataExportService
 
                 if (_processUtilities.IsProcessAlive(launch.ProcessId)) continue;
 
-                await FinishAsync(modpackVersion, launch, GameDataExportStatus.Success);
+                await FinishAsync(record, launch, GameDataExportStatus.Success);
                 return;
             }
 
             // Wall-clock timeout — kill the process and salvage whatever's on disk.
             KillProcess(launch.ProcessId);
-            await FinishAsync(modpackVersion, launch, GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.");
+            await FinishAsync(record, launch, GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex);
-            await FinishAsync(modpackVersion, launch, GameDataExportStatus.FailedLaunch, ex.Message);
+            await FinishAsync(record, launch, GameDataExportStatus.FailedLaunch, ex.Message);
         }
         finally
         {
@@ -141,12 +150,13 @@ public class GameDataExportService : IGameDataExportService
     }
 
     private async Task FinishAsync(
-        string modpackVersion,
+        DomainGameDataExport record,
         GameDataExportLaunchResult launch,
         GameDataExportStatus provisionalStatus,
         string failureDetail = null
     )
     {
+        var modpackVersion = record.ModpackVersion;
         var configRoot = _variablesService.GetVariable("SERVER_PATH_CONFIG_EXPORT").AsString();
         var settingsRoot = _variablesService.GetVariable("SERVER_PATH_SETTINGS_EXPORT").AsString();
 
@@ -176,19 +186,14 @@ public class GameDataExportService : IGameDataExportService
             _                                                  => GameDataExportStatus.PartialSuccess
         };
 
-        var record = new DomainGameDataExport
-        {
-            ModpackVersion = modpackVersion,
-            GameVersion = gameVersion,
-            TriggeredAt = _current?.StartedAt ?? DateTime.UtcNow,
-            CompletedAt = DateTime.UtcNow,
-            Status = status,
-            HasConfig = hasConfig,
-            HasCbaSettings = hasSettings,
-            HasCbaSettingsReference = hasReference,
-            FailureDetail = failureDetail
-        };
-        await _context.Add(record);
+        record.GameVersion = gameVersion;
+        record.CompletedAt = DateTime.UtcNow;
+        record.Status = status;
+        record.HasConfig = hasConfig;
+        record.HasCbaSettings = hasSettings;
+        record.HasCbaSettingsReference = hasReference;
+        record.FailureDetail = failureDetail;
+        await _context.Replace(record);
 
         if (_current is not null)
         {

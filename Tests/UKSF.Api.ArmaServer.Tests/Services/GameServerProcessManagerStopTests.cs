@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Services;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
@@ -25,7 +26,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
             Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "sess-1" }
         };
         _servers.Add(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.StopServerAsync(server);
 
@@ -44,10 +44,12 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
             Id = "s1",
             Name = "Test",
             ApiPort = 2303,
+            ProcessId = 1234,
+            ProcessStartedAt = OwnedProcesses.CanonicalStartTime(Process.GetCurrentProcess().StartTime),
             Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "sess-1" }
         };
         _servers.Add(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
+        _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns(Process.GetCurrentProcess());
         var httpClient = new HttpClient(new MockHttpMessageHandler(HttpStatusCode.OK));
         _mockHttpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(httpClient);
 
@@ -69,7 +71,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         };
         _servers.Add(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns((Process)null);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.StopServerAsync(server);
 
@@ -92,7 +93,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.HandleStopEndingAsync(2303);
 
@@ -119,7 +119,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.HandleStopEndingAsync(2303);
 
@@ -144,7 +143,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.HandleStopEndingAsync(2303);
 
@@ -172,7 +170,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.HandleStopSavingAsync(2303);
 
@@ -202,7 +199,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.HandleStopStoppingAsync(2303);
 
@@ -237,7 +233,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.HandleStopDeliveringAsync(2303);
 
@@ -257,7 +252,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.HandleStopDeliveringAsync(2303);
 
@@ -277,7 +271,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.HandleStopStoppingAsync(2303);
 

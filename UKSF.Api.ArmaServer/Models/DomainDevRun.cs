@@ -8,6 +8,7 @@ public class DomainDevRun : MongoObject
     public string Sqf { get; set; }
     public IReadOnlyList<string> Mods { get; set; } = [];
     public DateTime StartedAt { get; set; }
+    public List<TrackedProcess> Processes { get; set; } = [];
     public DateTime? CompletedAt { get; set; }
     public DevRunStatus Status { get; set; }
     public List<DevRunLogEntry> Logs { get; set; } = [];

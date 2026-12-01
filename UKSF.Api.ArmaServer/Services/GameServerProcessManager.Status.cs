@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Parsing;
-using UKSF.Api.Core.Processes;
 using static UKSF.Api.ArmaServer.Converters.PersistenceConversionHelpers;
 
 namespace UKSF.Api.ArmaServer.Services;
@@ -18,24 +17,17 @@ public partial class GameServerProcessManager
             return gameServers;
         }
 
-        var armaProcesses = gameServerHelpers.GetGameServerArmaProcesses();
-        await Task.WhenAll(gameServers.Select(server => ReconcileServerSafely(server, armaProcesses)));
+        await Task.WhenAll(gameServers.Select(ReconcileServerSafely));
         return gameServers.Select(server => gameServersContext.GetSingle(server.Id) ?? server).ToList();
     }
 
-    private async Task ReconcileServerSafely(DomainGameServer snapshot, IReadOnlyList<ProcessCommandLineInfo> armaProcesses)
+    private async Task ReconcileServerSafely(DomainGameServer snapshot)
     {
         try
         {
             await WithCurrentServerAsync(
                 snapshot.Id,
-                server =>
-                {
-                    var processes = server.ProcessId is not null && FindMatchingServerProcess(server, armaProcesses)?.ProcessId != server.ProcessId
-                        ? gameServerHelpers.GetGameServerArmaProcesses()
-                        : armaProcesses;
-                    return processes.Count == 0 ? ResetServerToDeadAsync(server, push: false, processes) : UpdateServerStatus(server, processes);
-                },
+                server => server.ProcessId is null ? ResetServerToDeadAsync(server, push: false) : UpdateServerStatus(server),
                 waitForLock: false
             );
         }
@@ -173,30 +165,15 @@ public partial class GameServerProcessManager
         gameServer.Status.Launching = false;
     }
 
-    private async Task UpdateServerStatus(DomainGameServer gameServer, IReadOnlyList<ProcessCommandLineInfo> armaProcesses)
+    private async Task UpdateServerStatus(DomainGameServer gameServer)
     {
-        var matchingProcess = FindMatchingServerProcess(gameServer, armaProcesses);
-        if (matchingProcess is null)
+        if (TryOpenOwnedProcess(gameServer.ServerProcess) is null)
         {
-            await HandleProcessGone(gameServer, armaProcesses);
+            await HandleProcessGone(gameServer);
             return;
         }
 
-        var tracked = gameServer.ProcessId == matchingProcess.ProcessId ? ServerProcessOf(gameServer) : Track(matchingProcess.ProcessId);
-        if (tracked is null)
-        {
-            await HandleProcessGone(gameServer, armaProcesses);
-            return;
-        }
-
-        gameServer.ProcessId = tracked.ProcessId;
-        gameServer.ProcessStartedAt = tracked.StartedAt;
-        gameServer.HeadlessClients = armaProcesses.Where(p => MatchesPort(p, gameServer.Port) && p.CommandLine.Contains("-client"))
-                                                  .Select(p => gameServer.HeadlessClients.FirstOrDefault(known => known.ProcessId == p.ProcessId) ??
-                                                               Track(p.ProcessId)
-                                                  )
-                                                  .Where(process => process is not null)
-                                                  .ToList();
+        gameServer.HeadlessClients = gameServer.HeadlessClients.Where(headlessClient => TryOpenOwnedProcess(headlessClient) is not null).ToList();
         gameServer.Status.Launching = true;
 
         using var client = httpClientFactory.CreateClient();
@@ -257,17 +234,5 @@ public partial class GameServerProcessManager
         }
 
         await gameServersContext.Replace(gameServer);
-    }
-
-    private static ProcessCommandLineInfo FindMatchingServerProcess(DomainGameServer gameServer, IReadOnlyList<ProcessCommandLineInfo> armaProcesses)
-    {
-        return armaProcesses.FirstOrDefault(p => MatchesPort(p, gameServer.Port) && p.CommandLine.Contains("-config=") && !p.CommandLine.Contains("-client"));
-    }
-
-    private static bool MatchesPort(ProcessCommandLineInfo process, int port)
-    {
-        var portArg = $"-port={port} ";
-        var portArgEnd = $"-port={port}";
-        return process.CommandLine.Contains(portArg) || process.CommandLine.EndsWith(portArgEnd);
     }
 }

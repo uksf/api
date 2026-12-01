@@ -51,7 +51,7 @@ public partial class GameServerProcessManager
                 throw new BadRequestException($"{string.Join(", ", saving)} still saving. {DataLossRefusal}");
             }
 
-            var killed = await KillOwnedArmaProcessesAsync();
+            var killed = await KillTrackedProcessesAsync(current);
             foreach (var gameServer in current)
             {
                 if (!string.IsNullOrEmpty(gameServer.Status.CurrentMissionSessionId))
@@ -77,12 +77,9 @@ public partial class GameServerProcessManager
         }
     }
 
-    private async Task<int> KillOwnedArmaProcessesAsync()
+    private async Task<int> KillTrackedProcessesAsync(IEnumerable<DomainGameServer> servers)
     {
-        var processes = gameServerHelpers.GetGameServerArmaProcesses()
-                                         .Select(listed => TryOpenOwnedProcess(Track(listed.ProcessId)))
-                                         .Where(process => process is not null)
-                                         .ToList();
+        var processes = servers.SelectMany(ProcessesOf).Select(TryOpenOwnedProcess).Where(process => process is not null).ToList();
         await Task.WhenAll(processes.Select(KillProcessAndWaitAsync));
         return processes.Count;
     }
@@ -91,13 +88,13 @@ public partial class GameServerProcessManager
     {
         if (server.ProcessId is { } processId)
         {
-            if (TryOpenOwnedProcess(ServerProcessOf(server)) is { } process)
+            if (TryOpenOwnedProcess(server.ServerProcess) is { } process)
             {
                 await KillProcessAndWaitAsync(process);
             }
             else
             {
-                logger.LogWarning($"Not killing PID {processId} for '{server.Name}': it is gone, not owned by this API, or a different process reused the PID");
+                logger.LogWarning($"Not killing PID {processId} for '{server.Name}': it is gone or a different process reused the PID");
             }
         }
 

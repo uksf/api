@@ -38,7 +38,6 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         };
         _servers.Add(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns((Process)null);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.KillServerAsync(server);
 
@@ -62,7 +61,6 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         };
         _servers.Add(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((Process)null);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.KillServerAsync(server);
 
@@ -83,7 +81,6 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
             Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "session-1" }
         };
         _servers.Add(server);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.KillServerAsync(server);
 
@@ -94,12 +91,14 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
     [Fact]
     public async Task KillAllAsync_ClearsAllServersAndReturnsKillCount()
     {
+        var startedAt = DateTime.UtcNow;
         var servers = new List<DomainGameServer>
         {
             new()
             {
                 Id = "s1",
                 ProcessId = 1234,
+                ProcessStartedAt = startedAt,
                 HeadlessClients = [],
                 Status = new GameServerStatus { Running = true }
             },
@@ -107,13 +106,13 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
             {
                 Id = "s2",
                 ProcessId = 5678,
+                ProcessStartedAt = startedAt,
                 HeadlessClients = [],
                 Status = new GameServerStatus { Running = true }
             }
         };
         _mockContext.Setup(x => x.Get()).Returns(servers);
         _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((Process)null);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         var killed = await _sut.KillAllAsync();
 
@@ -131,12 +130,14 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
     [Fact]
     public async Task KillAllAsync_WhenOneProcessThrowsOnKill_StillKillsOthersAndCleansUpAllServers()
     {
+        var startedAt = GameServerProcessManager.CanonicalStartTime(Process.GetCurrentProcess().StartTime);
         var servers = new List<DomainGameServer>
         {
             new()
             {
                 Id = "s1",
                 ProcessId = 1234,
+                ProcessStartedAt = startedAt,
                 HeadlessClients = [],
                 Status = new GameServerStatus { Running = true }
             },
@@ -144,12 +145,12 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
             {
                 Id = "s2",
                 ProcessId = 5678,
+                ProcessStartedAt = startedAt,
                 HeadlessClients = [],
                 Status = new GameServerStatus { Running = true }
             }
         };
         _mockContext.Setup(x => x.Get()).Returns(servers);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(1234, ""), new ProcessCommandLineInfo(5678, "")]);
         var process1 = Process.GetCurrentProcess();
         var process2 = Process.GetCurrentProcess();
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns(process1);
@@ -190,7 +191,6 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess("arma3server_x64.exe", "-port=2302", ProcessPriorityClass.AboveNormal)).Returns(1234);
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess("arma3server_x64.exe", "-port=2302 -client", ProcessPriorityClass.AboveNormal)).Returns(5001);
         _mockProcessUtilities.Setup(x => x.FindProcessById(5001)).Returns(Process.GetCurrentProcess());
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(1, ""), new ProcessCommandLineInfo(2, "")]);
 
         await _sut.LaunchServerAsync(server, "mission.Altis.pbo", "user1", 40);
 
@@ -200,7 +200,7 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         server.Status.Map.Should().Be("Altis");
         server.LaunchedBy.Should().Be("user1");
         server.HeadlessClients.Select(x => x.ProcessId).Should().Contain(5001);
-        _mockContext.Verify(x => x.Replace(server), Times.Once);
+        _mockContext.Verify(x => x.Replace(server), Times.Exactly(2));
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Once);
     }
 
@@ -224,7 +224,6 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess("arma3server_x64.exe", "-port=2302", ProcessPriorityClass.AboveNormal)).Returns(1234);
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess("arma3server_x64.exe", "-port=2302 -client", ProcessPriorityClass.AboveNormal)).Returns(5001);
         _mockProcessUtilities.Setup(x => x.FindProcessById(5001)).Returns(Process.GetCurrentProcess());
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.LaunchServerAsync(server, "mission.Altis.pbo", "user1", 40);
 
@@ -248,7 +247,6 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(Path.Combine(Path.GetTempPath(), "test_config.cfg"));
         _mockHelpers.Setup(x => x.FormatGameServerConfig(server, 40, "mission.Altis")).Returns("config content");
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess("arma3server_x64.exe", "-port=2302", ProcessPriorityClass.AboveNormal)).Returns(1234);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.LaunchServerAsync(server, "mission.Altis", "user1", 40);
 

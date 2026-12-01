@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FluentAssertions;
@@ -174,6 +175,30 @@ public class ArmaModLinksTests : IDisposable
     {
         Directory.CreateDirectory(Path.Combine(root, mod, addons));
         File.WriteAllText(Path.Combine(root, mod, addons, file), "pbo");
+    }
+
+    [Fact]
+    public void LaunchPath_OnLinux_WarnsWhenItHasToLowercaseAddons()
+    {
+        Directory.CreateDirectory(Path.Combine(_server, "@ocap", "Addons"));
+        File.WriteAllText(Path.Combine(_server, "@ocap", "Addons", "OCAP_Main.pbo"), "pbo");
+        List<string> warnings = [];
+
+        ArmaModLinks.LaunchPath(_server, Path.Combine(_server, "@ocap"), false, warnings.Add);
+
+        warnings.Should().ContainSingle().Which.Should().Contain("@ocap").And.Contain("ocap_main.pbo");
+    }
+
+    [Fact]
+    public void LaunchPath_OnLinux_DoesNotWarnWhenAddonsAreAlreadyLowercase()
+    {
+        Directory.CreateDirectory(Path.Combine(_server, "@ocap", "addons"));
+        File.WriteAllText(Path.Combine(_server, "@ocap", "addons", "ocap_main.pbo"), "pbo");
+        List<string> warnings = [];
+
+        ArmaModLinks.LaunchPath(_server, Path.Combine(_server, "@ocap"), false, warnings.Add);
+
+        warnings.Should().BeEmpty();
     }
 
     private static string[] Names(string directory)

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Text;
+using MongoDB.Driver;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.Core;
@@ -90,6 +91,7 @@ public class DevRunService : IDevRunService
 
             var launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients);
             _activePids[runId] = [launch.ProcessId];
+            RecordProcessesAsync(record.Id, [launch.ProcessId]).GetAwaiter().GetResult();
             if (launch.PendingHeadlessClients is { Count: > 0 } pendingHeadlessClients)
             {
                 _pendingHeadlessClients[runId] = pendingHeadlessClients;
@@ -143,7 +145,7 @@ public class DevRunService : IDevRunService
 
         if (line == DevRunLauncher.MissionRunningLogLine)
         {
-            LaunchPendingHeadlessClients(runId);
+            await LaunchPendingHeadlessClientsAsync(runId, record.Id);
         }
 
         var truncatedLine = line.Length > LogLineMaxChars ? line[..4090] + "[...]" : line;
@@ -253,7 +255,7 @@ public class DevRunService : IDevRunService
 
     private IReadOnlyList<int> ActivePids(string runId) => _activePids.TryGetValue(runId, out var pids) ? pids : [];
 
-    private void LaunchPendingHeadlessClients(string runId)
+    private async Task LaunchPendingHeadlessClientsAsync(string runId, string recordId)
     {
         if (!_pendingHeadlessClients.TryRemove(runId, out var headlessClients) || !_activePids.ContainsKey(runId))
         {
@@ -262,6 +264,13 @@ public class DevRunService : IDevRunService
 
         var launched = headlessClients.Select(x => _processUtilities.LaunchManagedProcess(x.Executable, x.Arguments, ProcessPriorityClass.Normal)).ToList();
         _activePids.AddOrUpdate(runId, launched, (_, existing) => [.. existing, .. launched]);
+        await RecordProcessesAsync(recordId, launched);
+    }
+
+    private Task RecordProcessesAsync(string recordId, IEnumerable<int> processIds)
+    {
+        var tracked = processIds.Select(_processUtilities.Track).Where(process => process is not null).ToList();
+        return _context.Update(recordId, Builders<DomainDevRun>.Update.PushEach(x => x.Processes, tracked));
     }
 
     private void KillProcesses(IEnumerable<int> pids)

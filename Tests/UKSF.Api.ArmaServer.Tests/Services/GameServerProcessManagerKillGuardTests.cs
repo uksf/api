@@ -27,10 +27,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
             }
         };
 
-    public GameServerProcessManagerKillGuardTests()
-    {
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
-    }
+    public GameServerProcessManagerKillGuardTests() { }
 
     [Fact]
     public async Task KillServer_WhenThePhaseMovedToSavingAfterTheControllerCheck_RefusesWithoutConfirmation()
@@ -67,7 +64,6 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         server.ProcessStartedAt = GameServerProcessManager.CanonicalStartTime(process.StartTime).AddMinutes(-10);
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(process.Id)).Returns(process);
-        _mockHelpers.Setup(x => x.IsOwnedProcessId(It.IsAny<int>())).Returns(false);
 
         await _sut.KillServerAsync(server);
 
@@ -84,11 +80,9 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         server.ProcessStartedAt = GameServerProcessManager.CanonicalStartTime(process.StartTime);
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(process.Id)).Returns(process);
-        _mockHelpers.Setup(x => x.IsOwnedProcessId(process.Id)).Returns(false);
 
         await _sut.KillServerAsync(server);
 
-        _mockHelpers.Verify(x => x.IsOwnedProcessId(process.Id), Times.Once);
         server.ProcessId.Should().BeNull();
     }
 
@@ -113,7 +107,6 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         var act = () => _sut.KillAllAsync(confirmDataLoss: false);
 
         await act.Should().ThrowAsync<BadRequestException>().WithMessage("*server list changed*");
-        _mockHelpers.Verify(x => x.GetGameServerArmaProcesses(), Times.Never);
     }
 
     [Fact]
@@ -124,7 +117,6 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         var act = () => _sut.KillAllAsync();
 
         await act.Should().ThrowAsync<BadRequestException>().WithMessage("Test still saving*");
-        _mockHelpers.Verify(x => x.GetGameServerArmaProcesses(), Times.Never);
     }
 
     [Fact]
@@ -136,7 +128,6 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
 
         await _sut.KillAllAsync(confirmDataLoss: true);
 
-        _mockHelpers.Verify(x => x.GetGameServerArmaProcesses(), Times.Once);
         server.ProcessId.Should().BeNull();
         server.Status.StopPhase.Should().Be(StopPhase.None);
     }

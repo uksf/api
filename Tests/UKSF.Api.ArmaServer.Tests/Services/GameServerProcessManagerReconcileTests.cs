@@ -38,7 +38,6 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
             }
         };
         _mockContext.Setup(x => x.Get()).Returns(servers);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         var result = await _sut.GetAllServerStatusesAsync();
 
@@ -59,7 +58,6 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
         result.Should().HaveCount(1);
         result[0].Status.Running.Should().BeTrue();
         _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
-        _mockHelpers.Verify(x => x.GetGameServerArmaProcesses(), Times.Never);
     }
 
     [Fact]
@@ -75,7 +73,6 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
             }
         };
         _mockContext.Setup(x => x.Get()).Returns(servers);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.GetAllServerStatusesAsync();
 
@@ -96,7 +93,6 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
             }
         };
         _mockContext.Setup(x => x.Get()).Returns(servers);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         await _sut.GetAllServerStatusesAsync();
 
@@ -128,7 +124,6 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
         _servers.Add(serverB);
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { serverA, serverB });
         _mockVariablesService.Setup(x => x.GetFeatureState("SKIP_SERVER_STATUS")).Returns(false);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(1, "")]);
         _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((Process)null);
         _mockContext.Setup(x => x.Replace(serverA)).ThrowsAsync(new Exception("boom"));
 
@@ -161,7 +156,6 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
         _servers.Add(serverB);
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { serverA, serverB });
         _mockVariablesService.Setup(x => x.GetFeatureState("SKIP_SERVER_STATUS")).Returns(false);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
         _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((Process)null);
         _mockContext.Setup(x => x.Replace(serverA)).ThrowsAsync(new Exception("boom"));
 
@@ -173,7 +167,7 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
     }
 
     [Fact]
-    public async Task GetAllServerStatusesAsync_WithProcesses_QueriesStatusEndpoint()
+    public async Task GetAllServerStatusesAsync_WithTrackedProcess_QueriesStatusEndpoint()
     {
         var server = new DomainGameServer
         {
@@ -181,13 +175,14 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
             Name = "Test",
             Port = 2302,
             ApiPort = 2303,
+            ProcessId = 5678,
+            ProcessStartedAt = GameServerProcessManager.CanonicalStartTime(Process.GetCurrentProcess().StartTime),
             HeadlessClients = [],
             Status = new GameServerStatus()
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { server });
         _mockVariablesService.Setup(x => x.GetFeatureState("SKIP_SERVER_STATUS")).Returns(false);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(5678, "-config=ServerConfigs/Main.cfg -port=2302 ")]);
         _mockProcessUtilities.Setup(x => x.FindProcessById(5678)).Returns(Process.GetCurrentProcess());
 
         var mockHandler = new MockHttpMessageHandler(HttpStatusCode.RequestTimeout);
@@ -216,14 +211,11 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
         _servers.Add(server);
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { server });
         _mockVariablesService.Setup(x => x.GetFeatureState("SKIP_SERVER_STATUS")).Returns(false);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(5678, "-config=ServerConfigs/Main.cfg -port=2302 ")]);
         _mockProcessUtilities.Setup(x => x.FindProcessById(5678)).Returns(Process.GetCurrentProcess());
         var httpClient = new HttpClient(new MockHttpMessageHandler(HttpStatusCode.RequestTimeout));
         _mockHttpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(httpClient);
 
         await _sut.GetAllServerStatusesAsync();
-
-        _mockHelpers.Verify(x => x.GetGameServerArmaProcesses(), Times.Once);
     }
 
     [Fact]
@@ -241,7 +233,6 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
         _servers.Add(server);
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { server });
         _mockVariablesService.Setup(x => x.GetFeatureState("SKIP_SERVER_STATUS")).Returns(false);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(5678, "-config=ServerConfigs/Other.cfg -port=2310 ")]);
 
         var result = await _sut.GetAllServerStatusesAsync();
 
@@ -259,18 +250,19 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
             ApiPort = 2303,
             Port = 2302,
             ProcessId = 1234,
-            HeadlessClients = [],
+            ProcessStartedAt = DateTime.UtcNow,
+            HeadlessClients = [new TrackedProcess(5001, GameServerProcessManager.CanonicalStartTime(Process.GetCurrentProcess().StartTime))],
             Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "sess-1" }
         };
         _servers.Add(server);
-        var hcProcess = new ProcessCommandLineInfo(5001, "-port=2302 -client");
+        var headlessClient = Process.GetCurrentProcess();
         _mockContext.Setup(x => x.Get()).Returns([server]);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([hcProcess]);
-        _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((Process)null);
+        _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns((Process)null);
+        _mockProcessUtilities.Setup(x => x.FindProcessById(5001)).Returns(headlessClient);
 
         await _sut.GetAllServerStatusesAsync();
 
-        _mockProcessUtilities.Verify(x => x.FindProcessById(5001), Times.Once);
+        _mockProcessUtilities.Verify(x => x.KillProcess(headlessClient, It.IsAny<bool>()), Times.Once);
         server.HeadlessClients.Should().BeEmpty();
         server.ProcessId.Should().BeNull();
         server.Status.Running.Should().BeFalse();

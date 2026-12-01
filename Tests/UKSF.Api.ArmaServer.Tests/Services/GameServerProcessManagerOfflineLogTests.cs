@@ -26,7 +26,6 @@ public class GameServerProcessManagerOfflineLogTests : GameServerProcessManagerT
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { server });
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(5678, "-config=ServerConfigs/Other.cfg -port=2310 ")]);
         _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((Process)null);
         return server;
     }

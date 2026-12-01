@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using UKSF.Api.ArmaServer.Models;
-using UKSF.Api.Core.Processes;
 
 namespace UKSF.Api.ArmaServer.Services;
 
@@ -65,14 +64,14 @@ public partial class GameServerProcessManager
                     await CheckServer(server);
                 }
 
-                var instanceCount = await ReconcileOrphansAsync(DateTime.UtcNow);
+                var instanceCount = GetInstanceCount();
                 if (instanceCount != lastInstanceCount)
                 {
                     await serversHub.Clients.All.ReceiveInstanceCount(instanceCount);
                     lastInstanceCount = instanceCount;
                 }
 
-                if (serversWithProcess.Count == 0 && instanceCount == 0)
+                if (serversWithProcess.Count == 0)
                 {
                     lock (_monitorLock)
                     {
@@ -86,7 +85,7 @@ public partial class GameServerProcessManager
                     continue;
                 }
 
-                await Task.Delay(serversWithProcess.Count > 0 ? CalculateTickInterval(serversWithProcess) : TimeSpan.FromSeconds(2));
+                await Task.Delay(CalculateTickInterval(serversWithProcess));
             }
         }
         catch (Exception ex)
@@ -121,17 +120,11 @@ public partial class GameServerProcessManager
             return;
         }
 
-        var hadStartTime = server.ProcessStartedAt is not null;
-        var process = TryOpenOwnedProcess(ServerProcessOf(server));
+        var process = TryOpenOwnedProcess(server.ServerProcess);
         if (process is null)
         {
             await HandleProcessGone(server);
             return;
-        }
-
-        if (!hadStartTime)
-        {
-            await gameServersContext.Replace(server);
         }
 
         var now = DateTime.UtcNow;
@@ -155,13 +148,11 @@ public partial class GameServerProcessManager
         await HandleProcessGone(server);
     }
 
-    private async Task ResetServerToDeadAsync(DomainGameServer server, bool push, IReadOnlyList<ProcessCommandLineInfo> armaProcesses = null)
+    private async Task ResetServerToDeadAsync(DomainGameServer server, bool push)
     {
         var activeSessionId = server.Status.CurrentMissionSessionId;
 
-        await Task.WhenAll(
-            HeadlessClientsOf(server, armaProcesses).Select(TryOpenOwnedProcess).Where(process => process is not null).Select(KillProcessAndWaitAsync)
-        );
+        await Task.WhenAll(server.HeadlessClients.Select(TryOpenOwnedProcess).Where(process => process is not null).Select(KillProcessAndWaitAsync));
 
         if (!string.IsNullOrEmpty(activeSessionId))
         {
@@ -184,10 +175,10 @@ public partial class GameServerProcessManager
         }
     }
 
-    private async Task HandleProcessGone(DomainGameServer server, IReadOnlyList<ProcessCommandLineInfo> armaProcesses = null)
+    private async Task HandleProcessGone(DomainGameServer server)
     {
         var wasTracked = server.ProcessId is not null;
-        await ResetServerToDeadAsync(server, push: true, armaProcesses);
+        await ResetServerToDeadAsync(server, push: true);
 
         if (wasTracked)
         {

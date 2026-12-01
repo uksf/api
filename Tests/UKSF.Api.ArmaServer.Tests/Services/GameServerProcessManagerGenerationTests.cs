@@ -22,7 +22,6 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
     {
         _processStart = GameServerProcessManager.CanonicalStartTime(_process.StartTime);
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
     }
 
     private DomainGameServer Server(GameServerStatus status = null) =>
@@ -73,8 +72,6 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
     public async Task KillAll_SkipsAListedProcessThatAnotherApiOwns()
     {
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer>());
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([new ProcessCommandLineInfo(_process.Id, "")]);
-        _mockHelpers.Setup(x => x.IsOwnedProcessId(_process.Id)).Returns(false);
 
         var killed = await _sut.KillAllAsync();
 

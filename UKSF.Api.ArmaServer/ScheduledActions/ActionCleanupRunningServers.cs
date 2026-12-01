@@ -14,7 +14,6 @@ public class ActionCleanupRunningServers(
     IHostEnvironment currentEnvironment,
     IClock clock,
     IUksfLogger logger,
-    IGameServerHelpers gameServerHelpers,
     IGameServerProcessManager processManager
 ) : SelfCreatingScheduledAction(schedulerService, currentEnvironment), IActionCleanupRunningServers
 {
@@ -28,8 +27,7 @@ public class ActionCleanupRunningServers(
 
     public override async Task Run(params object[] parameters)
     {
-        var armaProcesses = gameServerHelpers.GetGameServerArmaProcesses();
-        if (!armaProcesses.Any())
+        if (processManager.GetInstanceCount() == 0)
         {
             return;
         }
@@ -84,7 +82,7 @@ public class ActionCleanupRunningServers(
             var killedCount = await processManager.KillAllAsync();
             if (killedCount > 0)
             {
-                logger.LogInfo($"Killed {killedCount} orphaned arma processes");
+                logger.LogInfo($"Killed {killedCount} leftover tracked arma processes");
             }
         }
         catch (Exception exception)

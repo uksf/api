@@ -18,7 +18,6 @@ namespace UKSF.Api.ArmaServer.Tests.ScheduledActions;
 
 public class GameDataExportRecoveryStartupTests
 {
-    private readonly Mock<IGameServerHelpers> _helpers = new();
     private readonly Mock<IProcessUtilities> _processUtilities = new();
     private readonly Mock<IGameDataExportsContext> _context = new();
     private readonly Mock<IVariablesService> _variablesService = new();
@@ -36,8 +35,7 @@ public class GameDataExportRecoveryStartupTests
         _variablesService.Setup(x => x.GetVariable(key)).Returns(CreateVariable(key, value));
     }
 
-    private GameDataExportRecoveryStartup CreateSut() =>
-        new(_helpers.Object, _processUtilities.Object, _context.Object, _variablesService.Object, _logger.Object);
+    private GameDataExportRecoveryStartup CreateSut() => new(_processUtilities.Object, _context.Object, _variablesService.Object, _logger.Object);
 
     [Fact]
     public async Task StartAsync_LogsKeyOfMissingVariable()
@@ -52,34 +50,28 @@ public class GameDataExportRecoveryStartupTests
     }
 
     [Fact]
-    public async Task StartAsync_KillsOrphanGameDataExportProcess()
+    public async Task StartAsync_KillsOnlyRecordedProcessesOfInterruptedRunsAndFailsThem()
     {
-        var orphan = new ProcessCommandLineInfo(9999, "\"arma3server_x64.exe\" -profiles=C:/p/GameDataExport -port=3302");
-        _processUtilities.Setup(x => x.GetProcessesWithCommandLine("arma3server")).Returns(new[] { orphan });
-        _helpers.Setup(x => x.IsGameDataExportProcess(It.IsAny<string>())).Returns(true);
-        _helpers.Setup(x => x.IsOwnedProcess(It.IsAny<string>())).Returns(true);
-        _processUtilities.Setup(x => x.FindProcessById(9999)).Returns((System.Diagnostics.Process)null);
-
-        SetupVariable("SERVER_PATH_CONFIG_EXPORT", Path.Combine(Path.GetTempPath(), "nonexistent-" + Guid.NewGuid()));
-
-        var sut = CreateSut();
-        await sut.StartAsync(CancellationToken.None);
-
-        _processUtilities.Verify(x => x.FindProcessById(9999), Times.Once);
-    }
-
-    [Fact]
-    public async Task StartAsync_DoesNotKillGameDataExportProcessOfAnotherApi()
-    {
-        var foreign = new ProcessCommandLineInfo(9998, "\"arma3server_x64.exe\" -profiles=C:/p/GameDataExport -port=3302");
-        _processUtilities.Setup(x => x.GetProcessesWithCommandLine("arma3server")).Returns(new[] { foreign });
-        _helpers.Setup(x => x.IsGameDataExportProcess(It.IsAny<string>())).Returns(true);
-        _helpers.Setup(x => x.IsOwnedProcess(It.IsAny<string>())).Returns(false);
+        var interrupted = new DomainGameDataExport
+        {
+            ModpackVersion = "5.23.9",
+            Status = GameDataExportStatus.Running,
+            Processes = [new TrackedProcess(9999, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc))]
+        };
+        _processUtilities.Setup(x => x.GetProcessesWithCommandLine("arma3server"))
+                         .Returns(new[] { new ProcessCommandLineInfo(9998, "\"arma3server_x64.exe\" -profiles=C:/p/GameDataExport -port=3302") });
+        _processUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((System.Diagnostics.Process)null);
+        _context.Setup(x => x.Get(It.IsAny<Func<DomainGameDataExport, bool>>())).Returns(new List<DomainGameDataExport> { interrupted });
         SetupVariable("SERVER_PATH_CONFIG_EXPORT", Path.Combine(Path.GetTempPath(), "nonexistent-" + Guid.NewGuid()));
 
         await CreateSut().StartAsync(CancellationToken.None);
 
-        _processUtilities.Verify(x => x.FindProcessById(It.IsAny<int>()), Times.Never);
+        _processUtilities.Verify(x => x.FindProcessById(9999), Times.Once);
+        _processUtilities.Verify(x => x.FindProcessById(9998), Times.Never);
+        _context.Verify(
+            x => x.Replace(It.Is<DomainGameDataExport>(r => r.Status == GameDataExportStatus.FailedLaunch && r.FailureDetail == "API restart while running.")),
+            Times.Once
+        );
     }
 
     [Fact]

@@ -33,15 +33,6 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
     }
 
     [Fact]
-    public void TryOpenOwnedProcess_WhenAnotherApiOwnsThePid_ReturnsNullWithoutOpeningIt()
-    {
-        _mockHelpers.Setup(x => x.IsOwnedProcessId(_process.Id)).Returns(false);
-
-        _sut.TryOpenOwnedProcess(new TrackedProcess(_process.Id, GameServerProcessManager.CanonicalStartTime(_process.StartTime))).Should().BeNull();
-        _mockProcessUtilities.Verify(x => x.FindProcessById(It.IsAny<int>()), Times.Never);
-    }
-
-    [Fact]
     public void StartTimeOf_ReturnsTheProcessStartInUtcAtMongoPrecision()
     {
         var expected = _process.StartTime.ToUniversalTime();
@@ -66,7 +57,6 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
         var calls = 0;
         _mockContext.Setup(x => x.Get()).Returns(() => ++calls == 1 ? new List<DomainGameServer> { server } : new List<DomainGameServer>());
-        _mockHelpers.Setup(x => x.GetGameServerArmaProcesses()).Returns([]);
 
         _sut.EnsureMonitorRunning();
         await Task.Delay(1000);

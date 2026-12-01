@@ -30,7 +30,6 @@ public partial class GameServerProcessManager(
 
     private static readonly TimeSpan CommandTimeoutUnderServerLock = TimeSpan.FromSeconds(5);
     private const string SqfShutdownCommandEnvelope = "[\"shutdown\"]";
-    private static readonly TimeSpan OrphanKillCeiling = TimeSpan.FromMinutes(5);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _serverLocks = new();
     private readonly ConcurrentDictionary<string, DateTime> _shutdownSentAt = new();
     private readonly Lock _monitorLock = new();
@@ -84,7 +83,7 @@ public partial class GameServerProcessManager(
 
     public int GetInstanceCount()
     {
-        return gameServerHelpers.GetGameServerArmaProcesses().Count;
+        return gameServersContext.Get().Sum(server => (server.ProcessId is null ? 0 : 1) + server.HeadlessClients.Count);
     }
 
     public async Task PushServerUpdateAsync(DomainGameServer server)
@@ -124,7 +123,7 @@ public partial class GameServerProcessManager(
 
     private async Task LaunchCurrentServerAsync(DomainGameServer server, string missionName, string launchedBy, int playerCount)
     {
-        if (server.Status.Running || server.Status.Launching || TryOpenOwnedProcess(ServerProcessOf(server)) is not null)
+        if (server.Status.Running || server.Status.Launching || TryOpenOwnedProcess(server.ServerProcess) is not null)
         {
             throw new BadRequestException($"Server '{server.Name}' is already running");
         }
@@ -160,15 +159,22 @@ public partial class GameServerProcessManager(
         }
 
         var launchArguments = gameServerHelpers.FormatGameServerLaunchArguments(server);
-        server.ProcessId = processUtilities.LaunchManagedProcess(gameServerHelpers.GetGameServerExecutablePath(server), launchArguments, ProcessPriorityClass.AboveNormal);
+        server.ProcessId = processUtilities.LaunchManagedProcess(
+            gameServerHelpers.GetGameServerExecutablePath(server),
+            launchArguments,
+            ProcessPriorityClass.AboveNormal
+        );
         server.ProcessStartedAt = Track(server.ProcessId.Value)?.StartedAt;
+        await gameServersContext.Replace(server);
 
         await Task.Delay(TimeSpan.FromMilliseconds(50));
 
         for (var index = 0; index < server.NumberHeadlessClients; index++)
         {
             launchArguments = gameServerHelpers.FormatHeadlessClientLaunchArguments(server, index);
-            var headlessClient = Track(processUtilities.LaunchManagedProcess(gameServerHelpers.GetGameServerExecutablePath(server), launchArguments, ProcessPriorityClass.AboveNormal));
+            var headlessClient = Track(
+                processUtilities.LaunchManagedProcess(gameServerHelpers.GetGameServerExecutablePath(server), launchArguments, ProcessPriorityClass.AboveNormal)
+            );
             if (headlessClient is not null)
             {
                 server.HeadlessClients.Add(headlessClient);
@@ -220,9 +226,9 @@ public partial class GameServerProcessManager(
     private async Task SendShutdownCommandAsync(DomainGameServer server)
     {
         _shutdownSentAt[server.Id] = DateTime.UtcNow;
-        if (!gameServerHelpers.IsOwnedApiPort(server.ApiPort))
+        if (TryOpenOwnedProcess(server.ServerProcess) is null)
         {
-            logger.LogWarning($"Not sending shutdown for '{server.Name}': no process launched by this API listens on API port {server.ApiPort}");
+            logger.LogWarning($"Not sending shutdown for '{server.Name}': the server process this API launched is no longer running");
             return;
         }
 

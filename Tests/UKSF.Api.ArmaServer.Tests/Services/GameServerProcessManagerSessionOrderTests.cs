@@ -19,7 +19,6 @@ public class GameServerProcessManagerSessionOrderTests : GameServerProcessManage
     public GameServerProcessManagerSessionOrderTests()
     {
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
-        _mockHelpers.Setup(x => x.IsOwnedProcessId(_process.Id)).Returns(true);
         _server = new DomainGameServer
         {
             Id = "s1",
@@ -34,34 +33,6 @@ public class GameServerProcessManagerSessionOrderTests : GameServerProcessManage
         _mockContext.Setup(x => x.Get()).Returns(() => [_server]);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>()))
                     .Returns<Func<DomainGameServer, bool>>(match => _servers.Find(match.Invoke));
-    }
-
-    [Fact]
-    public async Task GetAllServerStatuses_WhenTheServerLaunchedAfterTheProcessScan_KeepsTracking()
-    {
-        _mockHelpers.SetupSequence(x => x.GetGameServerArmaProcesses())
-                    .Returns([])
-                    .Returns([new ProcessCommandLineInfo(_process.Id, "arma3server_x64.exe -config=server.cfg -port=2302")]);
-
-        await _sut.GetAllServerStatusesAsync();
-
-        _server.ProcessId.Should().Be(_process.Id);
-        _server.Status.CurrentMissionSessionId.Should().Be("B");
-        _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync(It.IsAny<string>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task GetAllServerStatuses_WhenTheScanStillShowsTheServersPredecessor_KeepsTracking()
-    {
-        _mockHelpers.SetupSequence(x => x.GetGameServerArmaProcesses())
-                    .Returns([new ProcessCommandLineInfo(int.MaxValue, "arma3server_x64.exe -config=server.cfg -port=2302")])
-                    .Returns([new ProcessCommandLineInfo(_process.Id, "arma3server_x64.exe -config=server.cfg -port=2302")]);
-
-        await _sut.GetAllServerStatusesAsync();
-
-        _server.ProcessId.Should().Be(_process.Id);
-        _server.Status.CurrentMissionSessionId.Should().Be("B");
-        _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
