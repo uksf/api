@@ -31,6 +31,7 @@ public static class ApiBackupsExtensions
                            .AddSingleton<IProcessRunner, ProcessRunner>()
                            .AddSingleton<IMongoDumpService, MongoDumpService>()
                            .AddSingleton<IGoogleDriveClient, GoogleDriveClient>()
+                           .AddSingleton<IFtpBackupClient, FtpBackupClient>()
                            .AddSingleton<IBackupRetentionService, BackupRetentionService>()
                            .AddSingleton<IBackupAlertService, BackupAlertService>()
                            .AddSingleton<IBackupWatchdog, BackupWatchdog>()

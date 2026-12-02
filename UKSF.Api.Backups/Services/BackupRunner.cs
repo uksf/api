@@ -22,6 +22,7 @@ public class BackupRunner(
     IBackupEncryptionService backupEncryptionService,
     IBackupRetentionService backupRetentionService,
     IGoogleDriveClient googleDriveClient,
+    IFtpBackupClient ftpBackupClient,
     IFileSystemProvider fileSystemProvider,
     IBackupAlertService backupAlertService,
     IVariablesService variablesService,
@@ -168,6 +169,46 @@ public class BackupRunner(
     }
 
     private async Task Upload(DomainBackupRun run, CancellationToken cancellationToken)
+    {
+        var failures = new List<string>();
+        await TryUpload("Drive", () => UploadToDrive(run, cancellationToken), failures);
+        await TryUpload("FTP", () => UploadToFtp(run, cancellationToken), failures);
+
+        if (failures.Count > 0)
+        {
+            throw new UksfException(string.Join("; ", failures), 500);
+        }
+    }
+
+    private static async Task TryUpload(string destination, Func<Task> upload, List<string> failures)
+    {
+        try
+        {
+            await upload();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            failures.Add($"{destination}: {exception.Message}");
+        }
+    }
+
+    private async Task UploadToFtp(DomainBackupRun run, CancellationToken cancellationToken)
+    {
+        if (!ftpBackupClient.IsConfigured)
+        {
+            logger.LogWarning($"Backup {run.ArchiveName} was not uploaded to FTP - BACKUP_FTP_HOST is not set");
+            return;
+        }
+
+        run.FtpPath = await ftpBackupClient.Upload(run.LocalPath, run.ArchiveName, cancellationToken);
+        await backupRetentionService.PruneFtp(cancellationToken);
+    }
+
+    private async Task UploadToDrive(DomainBackupRun run, CancellationToken cancellationToken)
     {
         if (!variablesService.GetVariable("BACKUP_DRIVE_ENABLED").AsBoolWithDefault(true))
         {

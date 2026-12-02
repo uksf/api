@@ -18,6 +18,7 @@ namespace UKSF.Api.Backups.Tests.Services;
 public class BackupRetentionServiceTests
 {
     private readonly Mock<IFileSystemProvider> _mockFileSystemProvider = new();
+    private readonly Mock<IFtpBackupClient> _mockFtpBackupClient = new();
     private readonly Mock<IGoogleDriveClient> _mockGoogleDriveClient = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
     private readonly Mock<IVariablesService> _mockVariablesService = new();
@@ -29,7 +30,13 @@ public class BackupRetentionServiceTests
         _mockFileSystemProvider.Setup(x => x.DirectoryExists(It.IsAny<string>())).Returns(true);
         _mockGoogleDriveClient.Setup(x => x.List(It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
-        _subject = new BackupRetentionService(_mockVariablesService.Object, _mockGoogleDriveClient.Object, _mockFileSystemProvider.Object, _mockLogger.Object);
+        _subject = new BackupRetentionService(
+            _mockVariablesService.Object,
+            _mockGoogleDriveClient.Object,
+            _mockFtpBackupClient.Object,
+            _mockFileSystemProvider.Object,
+            _mockLogger.Object
+        );
     }
 
     private static BackupCloudFile Cloud(string name, long bytes = 100)
@@ -193,5 +200,33 @@ public class BackupRetentionServiceTests
 
         (await act.Should().ThrowAsync<UksfException>()).Which.StatusCode.Should().Be(500);
         _mockGoogleDriveClient.Verify(x => x.Delete("id-uksf-backup-20260801-040000.zip.enc", It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Ftp_keeps_the_newest_fourteen_archives_by_default_and_leaves_other_files_alone()
+    {
+        var archives = Enumerable.Range(1, 16).Select(day => Cloud($"uksf-backup-202608{day:00}-040000.zip.enc")).ToList();
+        archives.Add(Cloud("uksf-backup-20260701-040000.zip.enc.partial"));
+        archives.Add(Cloud(".ftpquota"));
+        _mockFtpBackupClient.Setup(x => x.List(It.IsAny<CancellationToken>())).ReturnsAsync(archives);
+
+        await _subject.PruneFtp();
+
+        _mockFtpBackupClient.Verify(x => x.Delete("id-uksf-backup-20260801-040000.zip.enc", It.IsAny<CancellationToken>()), Times.Once);
+        _mockFtpBackupClient.Verify(x => x.Delete("id-uksf-backup-20260802-040000.zip.enc", It.IsAny<CancellationToken>()), Times.Once);
+        _mockFtpBackupClient.Verify(x => x.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task Ftp_retention_follows_its_own_variable()
+    {
+        _mockVariablesService.Setup(x => x.GetVariable("BACKUP_FTP_RETENTION")).Returns(new DomainVariableItem { Key = "BACKUP_FTP_RETENTION", Item = "1" });
+        _mockFtpBackupClient.Setup(x => x.List(It.IsAny<CancellationToken>()))
+                            .ReturnsAsync([Cloud("uksf-backup-20260801-040000.zip.enc"), Cloud("uksf-backup-20260802-040000.zip.enc")]);
+
+        await _subject.PruneFtp();
+
+        _mockFtpBackupClient.Verify(x => x.Delete("id-uksf-backup-20260801-040000.zip.enc", It.IsAny<CancellationToken>()), Times.Once);
+        _mockGoogleDriveClient.Verify(x => x.Delete(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 }

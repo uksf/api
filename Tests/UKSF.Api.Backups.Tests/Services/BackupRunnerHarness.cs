@@ -24,6 +24,7 @@ public class BackupRunnerHarness
     public readonly Mock<IBackupArchiveService> MockArchiveService = new();
     public readonly Mock<IBackupEncryptionService> MockEncryptionService = new();
     public readonly Mock<IFileSystemProvider> MockFileSystemProvider = new();
+    public readonly Mock<IFtpBackupClient> MockFtpBackupClient = new();
     public readonly Mock<IGoogleDriveClient> MockGoogleDriveClient = new();
     public readonly Mock<IMongoDumpService> MockMongoDumpService = new();
     public readonly Mock<IBackupRetentionService> MockRetentionService = new();
@@ -100,6 +101,7 @@ public class BackupRunnerHarness
             MockEncryptionService.Object,
             MockRetentionService.Object,
             MockGoogleDriveClient.Object,
+            MockFtpBackupClient.Object,
             MockFileSystemProvider.Object,
             MockAlertService.Object,
             MockVariablesService.Object,

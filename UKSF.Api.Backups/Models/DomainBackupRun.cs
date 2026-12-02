@@ -20,6 +20,7 @@ public class DomainBackupRun : MongoObject
     public string ArchiveName { get; set; }
     public string LocalPath { get; set; }
     public string DriveFileId { get; set; }
+    public string FtpPath { get; set; }
     public string Error { get; set; }
     public List<BackupSkip> Skips { get; set; } = [];
     public List<string> Databases { get; set; } = [];

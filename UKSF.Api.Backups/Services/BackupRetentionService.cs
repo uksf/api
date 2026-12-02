@@ -11,6 +11,7 @@ public interface IBackupRetentionService
     int Retention { get; }
     void PruneLocal(string directory);
     Task PruneRemote(CancellationToken cancellationToken = default);
+    Task PruneFtp(CancellationToken cancellationToken = default);
     Task EnsureRemoteSpace(long requiredBytes, CancellationToken cancellationToken = default);
 }
 
@@ -21,13 +22,17 @@ public interface IBackupRetentionService
 public class BackupRetentionService(
     IVariablesService variablesService,
     IGoogleDriveClient googleDriveClient,
+    IFtpBackupClient ftpBackupClient,
     IFileSystemProvider fileSystemProvider,
     IUksfLogger logger
 ) : IBackupRetentionService
 {
     private const int DefaultRetention = 2;
+    private const int DefaultFtpRetention = 14;
 
     public int Retention => Math.Max(1, variablesService.GetVariable("BACKUP_RETENTION").AsIntWithDefault(DefaultRetention));
+
+    public int FtpRetention => Math.Max(1, variablesService.GetVariable("BACKUP_FTP_RETENTION").AsIntWithDefault(DefaultFtpRetention));
 
     public void PruneLocal(string directory)
     {
@@ -51,6 +56,17 @@ public class BackupRetentionService(
         foreach (var stale in archives.Skip(Retention))
         {
             await googleDriveClient.Delete(stale.Id, cancellationToken);
+        }
+    }
+
+    public async Task PruneFtp(CancellationToken cancellationToken = default)
+    {
+        var files = await ftpBackupClient.List(cancellationToken);
+        var archives = files.Where(x => BackupArchiveNaming.IsArchive(x.Name)).OrderByDescending(x => BackupArchiveNaming.SortKey(x.Name)).ToList();
+
+        foreach (var stale in archives.Skip(FtpRetention))
+        {
+            await ftpBackupClient.Delete(stale.Id, cancellationToken);
         }
     }
 
