@@ -65,9 +65,21 @@ public class ArmaClassifier
         return instances;
     }
 
-    public static string RunName(string runKey) =>
-        runKey is OpRunKey or UnnamedRunKey                           ? runKey :
-        Path.GetFileName(runKey.TrimEnd('/')) is { Length: > 0 } leaf ? leaf : runKey;
+    public static string RunName(string runKey)
+    {
+        if (runKey is OpRunKey or UnnamedRunKey)
+        {
+            return runKey;
+        }
+
+        var parts = runKey.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        return parts.Length switch
+        {
+            0                                                                         => runKey,
+            > 1 when parts[^1].Equals("profiles", StringComparison.OrdinalIgnoreCase) => parts[^2],
+            _                                                                         => parts[^1]
+        };
+    }
 
     private static ArmaInstance MatchManaged(RawProcess process, IReadOnlyList<ManagedServer> managed)
     {
@@ -85,7 +97,7 @@ public class ArmaClassifier
                     return new ArmaInstance(
                         process,
                         $"gs:{server.Id}:hc{index + 1}",
-                        $"{server.Name} HC {index + 1}",
+                        Argument(process, "-name=") is { Length: > 0 } name ? name : $"{server.Name} HC {index + 1}",
                         OpRunKey,
                         OpRunKey,
                         true,

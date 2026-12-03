@@ -42,6 +42,28 @@ public class ArmaClassifierTests
     }
 
     [Fact]
+    public void A_managed_headless_client_is_labelled_with_its_launch_name()
+    {
+        var server = Arma(10, 1, "-name=server");
+        var hc = Arma(11, 2, "-client", "-profiles=/srv/uksf/arma/profiles/MainUltron", "-name=Ultron");
+        var managed = new ManagedServer("abc", "Main", new TrackedProcess(10, Boot.AddSeconds(1)), [new TrackedProcess(11, Boot.AddSeconds(2))], 0, "running");
+
+        var instances = new ArmaClassifier().Classify([server, hc], [managed]);
+
+        instances.Select(instance => (instance.Series, instance.Label)).Should().Equal(("gs:abc", "Main"), ("gs:abc:hc1", "Ultron"));
+    }
+
+    [Theory]
+    [InlineData("/srv/uksf/flops-perf/altisops/profiles", "altisops")]
+    [InlineData("/srv/rigs/altisops", "altisops")]
+    [InlineData("/profiles", "profiles")]
+    [InlineData("op", "op")]
+    public void A_run_is_named_after_the_rig_folder_not_a_profiles_folder(string runKey, string expected)
+    {
+        ArmaClassifier.RunName(runKey).Should().Be(expected);
+    }
+
+    [Fact]
     public void Untracked_series_come_from_the_profiles_parent_and_name_and_duplicates_get_a_number()
     {
         var classifier = new ArmaClassifier();

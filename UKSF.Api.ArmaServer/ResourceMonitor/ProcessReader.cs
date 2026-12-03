@@ -75,7 +75,7 @@ public class ProcessReader(HostRoots roots)
             {
                 var scopeName = Path.GetFileName(scope);
                 var name = VmName(scopeName);
-                var qemu = processes.Values.FirstOrDefault(process => process.Cgroup.StartsWith($"/machine.slice/{scopeName}/"));
+                var qemu = QemuProcess(processes.Values, scopeName);
                 var (vcpus, memory) = qemu is null ? (null, null) : QemuAllocation(qemu.Argv);
                 groups.Add(ReadGroup(name, GroupKinds.Vm, $"machine.slice/{scopeName}", vcpus, memory));
                 seen.Add(name);
@@ -85,6 +85,12 @@ public class ProcessReader(HostRoots roots)
         groups.AddRange(KnownVms.Except(seen).Select(name => new RawGroup(name, GroupKinds.Vm, null, null, null, null, null, null, null, null, true)));
         return groups;
     }
+
+    public static RawProcess QemuProcess(IEnumerable<RawProcess> processes, string scopeName) =>
+        processes.FirstOrDefault(process => process.Cgroup.StartsWith($"/machine.slice/{scopeName}/") &&
+                                            process.Argv.Count > 0 &&
+                                            Path.GetFileName(process.Argv[0]).StartsWith("qemu", StringComparison.Ordinal)
+        );
 
     public static string VmName(string scopeName)
     {

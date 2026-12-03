@@ -153,6 +153,16 @@ public sealed class HostReaderTests : IDisposable
     {
         _host.Write(@"cgroup/machine.slice/machine-qemu\x2d3\x2darc.scope/cpu.stat", "usage_usec 0\n");
         _host.Process(
+            890,
+            "swtpm",
+            'S',
+            1,
+            1,
+            90,
+            ["/usr/bin/swtpm", "socket", "--ctrl", "type=unixio"],
+            @"/machine.slice/machine-qemu\x2d3\x2darc.scope/libvirt/emulator"
+        );
+        _host.Process(
             900,
             "qemu-system-x86",
             'S',
@@ -178,6 +188,19 @@ public sealed class HostReaderTests : IDisposable
             }
         );
         SampleBuilder.Build(first, second, [], 2).Processes.Single(process => process.Pid == 900).Group.Should().Be("arc");
+    }
+
+    [Fact]
+    public void The_vm_allocation_comes_from_qemu_not_from_swtpm_sharing_its_cgroup()
+    {
+        const string Cgroup = "/machine.slice/machine-qemu-3-arc.scope/libvirt/emulator";
+        RawProcess[] processes =
+        [
+            new(890, "swtpm", 'S', 0, T0, 0, ["/usr/bin/swtpm", "socket"], Cgroup, []),
+            new(900, "qemu-system-x86", 'S', 0, T0, 0, ["/usr/bin/qemu-system-x86_64", "-m", "size=16777216k", "-smp", "8,sockets=8"], Cgroup, [])
+        ];
+
+        ProcessReader.QemuProcess(processes, "machine-qemu-3-arc.scope").Pid.Should().Be(900);
     }
 
     [Fact]
