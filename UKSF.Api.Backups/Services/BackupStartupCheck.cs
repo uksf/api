@@ -1,9 +1,11 @@
 using Microsoft.Extensions.Hosting;
 using UKSF.Api.Core;
+using UKSF.Api.Core.ScheduledActions;
+using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.Backups.Services;
 
-public class BackupStartupCheck(IBackupWatchdog backupWatchdog, IHostEnvironment currentEnvironment, IUksfLogger logger) : IHostedService
+public class BackupStartupCheck(IBackupWatchdog backupWatchdog, IVariablesService variablesService, IUksfLogger logger) : IHostedService
 {
     /// <summary>
     ///     Hosted services start before the Discord bot is activated, and alerting through a client that is still
@@ -13,7 +15,7 @@ public class BackupStartupCheck(IBackupWatchdog backupWatchdog, IHostEnvironment
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (currentEnvironment.IsDevelopment())
+        if (!variablesService.GetFeatureState(SelfCreatingScheduledAction.FeatureKey))
         {
             return;
         }

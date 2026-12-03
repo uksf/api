@@ -8,11 +8,11 @@ public interface IActionRefreshSteamToken : ISelfCreatingScheduledAction;
 
 public class ActionRefreshSteamToken(
     ISchedulerService schedulerService,
-    IHostEnvironment currentEnvironment,
+    IVariablesService variablesService,
     IClock clock,
     ISteamCmdService steamCmdService,
     IUksfLogger logger
-) : SelfCreatingScheduledAction(schedulerService, currentEnvironment), IActionRefreshSteamToken
+) : SelfCreatingScheduledAction(schedulerService, variablesService), IActionRefreshSteamToken
 {
     private const string ActionName = nameof(ActionRefreshSteamToken);
 

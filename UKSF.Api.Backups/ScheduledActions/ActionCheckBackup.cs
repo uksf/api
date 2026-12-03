@@ -6,8 +6,8 @@ namespace UKSF.Api.Backups.ScheduledActions;
 
 public interface IActionCheckBackup : ISelfCreatingScheduledAction;
 
-public class ActionCheckBackup(ISchedulerService schedulerService, IHostEnvironment currentEnvironment, IClock clock, IBackupWatchdog backupWatchdog)
-    : SelfCreatingScheduledAction(schedulerService, currentEnvironment), IActionCheckBackup
+public class ActionCheckBackup(ISchedulerService schedulerService, IVariablesService variablesService, IClock clock, IBackupWatchdog backupWatchdog)
+    : SelfCreatingScheduledAction(schedulerService, variablesService), IActionCheckBackup
 {
     private const string ActionName = nameof(ActionCheckBackup);
     private const int CheckUkHour = 6;

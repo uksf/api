@@ -18,12 +18,12 @@ public class BackupScheduledActionsTests
 
     private ActionRunBackup RunAction()
     {
-        return new ActionRunBackup(new Mock<ISchedulerService>().Object, new Mock<IHostEnvironment>().Object, _clock, _mockBackupRunner.Object);
+        return new ActionRunBackup(new Mock<ISchedulerService>().Object, new Mock<IVariablesService>().Object, _clock, _mockBackupRunner.Object);
     }
 
     private ActionCheckBackup CheckAction()
     {
-        return new ActionCheckBackup(new Mock<ISchedulerService>().Object, new Mock<IHostEnvironment>().Object, _clock, _mockBackupWatchdog.Object);
+        return new ActionCheckBackup(new Mock<ISchedulerService>().Object, new Mock<IVariablesService>().Object, _clock, _mockBackupWatchdog.Object);
     }
 
     [Fact]

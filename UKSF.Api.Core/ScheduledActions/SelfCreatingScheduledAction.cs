@@ -5,13 +5,15 @@ namespace UKSF.Api.Core.ScheduledActions;
 
 public class SelfCreatingScheduledAction : ISelfCreatingScheduledAction
 {
-    private readonly IHostEnvironment _currentEnvironment;
-    private readonly ISchedulerService _schedulerService;
+    public const string FeatureKey = "SCHEDULED_JOBS";
 
-    protected SelfCreatingScheduledAction(ISchedulerService schedulerService, IHostEnvironment currentEnvironment)
+    private readonly ISchedulerService _schedulerService;
+    private readonly IVariablesService _variablesService;
+
+    protected SelfCreatingScheduledAction(ISchedulerService schedulerService, IVariablesService variablesService)
     {
         _schedulerService = schedulerService;
-        _currentEnvironment = currentEnvironment;
+        _variablesService = variablesService;
     }
 
     public virtual DateTime NextRun => throw new UksfException($"Undefined next run date for action {Name}", 500);
@@ -26,8 +28,9 @@ public class SelfCreatingScheduledAction : ISelfCreatingScheduledAction
 
     public async Task CreateSelf()
     {
-        if (_currentEnvironment.IsDevelopment())
+        if (!_variablesService.GetFeatureState(FeatureKey))
         {
+            await _schedulerService.Cancel(x => x.Action == Name);
             return;
         }
 

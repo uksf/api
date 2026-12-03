@@ -16,9 +16,9 @@ public class ActionInstagramImages : SelfCreatingScheduledAction, IActionInstagr
     public ActionInstagramImages(
         IInstagramService instagramService,
         ISchedulerService schedulerService,
-        IHostEnvironment currentEnvironment,
+        IVariablesService variablesService,
         IClock clock
-    ) : base(schedulerService, currentEnvironment)
+    ) : base(schedulerService, variablesService)
     {
         _instagramService = instagramService;
         _clock = clock;

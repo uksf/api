@@ -16,9 +16,9 @@ public class ActionPruneNotifications : SelfCreatingScheduledAction, IActionPrun
     public ActionPruneNotifications(
         INotificationsContext notificationsContext,
         ISchedulerService schedulerService,
-        IHostEnvironment currentEnvironment,
+        IVariablesService variablesService,
         IClock clock
-    ) : base(schedulerService, currentEnvironment)
+    ) : base(schedulerService, variablesService)
     {
         _notificationsContext = notificationsContext;
         _clock = clock;

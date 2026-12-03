@@ -28,13 +28,13 @@ public class ActionLaunchDueMissionsTests
     public ActionLaunchDueMissionsTests()
     {
         Mock<ISchedulerService> mockSchedulerService = new();
-        Mock<IHostEnvironment> mockHostEnvironment = new();
+        Mock<IVariablesService> mockVariablesService = new();
         _mockClock.Setup(x => x.UtcNow()).Returns(Now);
         _mockGameServersService.Setup(x => x.GetServer(It.IsAny<string>())).Returns(new DomainGameServer { Name = "Main Server" });
 
         _action = new ActionLaunchDueMissions(
             mockSchedulerService.Object,
-            mockHostEnvironment.Object,
+            mockVariablesService.Object,
             _mockClock.Object,
             _mockCampaignMissionsContext.Object,
             _mockCampaignMissionsService.Object,

@@ -20,9 +20,9 @@ public class ActionPruneLogs : SelfCreatingScheduledAction, IActionPruneLogs
         IAuditLogContext auditLogContext,
         IErrorLogContext errorLogContext,
         ISchedulerService schedulerService,
-        IHostEnvironment currentEnvironment,
+        IVariablesService variablesService,
         IClock clock
-    ) : base(schedulerService, currentEnvironment)
+    ) : base(schedulerService, variablesService)
     {
         _logContext = logContext;
         _auditLogContext = auditLogContext;

@@ -21,7 +21,7 @@ public class ActionCleanupRunningServersTests
         _processManager.Setup(x => x.GetInstanceCount()).Returns(1);
         _action = new ActionCleanupRunningServers(
             Mock.Of<ISchedulerService>(),
-            Mock.Of<IHostEnvironment>(),
+            Mock.Of<IVariablesService>(),
             Mock.Of<IClock>(),
             Mock.Of<IUksfLogger>(),
             _processManager.Object

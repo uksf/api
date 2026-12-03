@@ -19,9 +19,9 @@ public class ActionInstagramToken : SelfCreatingScheduledAction, IActionInstagra
         ISchedulerContext schedulerContext,
         IInstagramService instagramService,
         ISchedulerService schedulerService,
-        IHostEnvironment currentEnvironment,
+        IVariablesService variablesService,
         IClock clock
-    ) : base(schedulerService, currentEnvironment)
+    ) : base(schedulerService, variablesService)
     {
         _schedulerContext = schedulerContext;
         _instagramService = instagramService;

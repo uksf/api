@@ -18,14 +18,14 @@ public class TeamspeakSnapshotActionTests
         Mock<ITeamspeakService> mockTeamspeakService = new();
         Mock<IClock> mockClock = new();
         Mock<ISchedulerService> mockSchedulerService = new();
-        Mock<IHostEnvironment> mockHostEnvironment = new();
+        Mock<IVariablesService> mockVariablesService = new();
         Mock<ISchedulerContext> mockSchedulerContext = new();
 
         _actionTeamspeakSnapshot = new ActionTeamspeakSnapshot(
             mockSchedulerContext.Object,
             mockTeamspeakService.Object,
             mockSchedulerService.Object,
-            mockHostEnvironment.Object,
+            mockVariablesService.Object,
             mockClock.Object
         );
     }

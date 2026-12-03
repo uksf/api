@@ -25,7 +25,7 @@ public class PruneDataActionTests
     public PruneDataActionTests()
     {
         Mock<IClock> mockClock = new();
-        Mock<IHostEnvironment> mockHostEnvironment = new();
+        Mock<IVariablesService> mockVariablesService = new();
         Mock<ISchedulerService> mockSchedulerService = new();
 
         _now = new DateTime(2020, 11, 14);
@@ -36,7 +36,7 @@ public class PruneDataActionTests
             _mockAuditLogContext.Object,
             _mockErrorLogContext.Object,
             mockSchedulerService.Object,
-            mockHostEnvironment.Object,
+            mockVariablesService.Object,
             mockClock.Object
         );
     }

@@ -11,13 +11,12 @@ public class ActionTeamspeakSnapshot(
     ISchedulerContext schedulerContext,
     ITeamspeakService teamspeakService,
     ISchedulerService schedulerService,
-    IHostEnvironment currentEnvironment,
+    IVariablesService variablesService,
     IClock clock
-) : SelfCreatingScheduledAction(schedulerService, currentEnvironment), IActionTeamspeakSnapshot
+) : SelfCreatingScheduledAction(schedulerService, variablesService), IActionTeamspeakSnapshot
 {
     private const string ActionName = nameof(ActionTeamspeakSnapshot);
 
-    private readonly IHostEnvironment _currentEnvironment = currentEnvironment;
     private readonly ISchedulerContext _schedulerContext = schedulerContext;
     private readonly ISchedulerService _schedulerService = schedulerService;
     private readonly ITeamspeakService _teamspeakService = teamspeakService;

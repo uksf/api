@@ -11,13 +11,13 @@ public interface IActionLaunchDueMissions : ISelfCreatingScheduledAction;
 
 public class ActionLaunchDueMissions(
     ISchedulerService schedulerService,
-    IHostEnvironment currentEnvironment,
+    IVariablesService variablesService,
     IClock clock,
     ICampaignMissionsContext campaignMissionsContext,
     ICampaignMissionsService campaignMissionsService,
     IGameServersService gameServersService,
     IUksfLogger logger
-) : SelfCreatingScheduledAction(schedulerService, currentEnvironment), IActionLaunchDueMissions
+) : SelfCreatingScheduledAction(schedulerService, variablesService), IActionLaunchDueMissions
 {
     public const string LaunchedByScheduler = "Scheduler";
     private static readonly TimeSpan GraceWindow = TimeSpan.FromMinutes(30);

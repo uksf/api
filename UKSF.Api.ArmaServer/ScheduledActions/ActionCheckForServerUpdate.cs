@@ -11,7 +11,6 @@ public interface IActionCheckForServerUpdate : ISelfCreatingScheduledAction;
 
 public class ActionCheckForServerUpdate(
     ISchedulerService schedulerService,
-    IHostEnvironment currentEnvironment,
     IClock clock,
     IVariablesService variablesService,
     IServiceScopeFactory serviceScopeFactory,
@@ -19,7 +18,7 @@ public class ActionCheckForServerUpdate(
     IGetCurrentServerInfrastructureQuery getCurrentServerInfrastructureQuery,
     IGetInstalledServerInfrastructureQuery getInstalledServerInfrastructureQuery,
     IUksfLogger logger
-) : SelfCreatingScheduledAction(schedulerService, currentEnvironment), IActionCheckForServerUpdate
+) : SelfCreatingScheduledAction(schedulerService, variablesService), IActionCheckForServerUpdate
 {
     private const string ActionName = nameof(ActionCheckForServerUpdate);
 

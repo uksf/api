@@ -11,11 +11,11 @@ public interface IActionCleanupRunningServers : ISelfCreatingScheduledAction;
 
 public class ActionCleanupRunningServers(
     ISchedulerService schedulerService,
-    IHostEnvironment currentEnvironment,
+    IVariablesService variablesService,
     IClock clock,
     IUksfLogger logger,
     IGameServerProcessManager processManager
-) : SelfCreatingScheduledAction(schedulerService, currentEnvironment), IActionCleanupRunningServers
+) : SelfCreatingScheduledAction(schedulerService, variablesService), IActionCleanupRunningServers
 {
     private const string ActionName = nameof(ActionCleanupRunningServers);
 

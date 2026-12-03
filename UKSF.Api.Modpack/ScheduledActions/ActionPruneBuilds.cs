@@ -14,9 +14,9 @@ public class ActionPruneBuilds : SelfCreatingScheduledAction, IActionPruneBuilds
 
     private readonly IClock _clock;
 
-    public ActionPruneBuilds(IBuildsContext buildsContext, ISchedulerService schedulerService, IHostEnvironment currentEnvironment, IClock clock) : base(
+    public ActionPruneBuilds(IBuildsContext buildsContext, ISchedulerService schedulerService, IVariablesService variablesService, IClock clock) : base(
         schedulerService,
-        currentEnvironment
+        variablesService
     )
     {
         _buildsContext = buildsContext;

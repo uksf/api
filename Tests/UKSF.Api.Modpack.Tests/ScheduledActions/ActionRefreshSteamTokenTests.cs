@@ -11,7 +11,7 @@ namespace UKSF.Api.Modpack.Tests.ScheduledActions;
 public class ActionRefreshSteamTokenTests
 {
     private readonly Mock<IClock> _mockClock = new();
-    private readonly Mock<IHostEnvironment> _mockEnvironment = new();
+    private readonly Mock<IVariablesService> _mockVariablesService = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
     private readonly Mock<ISchedulerService> _mockSchedulerService = new();
     private readonly Mock<ISteamCmdService> _mockSteamCmdService = new();
@@ -21,7 +21,7 @@ public class ActionRefreshSteamTokenTests
     {
         _action = new ActionRefreshSteamToken(
             _mockSchedulerService.Object,
-            _mockEnvironment.Object,
+            _mockVariablesService.Object,
             _mockClock.Object,
             _mockSteamCmdService.Object,
             _mockLogger.Object

@@ -6,8 +6,8 @@ namespace UKSF.Api.Backups.ScheduledActions;
 
 public interface IActionRunBackup : ISelfCreatingScheduledAction;
 
-public class ActionRunBackup(ISchedulerService schedulerService, IHostEnvironment currentEnvironment, IClock clock, IBackupRunner backupRunner)
-    : SelfCreatingScheduledAction(schedulerService, currentEnvironment), IActionRunBackup
+public class ActionRunBackup(ISchedulerService schedulerService, IVariablesService variablesService, IClock clock, IBackupRunner backupRunner)
+    : SelfCreatingScheduledAction(schedulerService, variablesService), IActionRunBackup
 {
     private const string ActionName = nameof(ActionRunBackup);
     private const int BackupUkHour = 4;
