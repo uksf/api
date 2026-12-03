@@ -1,8 +1,6 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Management;
-using Microsoft.Win32.TaskScheduler;
-using Task = System.Threading.Tasks.Task;
 
 namespace UKSF.Api.Core.Processes;
 
@@ -11,7 +9,6 @@ public record ProcessCommandLineInfo(int ProcessId, string CommandLine);
 public interface IProcessUtilities
 {
     int LaunchManagedProcess(string executable, string arguments, ProcessPriorityClass priority);
-    Task LaunchExternalProcess(string name, string command, string workingDirectory = null);
     void KillProcess(Process process, bool entireProcessTree = true);
     Process FindProcessById(int id);
     Process FindProcessByName(string name);
@@ -53,21 +50,6 @@ public class ProcessUtilities : IProcessUtilities
         }
 
         return processId;
-    }
-
-    public async Task LaunchExternalProcess(string name, string command, string workingDirectory = null)
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            throw new PlatformNotSupportedException("External processes use the Windows Task Scheduler");
-        }
-
-        TaskService.Instance.RootFolder.DeleteTask(name, false);
-        using var taskDefinition = TaskService.Instance.NewTask();
-        taskDefinition.Actions.Add(new ExecAction("cmd", $"/C {command}", workingDirectory));
-        taskDefinition.Triggers.Add(new TimeTrigger(DateTime.UtcNow.AddSeconds(1)));
-        TaskService.Instance.RootFolder.RegisterTaskDefinition(name, taskDefinition);
-        await Task.Delay(TimeSpan.FromSeconds(1));
     }
 
     public void KillProcess(Process process, bool entireProcessTree = true)

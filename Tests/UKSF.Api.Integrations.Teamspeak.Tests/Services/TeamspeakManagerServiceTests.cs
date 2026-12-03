@@ -23,7 +23,6 @@ public class TeamspeakManagerServiceTests
     private readonly Mock<IUksfLogger> _mockLogger = new();
     private readonly Mock<ITeamspeakQuery> _mockQuery = new();
     private readonly Mock<ITeamspeakService> _mockTeamspeakService = new();
-    private readonly Mock<IProcessUtilities> _mockProcessUtilities = new();
     private readonly Mock<IVariablesService> _mockVariablesService = new();
     private readonly List<HashSet<TeamspeakClient>> _publishedClients = [];
     private readonly TeamspeakManagerService _subject;
@@ -39,13 +38,11 @@ public class TeamspeakManagerServiceTests
         _mockGroupService.Setup(x => x.CheckClientGroups(It.IsAny<int>(), It.IsAny<ICollection<int>>()))
                          .Returns(Task.CompletedTask)
                          .Callback((int clientDbId, ICollection<int> groups) => _checkedGroups.Add((clientDbId, groups.ToList())));
-        _mockVariablesService.Setup(x => x.GetVariable("TEAMSPEAK_SERVER_RUN")).Returns(new DomainVariableItem { Key = "TEAMSPEAK_SERVER_RUN", Item = false });
 
         _subject = new TeamspeakManagerService(
             _mockQuery.Object,
             _mockTeamspeakService.Object,
             _mockGroupService.Object,
-            _mockProcessUtilities.Object,
             _mockVariablesService.Object,
             _mockLogger.Object
         );

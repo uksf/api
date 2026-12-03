@@ -1,6 +1,5 @@
 using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
-using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Integrations.Teamspeak.Models;
 using UKSF.Api.Integrations.Teamspeak.Query;
@@ -19,7 +18,6 @@ public class TeamspeakManagerService(
     ITeamspeakQuery teamspeakQuery,
     ITeamspeakService teamspeakService,
     ITeamspeakGroupService teamspeakGroupService,
-    IProcessUtilities processUtilities,
     IVariablesService variablesService,
     IUksfLogger logger
 ) : ITeamspeakManagerService
@@ -112,7 +110,6 @@ public class TeamspeakManagerService(
         {
             try
             {
-                await EnsureServerRunning();
                 if (teamspeakService.Enabled)
                 {
                     await Sync(token);
@@ -194,18 +191,5 @@ public class TeamspeakManagerService(
         {
             _checkedServerGroups = checkedServerGroups;
         }
-    }
-
-    private async Task EnsureServerRunning()
-    {
-        if (!OperatingSystem.IsWindows() ||
-            !variablesService.GetVariable("TEAMSPEAK_SERVER_RUN").AsBool() ||
-            processUtilities.GetProcessesByName("ts3server").Length > 0)
-        {
-            return;
-        }
-
-        var serverPath = variablesService.GetVariable("TEAMSPEAK_SERVER_PATH").AsString();
-        await processUtilities.LaunchExternalProcess("TeamspeakServer", $"start \"\" /abovenormal \"{serverPath}\"", Path.GetDirectoryName(serverPath));
     }
 }

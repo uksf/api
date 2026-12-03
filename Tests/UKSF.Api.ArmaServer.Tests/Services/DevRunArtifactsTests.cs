@@ -7,6 +7,17 @@ using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
+public sealed class WindowsFileLockFactAttribute : FactAttribute
+{
+    public WindowsFileLockFactAttribute()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Skip = "Needs Windows mandatory file locks";
+        }
+    }
+}
+
 public class DevRunArtifactsTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "devrun-artifacts-" + Guid.NewGuid());
@@ -62,7 +73,7 @@ public class DevRunArtifactsTests : IDisposable
         Directory.GetFileSystemEntries(Path.Combine(_profiles, "Main")).Should().BeEmpty();
     }
 
-    [Fact]
+    [WindowsFileLockFact]
     public void CleanUp_reports_a_locked_config_and_still_deletes_the_rest()
     {
         var locked = Path.Combine(_configs, "DevRun_locked01.cfg");

@@ -64,7 +64,6 @@ public class BuildStepService : IBuildStepService
     {
         return
         [
-            new ModpackBuildStep(BuildStepPrep.Name),
             new ModpackBuildStep(BuildStepClean.Name),
             new ModpackBuildStep(BuildStepSources.Name),
             new ModpackBuildStep(BuildStepBuildAce.Name),
@@ -84,7 +83,6 @@ public class BuildStepService : IBuildStepService
     {
         return
         [
-            new ModpackBuildStep(BuildStepPrep.Name),
             new ModpackBuildStep(BuildStepClean.Name),
             new ModpackBuildStep(BuildStepSources.Name),
             new ModpackBuildStep(BuildStepBuildAce.Name),
