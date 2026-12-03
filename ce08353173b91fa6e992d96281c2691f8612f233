@@ -1,0 +1,1 @@
+dotnet build -c Release passed; dotnet test full suite: 3613 passed, 0 failed, 7 skipped across 8 projects.
