@@ -140,6 +140,7 @@ public class MissionPatchingService(
         switch (entity)
         {
             case SqmObject obj:  return obj.IsPlayable ? 1 : 0;
+            case SqmLogic logic: return logic.IsPlayable ? 1 : 0;
             case SqmGroup group: return group.Children.Sum(CountPlayableInEntity);
             default:             return 0;
         }

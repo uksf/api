@@ -23,6 +23,7 @@ public class SqmObject : SqmEntity
 
 public class SqmLogic : SqmEntity
 {
+    public bool IsPlayable { get; set; }
     public string Type { get; set; }
 }
 

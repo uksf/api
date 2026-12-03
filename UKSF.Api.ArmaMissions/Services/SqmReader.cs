@@ -63,8 +63,14 @@ public class SqmReader : ISqmReader
                     Type = node.Value("type")
                 };
             }
-            case "Logic": return new SqmLogic { Node = node, Type = node.Value("type") };
-            default:      return new SqmPassthrough { Node = node };
+            case "Logic":
+                return new SqmLogic
+                {
+                    Node = node,
+                    IsPlayable = node.OwnOrAttributeValue("isPlayable") == "1",
+                    Type = node.Value("type")
+                };
+            default: return new SqmPassthrough { Node = node };
         }
     }
 }
