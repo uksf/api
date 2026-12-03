@@ -17,7 +17,7 @@
 
     <ItemGroup>
       <PackageReference Include="FluentFTP" Version="55.1.0" />
-      <PackageReference Include="Google.Apis.Drive.v3" Version="1.75.0.4218" />
+      <PackageReference Include="Google.Apis.Drive.v3" Version="1.78.0.4327" />
     </ItemGroup>
 
 </Project>

@@ -13,8 +13,8 @@
 
     <ItemGroup>
         <PackageReference Include="Gameloop.Vdf.JsonConverter" Version="0.2.1"/>
-        <PackageReference Include="MassTransit" Version="8.5.7"/>
-        <PackageReference Include="Newtonsoft.Json" Version="13.0.3"/>
+        <PackageReference Include="MassTransit" Version="8.5.12"/>
+        <PackageReference Include="Newtonsoft.Json" Version="13.0.4"/>
     </ItemGroup>
 
     <ItemGroup>

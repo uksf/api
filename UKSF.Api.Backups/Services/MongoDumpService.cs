@@ -36,7 +36,8 @@ public class MongoDumpService(
 
     public async Task<List<MongoDumpFile>> Dump(string outputDirectory, CancellationToken cancellationToken = default)
     {
-        var mongoUrl = ResolveMongoUrl();
+        var uri = ResolveUri();
+        var mongoUrl = MongoUrl.Create(uri);
         var executable = variablesService.GetVariable("BACKUP_MONGODUMP_PATH").AsStringWithDefault(DefaultMongoDumpPath);
         var databases = ResolveDatabases();
 
@@ -50,7 +51,7 @@ public class MongoDumpService(
             var files = new List<MongoDumpFile>();
             foreach (var database in databases)
             {
-                files.Add(await DumpDatabase(mongoUrl, executable, configPath, outputDirectory, database, cancellationToken));
+                files.Add(await DumpDatabase(uri, executable, configPath, outputDirectory, database, cancellationToken));
             }
 
             return files;
@@ -61,7 +62,7 @@ public class MongoDumpService(
         }
     }
 
-    private MongoUrl ResolveMongoUrl()
+    private string ResolveUri()
     {
         var uri = variablesService.GetVariable("BACKUP_MONGO_URI").AsStringWithDefault(_appSettings.ConnectionStrings?.Database);
         if (string.IsNullOrWhiteSpace(uri))
@@ -69,7 +70,7 @@ public class MongoDumpService(
             throw new UksfException("No mongo connection string is configured for backups", 500);
         }
 
-        return MongoUrl.Create(uri);
+        return uri;
     }
 
     private List<string> ResolveDatabases()
@@ -84,7 +85,7 @@ public class MongoDumpService(
     }
 
     private async Task<MongoDumpFile> DumpDatabase(
-        MongoUrl mongoUrl,
+        string uri,
         string executable,
         string configPath,
         string outputDirectory,
@@ -94,7 +95,7 @@ public class MongoDumpService(
     {
         var name = database ?? "all";
         var archivePath = Path.Combine(outputDirectory, $"{name}.archive.gz");
-        var arguments = BuildArguments(mongoUrl, configPath, archivePath, database);
+        var arguments = BuildArguments(uri, configPath, archivePath, database);
 
         var result = await processRunner.Run(executable, outputDirectory, arguments, Timeout, cancellationToken);
 
@@ -122,11 +123,11 @@ public class MongoDumpService(
         };
     }
 
-    private static string BuildArguments(MongoUrl mongoUrl, string configPath, string archivePath, string database)
+    private static string BuildArguments(string uri, string configPath, string archivePath, string database)
     {
         var arguments = new List<string>
         {
-            $"--uri \"{MongoUriCleaner.ForDump(mongoUrl.ToString())}\"",
+            $"--uri \"{MongoUriCleaner.ForDump(uri)}\"",
             $"--config \"{configPath}\"",
             $"--archive=\"{archivePath}\"",
             "--gzip"

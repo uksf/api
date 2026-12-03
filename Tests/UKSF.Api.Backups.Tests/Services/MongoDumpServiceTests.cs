@@ -102,7 +102,7 @@ public class MongoDumpServiceTests
     {
         await _subject.Dump(@"C:\staging");
 
-        _runArguments[0].Should().Contain("--uri \"mongodb://prod@localhost:52005/?authSource=admin&replicaSet=rs0\"");
+        _runArguments[0].Should().Contain("--uri \"mongodb://prod@localhost:52005/?replicaSet=rs0&authSource=admin\"");
         _runArguments[0].Should().Contain("--gzip");
     }
 
