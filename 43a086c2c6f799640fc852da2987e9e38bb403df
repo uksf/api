@@ -1,0 +1,1 @@
+Not run locally: commit deletes only azure-pipelines.yml, templates/ and a doc line, no code. deploy-linux.yml build and tests run on the push.
