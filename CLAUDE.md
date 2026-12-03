@@ -174,5 +174,6 @@ SignalR hubs for live updates:
   (signalr-core, masstransit-saga-state-machine, mongo2go);
   `concepts/signalr-json-casing-mismatch.md` documents a silent SignalR push bug.
 - **Skills:** `api-deep-review` (run before `/code-review` on C# changes), `local-dev`
-  (run/restart the API), `azure-pipelines` (CI on pool "Avengers"/agent "Thor" — never
-  manually queue), `fullstack-deep-review` for changes spanning web.
+  (run/restart the API), `fullstack-deep-review` for changes spanning web.
+- **CI and deploy:** GitHub Actions `.github/workflows/deploy-linux.yml` builds, tests and
+  deploys dev and prod to uksf-server on every push to `main`.
