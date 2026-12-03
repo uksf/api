@@ -1,0 +1,221 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using FluentAssertions;
+using UKSF.Api.ArmaServer.ResourceMonitor;
+using Xunit;
+
+namespace UKSF.Api.ArmaServer.Tests.ResourceMonitor;
+
+public class RuleEngineTests
+{
+    private static readonly DateTime T0 = new(2026, 12, 3, 20, 0, 0, DateTimeKind.Utc);
+    private readonly RuleEngine _engine = new();
+
+    private static ResourceSample Sample(double seconds, int interval = 2, Action<ResourceSample> setup = null)
+    {
+        var sample = new ResourceSample
+        {
+            At = T0.AddSeconds(seconds),
+            Interval = interval,
+            Host = new HostSample
+            {
+                Cpus = 32,
+                Cpu = 100,
+                MemTotalMiB = 1000,
+                MemAvailableMiB = 500
+            }
+        };
+        setup?.Invoke(sample);
+        return sample;
+    }
+
+    private static Action<ResourceSample> Main(int mainThread, int? players = null, bool managed = false) =>
+        sample => sample.Arma.Add(
+            new ArmaSample
+            {
+                Series = "gs:1",
+                Label = "Main",
+                Managed = managed,
+                Role = ArmaRoles.Server,
+                MainThread = mainThread,
+                Players = players
+            }
+        );
+
+    private List<ResourceEvent> Run(IEnumerable<ResourceSample> samples) => samples.SelectMany(sample => _engine.Evaluate(sample)).ToList();
+
+    [Fact]
+    public void A_main_thread_over_90_percent_fires_red_on_the_sample_that_completes_30_seconds_and_starts_at_the_first()
+    {
+        Run(Enumerable.Range(0, 14).Select(index => Sample(index * 2, setup: Main(95)))).Should().BeEmpty();
+
+        var fired = _engine.Evaluate(Sample(28, setup: Main(97)));
+
+        fired.Should()
+        .ContainSingle()
+        .Which.Should()
+        .BeEquivalentTo(
+            new
+            {
+                Rule = Rules.ArmaMainThread,
+                Level = AlertLevels.Red,
+                Start = T0,
+                End = (DateTime?)null,
+                Peak = 97,
+                Label = "Main"
+            }
+        );
+    }
+
+    [Fact]
+    public void A_dip_below_the_line_resets_the_hold()
+    {
+        Run(Enumerable.Range(0, 10).Select(index => Sample(index * 2, setup: Main(95))));
+        _engine.Evaluate(Sample(20, setup: Main(50)));
+
+        Run(Enumerable.Range(11, 14).Select(index => Sample(index * 2, setup: Main(95)))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_event_ends_on_the_first_clear_sample_and_reopens_within_60_seconds()
+    {
+        Run(Enumerable.Range(0, 15).Select(index => Sample(index * 2, setup: Main(95))));
+        var ended = _engine.Evaluate(Sample(30, setup: Main(10))).Single();
+        ended.End.Should().Be(T0.AddSeconds(30));
+
+        Run(Enumerable.Range(16, 15).Select(index => Sample(index * 2, setup: Main(99)))).Should().OnlyContain(item => item.Id == ended.Id);
+        ended.End.Should().BeNull();
+        ended.Peak.Should().Be(99);
+    }
+
+    [Fact]
+    public void A_gap_ends_open_events_at_the_last_sample_and_resets_holds()
+    {
+        Run(Enumerable.Range(0, 15).Select(index => Sample(index * 2, setup: Main(95))));
+
+        var afterGap = _engine.Evaluate(Sample(60, setup: Main(95)));
+
+        afterGap.Should().ContainSingle().Which.End.Should().Be(T0.AddSeconds(28));
+        _engine.Open.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Slow_samples_hold_in_whole_intervals()
+    {
+        _engine.Evaluate(Sample(0, 30, Main(95))).Should().ContainSingle().Which.Start.Should().Be(T0);
+
+        var hostCpu = new RuleEngine();
+        hostCpu.Evaluate(Sample(0, 30, sample => sample.Host.Cpu = 3200)).Should().BeEmpty();
+        hostCpu.Evaluate(Sample(30, 30, sample => sample.Host.Cpu = 3200)).Should().ContainSingle().Which.Start.Should().Be(T0);
+    }
+
+    [Fact]
+    public void A_managed_server_with_players_and_a_frozen_main_thread_is_stuck_after_60_seconds()
+    {
+        Run(Enumerable.Range(0, 30).Select(index => Sample(index * 2, setup: Main(0, 20, true)))).Should().ContainSingle(item => item.Rule == Rules.ArmaStuck);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(null, true)]
+    [InlineData(20, false)]
+    public void The_stuck_rule_needs_known_players_on_a_managed_server(int? players, bool managed)
+    {
+        Run(Enumerable.Range(0, 40).Select(index => Sample(index * 2, setup: Main(0, players, managed))))
+            .Should()
+            .NotContain(item => item.Rule == Rules.ArmaStuck);
+    }
+
+    [Fact]
+    public void Disk_free_is_one_event_that_records_its_highest_level()
+    {
+        Action<ResourceSample> Free(int freeMiB) =>
+            sample => sample.Host.Disks.Add(
+                new DiskSample
+                {
+                    Mount = "/data",
+                    TotalMiB = 1000,
+                    FreeMiB = freeMiB
+                }
+            );
+
+        var amber = _engine.Evaluate(Sample(0, setup: Free(100))).Single();
+        _engine.Evaluate(Sample(2, setup: Free(40)));
+        _engine.Evaluate(Sample(4, setup: Free(120)));
+
+        amber.Should()
+        .BeEquivalentTo(
+            new
+            {
+                Rule = Rules.DiskFree,
+                Level = AlertLevels.Red,
+                Peak = 4,
+                End = (DateTime?)null
+            }
+        );
+    }
+
+    [Fact]
+    public void Rss_growth_needs_the_full_10_minute_window()
+    {
+        Action<ResourceSample> Rss(int rss) =>
+            sample => sample.Processes.Add(
+                new ProcessSample
+                {
+                    Pid = 5,
+                    Name = "leak",
+                    RssMiB = rss,
+                    State = 'S',
+                    Group = "other"
+                }
+            );
+
+        Run(Enumerable.Range(0, 20).Select(index => Sample(index * 30, 30, Rss(index * 200)))).Should().BeEmpty();
+        _engine.Evaluate(Sample(600, 30, Rss(4000))).Should().ContainSingle().Which.Should().BeEquivalentTo(new { Rule = Rules.RssGrowth, Label = "leak (5)" });
+    }
+
+    [Fact]
+    public void Another_process_above_one_core_for_60_seconds_is_amber_but_arma_and_vm_processes_are_not()
+    {
+        Action<ResourceSample> Busy(string group) =>
+            sample =>
+            {
+                sample.Groups.Add(new GroupSample { Name = "arc", Kind = GroupKinds.Vm });
+                sample.Processes.Add(
+                    new ProcessSample
+                    {
+                        Pid = 7,
+                        Name = "burn",
+                        Cpu = 150,
+                        State = 'R',
+                        Group = group
+                    }
+                );
+            };
+
+        Run(Enumerable.Range(0, 30).Select(index => Sample(index * 2, setup: Busy("other")))).Should().ContainSingle(item => item.Rule == Rules.ProcessCpu);
+        new RuleEngine().Evaluate(Sample(0, 30, Busy("arma"))).Should().BeEmpty();
+        var vmEngine = new RuleEngine();
+        Enumerable.Range(0, 5).SelectMany(index => vmEngine.Evaluate(Sample(index * 30, 30, Busy("arc")))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Host_cpu_percent_is_centicores_over_online_cpus()
+    {
+        Run(Enumerable.Range(0, 30).Select(index => Sample(index * 2, setup: sample => sample.Host.Cpu = 2720)))
+            .Should()
+            .ContainSingle(item => item.Rule == Rules.HostCpu);
+        new RuleEngine().Evaluate(Sample(0, 30, sample => sample.Host.Cpu = 2700)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Open_events_appear_as_alerts_on_the_sample()
+    {
+        var sample = Sample(0, setup: s => s.Host.PsiMemory = 600);
+
+        _engine.Evaluate(sample);
+
+        sample.Alerts.Should().ContainSingle().Which.Should().BeEquivalentTo(new { Rule = Rules.PsiMemory, Level = AlertLevels.Red });
+    }
+}

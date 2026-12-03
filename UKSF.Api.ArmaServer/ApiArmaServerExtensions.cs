@@ -5,6 +5,7 @@ using UKSF.Api.ArmaServer.Commands;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.ArmaServer.Queries;
+using UKSF.Api.ArmaServer.ResourceMonitor;
 using UKSF.Api.ArmaServer.ScheduledActions;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Npc.Observability;
@@ -37,7 +38,11 @@ public static class ApiArmaServerExtensions
                            .AddHostedService<NpcMoodGenWorker>()
                            .AddHostedService<NpcWarmKeeper>()
                            .AddHostedService<NpcTraceWriter>()
-                           .AddHostedService<NpcTraceMaintenance>();
+                           .AddHostedService<NpcTraceMaintenance>()
+                           .AddSingleton<IResourceStore, ResourceStore>()
+                           .AddSingleton<ResourceMonitorService>()
+                           .AddSingleton<IResourceMonitor>(provider => provider.GetRequiredService<ResourceMonitorService>())
+                           .AddHostedService(provider => provider.GetRequiredService<ResourceMonitorService>());
         }
 
         private IServiceCollection AddContexts()
@@ -140,6 +145,7 @@ public static class ApiArmaServerExtensions
         public void AddUksfArmaServerSignalr()
         {
             builder.MapHub<ServersHub>($"/hub/{ServersHub.EndPoint}");
+            builder.MapHub<ResourcesHub>($"/hub/{ResourcesHub.EndPoint}");
         }
     }
 }
