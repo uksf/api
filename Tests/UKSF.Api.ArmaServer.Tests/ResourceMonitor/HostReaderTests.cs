@@ -204,6 +204,14 @@ public sealed class HostReaderTests : IDisposable
     }
 
     [Fact]
+    public void Group_memory_leaves_out_the_reclaimable_file_cache()
+    {
+        ProcessReader.MemoryWithoutCache("59559825408\n", "anon 17345896448\nfile 41224515584\nkernel 974880768\n").Should().Be(18335309824);
+        ProcessReader.MemoryWithoutCache("1000\n", null).Should().Be(1000);
+        ProcessReader.MemoryWithoutCache(null, "file 5\n").Should().BeNull();
+    }
+
+    [Fact]
     public void A_snapshot_older_than_two_intervals_is_not_a_baseline()
     {
         var reader = Reader();

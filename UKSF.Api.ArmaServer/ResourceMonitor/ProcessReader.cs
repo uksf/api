@@ -155,7 +155,7 @@ public class ProcessReader(HostRoots roots)
             kind,
             path,
             usage is null ? null : long.Parse(usage[11..]),
-            ParseLong(HostReader.TryRead(Path.Combine(directory, "memory.current"))),
+            MemoryWithoutCache(HostReader.TryRead(Path.Combine(directory, "memory.current")), HostReader.TryRead(Path.Combine(directory, "memory.stat"))),
             read ?? 0,
             write ?? 0,
             (int?)ParseLong(HostReader.TryRead(Path.Combine(directory, "pids.current"))),
@@ -163,6 +163,12 @@ public class ProcessReader(HostRoots roots)
             memoryAllocated,
             false
         );
+    }
+
+    public static long? MemoryWithoutCache(string current, string stat)
+    {
+        var file = stat?.Split('\n').FirstOrDefault(line => line.StartsWith("file "));
+        return ParseLong(current) - (file is null ? 0 : long.Parse(file[5..]));
     }
 
     private static long? ParseLong(string text) => long.TryParse(text?.Trim(), out var value) ? value : null;
