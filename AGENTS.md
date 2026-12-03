@@ -1,6 +1,4 @@
-# CLAUDE.md
-
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+# AGENTS.md
 
 ## Build and Test Commands
 
@@ -81,13 +79,13 @@ SignalR hubs for live updates:
 ### Testing
 
 - xUnit with FluentAssertions and Moq
-- Mongo2Go for in-memory MongoDB during tests
+- EphemeralMongo for a throwaway MongoDB during tests
 - `UKSF.Api.Tests.Common` provides shared test utilities
 - If builds or tests fail due to file locks from a running API process, stop the API process
 
 ### Test Safety
 
-**CRITICAL: Tests run on a CI agent that shares the live production environment.** The test runner executes on the same box that runs live Teamspeak, Discord bots, game servers, and other services. A test that accidentally connects to a real service could disrupt production. All tests must be completely isolated.
+**CRITICAL: Tests must be completely isolated.** The suite runs on developer machines that can reach live TeamSpeak, Discord, game servers, and MongoDB. A test that connects to a real service could disrupt production.
 
 **All external dependencies MUST be mocked.** Never write tests that interact with real services.
 
@@ -111,7 +109,7 @@ SignalR hubs for live updates:
 - Never make real HTTP requests to external domains
 
 #### MongoDB
-- Use **Mongo2Go** for integration tests (in-memory MongoDB)
+- Use **EphemeralMongo** for integration tests (throwaway MongoDB)
 - Mock `IMongoDatabase`, `IMongoCollection<T>` for unit tests
 - Mock specific context interfaces (e.g., `IAccountContext`, `IBuildsContext`)
 - **Never connect to the live MongoDB instance**
@@ -153,7 +151,7 @@ SignalR hubs for live updates:
 - Reading test fixture files from TestData directories
 - Executing safe, harmless process commands (echo, sleep) for testing process execution infrastructure only
 - In-memory event bus and mock contexts
-- Mongo2Go in-memory database
+- EphemeralMongo throwaway database
 
 ## General Instructions
 
