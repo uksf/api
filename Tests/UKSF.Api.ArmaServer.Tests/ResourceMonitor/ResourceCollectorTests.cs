@@ -66,7 +66,7 @@ public class ResourceCollectorTests
     }
 
     [Fact]
-    public void Untracked_arma_is_found_on_a_slow_tick_and_stored_fast_until_it_exits()
+    public void Untracked_arma_found_on_a_slow_tick_is_stored_fast_until_15_minutes_after_it_exits_while_its_run_ends_at_exit()
     {
         var collector = Collector();
         _processes = new Dictionary<int, RawProcess> { [5] = Arma(5, "-profiles=/srv/rigs/a/x", "-name=Main") };
@@ -74,10 +74,14 @@ public class ResourceCollectorTests
         var running = Ticks(collector, 0, 4).ToList();
         _processes = [];
         var after = Ticks(collector, 6, 10).ToList();
+        var tailEnd = collector.Tick(T0.AddSeconds(4).AddMinutes(15), false);
+        var afterTail = collector.Tick(T0.AddSeconds(6).AddMinutes(15), false);
 
-        running.Should().OnlyContain(tick => tick.Result.StoreFast);
+        running.Concat(after).Should().OnlyContain(tick => tick.Result.StoreFast);
         running[0].Result.Runs.Should().ContainSingle().Which.Kind.Should().Be(RunKinds.Untracked);
-        after.Should().OnlyContain(tick => tick.Result == null);
+        after[0].Result.Runs.Should().ContainSingle().Which.End.Should().Be(T0.AddSeconds(4));
+        tailEnd.StoreFast.Should().BeTrue();
+        afterTail.Should().BeNull();
     }
 
     [Fact]

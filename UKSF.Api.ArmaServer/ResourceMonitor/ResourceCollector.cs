@@ -18,7 +18,6 @@ public class ResourceCollector(Func<DateTime, RawSnapshot> read, Func<IReadOnlyL
     private RawSnapshot _previousSlow;
     private DateTime? _lastSlow;
     private DateTime? _recordUntil;
-    private bool _armaRunning;
 
     public RuleEngine Rules => _rules;
 
@@ -34,8 +33,7 @@ public class ResourceCollector(Func<DateTime, RawSnapshot> read, Func<IReadOnlyL
 
         var raw = read(now);
         var arma = _classifier.Classify(raw.Processes.Values, servers);
-        _armaRunning = arma.Count > 0;
-        if (arma.Any(instance => instance.Managed))
+        if (arma.Count > 0)
         {
             _recordUntil = now + RecordTail;
         }
@@ -75,5 +73,5 @@ public class ResourceCollector(Func<DateTime, RawSnapshot> read, Func<IReadOnlyL
         return new TickResult(fast, slow, fast is not null && Recording(now), events, changedRuns);
     }
 
-    private bool Recording(DateTime now) => _armaRunning || _recordUntil is { } until && now <= until;
+    private bool Recording(DateTime now) => _recordUntil is { } until && now <= until;
 }
