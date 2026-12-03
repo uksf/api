@@ -17,7 +17,12 @@ public static class OwnedProcesses
     {
         try
         {
-            return process is null ? null : CanonicalStartTime(process.StartTime);
+            if (process is null)
+            {
+                return null;
+            }
+
+            return OperatingSystem.IsLinux() ? LinuxProcessStartTime.Read(process.Id) : CanonicalStartTime(process.StartTime);
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or NotSupportedException)
         {
