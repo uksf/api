@@ -12,9 +12,9 @@ public class ModpackController(IModpackService modpackService, IGithubService gi
 {
     [HttpGet("builds")]
     [Permissions(Permissions.Member)]
-    public IEnumerable<DomainModpackBuild> GetBuilds()
+    public IEnumerable<ModpackBuildSummary> GetBuilds()
     {
-        return modpackService.GetDevBuilds();
+        return modpackService.GetDevBuilds().Select(ModpackBuildSummary.From);
     }
 
     [HttpGet("builds/{id}")]
@@ -91,9 +91,9 @@ public class ModpackController(IModpackService modpackService, IGithubService gi
 
     [HttpGet("rcs")]
     [Permissions(Permissions.Member)]
-    public IEnumerable<DomainModpackBuild> GetReleaseCandidates()
+    public IEnumerable<ModpackBuildSummary> GetReleaseCandidates()
     {
-        return modpackService.GetRcBuilds();
+        return modpackService.GetRcBuilds().Select(ModpackBuildSummary.From);
     }
 
     [HttpGet("releases")]

@@ -4,8 +4,8 @@ namespace UKSF.Api.Modpack.Signalr.Clients;
 
 public interface IModpackClient
 {
-    Task ReceiveReleaseCandidateBuild(DomainModpackBuild build);
-    Task ReceiveBuild(DomainModpackBuild build);
+    Task ReceiveReleaseCandidateBuild(ModpackBuildSummary build);
+    Task ReceiveBuild(ModpackBuildSummary build);
     Task ReceiveBuildStep(ModpackBuildStep step);
     Task ReceiveRelease(DomainModpackRelease release);
     Task ReceiveWorkshopModAdded();

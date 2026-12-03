@@ -37,39 +37,19 @@ public class BuildsEventHandler(IEventBus eventBus, IHubContext<ModpackHub, IMod
 
     private async Task HandleBuildEvent(EventModel eventModel, ModpackBuildEventData data)
     {
-        if (data.Build == null)
+        if (data.Build == null || eventModel.EventType is not (EventType.Add or EventType.Update))
         {
             return;
         }
 
-        switch (eventModel.EventType)
+        var summary = ModpackBuildSummary.From(data.Build);
+        if (data.Build.Environment == GameEnvironment.Development)
         {
-            case EventType.Add:    await AddedEvent(data.Build); break;
-            case EventType.Update: await UpdatedEvent(data.Build); break;
-        }
-    }
-
-    private async Task AddedEvent(DomainModpackBuild build)
-    {
-        if (build.Environment == GameEnvironment.Development)
-        {
-            await hub.Clients.All.ReceiveBuild(build);
+            await hub.Clients.All.ReceiveBuild(summary);
         }
         else
         {
-            await hub.Clients.All.ReceiveReleaseCandidateBuild(build);
-        }
-    }
-
-    private async Task UpdatedEvent(DomainModpackBuild build)
-    {
-        if (build.Environment == GameEnvironment.Development)
-        {
-            await hub.Clients.All.ReceiveBuild(build);
-        }
-        else
-        {
-            await hub.Clients.All.ReceiveReleaseCandidateBuild(build);
+            await hub.Clients.All.ReceiveReleaseCandidateBuild(summary);
         }
     }
 }
