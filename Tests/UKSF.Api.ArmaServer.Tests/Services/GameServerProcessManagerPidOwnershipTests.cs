@@ -43,7 +43,7 @@ public class GameServerProcessManagerPidOwnershipTests : GameServerProcessManage
     [Fact]
     public async Task GetAllServerStatusesAsync_KeepsAServerWhoseStoredPidAndStartTimeStillMatch()
     {
-        var startedAt = GameServerProcessManager.CanonicalStartTime(_process.StartTime);
+        var startedAt = OwnedProcesses.StartTimeOf(_process)!.Value;
         var server = new DomainGameServer
         {
             Id = "s1",

@@ -130,7 +130,7 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
     [Fact]
     public async Task KillAllAsync_WhenOneProcessThrowsOnKill_StillKillsOthersAndCleansUpAllServers()
     {
-        var startedAt = GameServerProcessManager.CanonicalStartTime(Process.GetCurrentProcess().StartTime);
+        var startedAt = OwnedProcesses.StartTimeOf(Process.GetCurrentProcess())!.Value;
         var servers = new List<DomainGameServer>
         {
             new()

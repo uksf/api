@@ -45,7 +45,7 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
             Name = "Test",
             ApiPort = 2303,
             ProcessId = 1234,
-            ProcessStartedAt = OwnedProcesses.CanonicalStartTime(Process.GetCurrentProcess().StartTime),
+            ProcessStartedAt = OwnedProcesses.StartTimeOf(Process.GetCurrentProcess())!.Value,
             Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "sess-1" }
         };
         _servers.Add(server);

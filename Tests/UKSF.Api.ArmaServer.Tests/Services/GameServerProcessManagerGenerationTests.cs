@@ -20,7 +20,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
 
     public GameServerProcessManagerGenerationTests()
     {
-        _processStart = GameServerProcessManager.CanonicalStartTime(_process.StartTime);
+        _processStart = OwnedProcesses.StartTimeOf(_process)!.Value;
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
     }
 

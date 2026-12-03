@@ -176,7 +176,7 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
             Port = 2302,
             ApiPort = 2303,
             ProcessId = 5678,
-            ProcessStartedAt = GameServerProcessManager.CanonicalStartTime(Process.GetCurrentProcess().StartTime),
+            ProcessStartedAt = OwnedProcesses.StartTimeOf(Process.GetCurrentProcess())!.Value,
             HeadlessClients = [],
             Status = new GameServerStatus()
         };
@@ -251,7 +251,7 @@ public class GameServerProcessManagerReconcileTests : GameServerProcessManagerTe
             Port = 2302,
             ProcessId = 1234,
             ProcessStartedAt = DateTime.UtcNow,
-            HeadlessClients = [new TrackedProcess(5001, GameServerProcessManager.CanonicalStartTime(Process.GetCurrentProcess().StartTime))],
+            HeadlessClients = [new TrackedProcess(5001, OwnedProcesses.StartTimeOf(Process.GetCurrentProcess())!.Value)],
             Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "sess-1" }
         };
         _servers.Add(server);

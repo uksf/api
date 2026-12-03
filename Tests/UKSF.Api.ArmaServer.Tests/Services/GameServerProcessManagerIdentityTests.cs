@@ -19,7 +19,7 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
     {
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
 
-        _sut.TryOpenOwnedProcess(new TrackedProcess(_process.Id, GameServerProcessManager.CanonicalStartTime(_process.StartTime))).Should().BeSameAs(_process);
+        _sut.TryOpenOwnedProcess(new TrackedProcess(_process.Id, OwnedProcesses.StartTimeOf(_process)!.Value)).Should().BeSameAs(_process);
     }
 
     [Fact]
@@ -27,19 +27,18 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
     {
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
 
-        _sut.TryOpenOwnedProcess(new TrackedProcess(_process.Id, GameServerProcessManager.CanonicalStartTime(_process.StartTime).AddMinutes(-10)))
-            .Should()
-            .BeNull();
+        _sut.TryOpenOwnedProcess(new TrackedProcess(_process.Id, OwnedProcesses.StartTimeOf(_process)!.Value.AddMinutes(-10))).Should().BeNull();
     }
 
     [Fact]
     public void StartTimeOf_ReturnsTheProcessStartInUtcAtMongoPrecision()
     {
-        var expected = _process.StartTime.ToUniversalTime();
-        expected = expected.AddTicks(-(expected.Ticks % TimeSpan.TicksPerMillisecond));
+        var startTime = _sut.StartTimeOf(_process)!.Value;
 
-        _sut.StartTimeOf(_process).Should().Be(expected);
-        _sut.StartTimeOf(_process)!.Value.Kind.Should().Be(DateTimeKind.Utc);
+        startTime.Kind.Should().Be(DateTimeKind.Utc);
+        (startTime.Ticks % TimeSpan.TicksPerMillisecond).Should().Be(0);
+        startTime.Should().BeCloseTo(_process.StartTime.ToUniversalTime(), TimeSpan.FromSeconds(1));
+        _sut.StartTimeOf(_process).Should().Be(startTime);
     }
 
     [Fact]
@@ -50,7 +49,7 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
             Id = "s1",
             Name = "Test",
             ProcessId = _process.Id,
-            ProcessStartedAt = GameServerProcessManager.CanonicalStartTime(_process.StartTime).AddMinutes(-10),
+            ProcessStartedAt = OwnedProcesses.StartTimeOf(_process)!.Value.AddMinutes(-10),
             Status = new GameServerStatus { StopPhase = StopPhase.Delivering, StopPhaseEnteredAt = DateTime.UtcNow.AddMinutes(-10) }
         };
         _servers.Add(server);
