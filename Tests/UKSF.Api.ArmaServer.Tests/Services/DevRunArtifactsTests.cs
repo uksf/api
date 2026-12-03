@@ -32,6 +32,10 @@ public class DevRunArtifactsTests : IDisposable
             var name = $"DevRun_{run:x8}";
             var profile = Directory.CreateDirectory(Path.Combine(_profiles, name));
             File.WriteAllText(Path.Combine(profile.FullName, "arma3server_x64.rpt"), "rpt");
+            File.WriteAllText(Path.Combine(profile.FullName, "crash.mdmp"), "dump");
+            Directory.CreateDirectory(Path.Combine(profile.FullName, "AnimDataCache"));
+            Directory.CreateDirectory(Path.Combine(profile.FullName, "Users", "hc1"));
+            File.WriteAllText(Path.Combine(profile.FullName, "Users", "hc1", "hc1.vars.Arma3Profile"), "vars");
             profile.CreationTimeUtc = start.AddMinutes(run);
             Directory.CreateDirectory(Path.Combine(_profiles, name + "hc1")).CreationTimeUtc = start.AddMinutes(run);
             Directory.CreateDirectory(Path.Combine(_missions, name + ".VR", "functions"));
@@ -50,6 +54,12 @@ public class DevRunArtifactsTests : IDisposable
         profiles.Should().HaveCount(DevRunArtifacts.RetainedProfileRuns * 2 + 1);
         profiles.Should().Contain(["Main", "DevRun_00000015", "DevRun_00000015hc1", "DevRun_00000002", "DevRun_00000002hc1"]);
         profiles.Should().NotContain(["DevRun_00000000", "DevRun_00000000hc1", "DevRun_00000001", "DevRun_00000001hc1"]);
+        Directory.GetFileSystemEntries(Path.Combine(_profiles, "DevRun_00000015"))
+                 .Select(Path.GetFileName)
+                 .Should()
+                 .BeEquivalentTo("arma3server_x64.rpt", "crash.mdmp");
+        Directory.GetFileSystemEntries(Path.Combine(_profiles, "DevRun_00000015hc1")).Should().BeEmpty();
+        Directory.GetFileSystemEntries(Path.Combine(_profiles, "Main")).Should().BeEmpty();
     }
 
     [Fact]

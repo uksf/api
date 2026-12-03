@@ -84,10 +84,7 @@ public class DevRunService : IDevRunService
             };
             _context.Add(record).GetAwaiter().GetResult();
 
-            foreach (var failure in _launcher.CleanUpPreviousRuns())
-            {
-                _logger.LogWarning($"Dev run cleanup could not delete {failure}");
-            }
+            CleanUpArtifacts();
 
             var launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients);
             _activePids[runId] = [launch.ProcessId];
@@ -239,6 +236,7 @@ public class DevRunService : IDevRunService
         {
             _activePids.TryRemove(record.RunId, out _);
             _pendingHeadlessClients.TryRemove(record.RunId, out _);
+            CleanUpArtifacts();
             _gate.Release();
         }
     }
@@ -250,6 +248,14 @@ public class DevRunService : IDevRunService
         if (failureDetail is not null)
         {
             await _context.Update(record.Id, x => x.FailureDetail, failureDetail);
+        }
+    }
+
+    private void CleanUpArtifacts()
+    {
+        foreach (var failure in _launcher.CleanUpPreviousRuns())
+        {
+            _logger.LogWarning($"Dev run cleanup could not delete {failure}");
         }
     }
 
