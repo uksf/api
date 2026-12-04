@@ -10,12 +10,13 @@ public static class Thresholds
     public const int HostCpuPercentAmber = 85;
     public const int HostCpuHoldSeconds = 60;
     public const int PsiCpuAmberHundredths = 2000;
+    public const int PsiCpuHoldSeconds = 30;
     public const int MemoryAvailablePercentAmber = 10;
     public const int SwapGrowthMiB = 256;
     public static readonly TimeSpan SwapGrowthWindow = TimeSpan.FromMinutes(5);
     public const int PsiMemoryRedHundredths = 500;
     public const int VmCpuPercentAmber = 90;
-    public const int VmCpuHoldSeconds = 60;
+    public const int VmCpuHoldSeconds = 600;
     public const int DiskFreePercentAmber = 15;
     public const int DiskFreePercentRed = 5;
     public const int TctlAmberTenths = 900;
@@ -24,6 +25,7 @@ public static class Thresholds
     public const int OtherProcessHoldSeconds = 60;
     public const int RssGrowthMiB = 1024;
     public static readonly TimeSpan RssGrowthWindow = TimeSpan.FromMinutes(10);
+    public static readonly TimeSpan RssGrowthWarmUp = TimeSpan.FromMinutes(15);
 }
 
 public static class Rules
@@ -65,7 +67,15 @@ public static class RuleChecks
             AlertLevels.Amber,
             Thresholds.HostCpuHoldSeconds
         );
-        yield return Above(Rules.PsiCpu, "host", "CPU pressure", host.PsiCpu, Thresholds.PsiCpuAmberHundredths, AlertLevels.Amber);
+        yield return Above(
+            Rules.PsiCpu,
+            "host",
+            "CPU pressure",
+            host.PsiCpu,
+            Thresholds.PsiCpuAmberHundredths,
+            AlertLevels.Amber,
+            Thresholds.PsiCpuHoldSeconds
+        );
         yield return Above(Rules.PsiMemory, "host", "Memory pressure", host.PsiMemory, Thresholds.PsiMemoryRedHundredths, AlertLevels.Red);
         var available = host.MemTotalMiB > 0 ? host.MemAvailableMiB * 100 / host.MemTotalMiB : (int?)null;
         yield return Level(
@@ -140,7 +150,13 @@ public static class RuleChecks
                 );
             }
 
-            var rssGrowth = windows.Growth($"rss:{process.Pid}:{process.Name}", sample.At, process.RssMiB, Thresholds.RssGrowthWindow);
+            var rssGrowth = windows.Growth(
+                $"rss:{process.Pid}:{process.Name}",
+                sample.At,
+                process.RssMiB,
+                Thresholds.RssGrowthWindow,
+                Thresholds.RssGrowthWarmUp
+            );
             yield return Above(Rules.RssGrowth, target, label, rssGrowth, Thresholds.RssGrowthMiB, AlertLevels.Amber);
         }
     }
@@ -156,12 +172,19 @@ public static class RuleChecks
 
 public class WindowHistory
 {
+    private readonly Dictionary<string, DateTime> _firstSeen = [];
     private readonly Dictionary<string, Queue<(DateTime At, int Value)>> _series = [];
     private HashSet<string> _touched = [];
 
-    public int? Growth(string key, DateTime at, int value, TimeSpan window)
+    public int? Growth(string key, DateTime at, int value, TimeSpan window, TimeSpan warmUp = default)
     {
         _touched.Add(key);
+        _firstSeen.TryAdd(key, at);
+        if (at - _firstSeen[key] < warmUp)
+        {
+            return null;
+        }
+
         if (!_series.TryGetValue(key, out var history))
         {
             history = new Queue<(DateTime, int)>();
@@ -180,8 +203,9 @@ public class WindowHistory
 
     public void Prune()
     {
-        foreach (var key in _series.Keys.Except(_touched).ToList())
+        foreach (var key in _firstSeen.Keys.Except(_touched).ToList())
         {
+            _firstSeen.Remove(key);
             _series.Remove(key);
         }
 

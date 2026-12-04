@@ -42,6 +42,7 @@ public partial class HostReader(HostRoots roots, DiskSpace diskSpace)
             Cpus = cores.Count,
             CpuTotal = total,
             CpuCores = cores,
+            CoreKhz = Enumerable.Range(0, cores.Count).Select(ReadCoreKhz).ToList(),
             MemTotalBytes = memory.GetValueOrDefault("MemTotal") * 1024,
             MemAvailableBytes = memory.GetValueOrDefault("MemAvailable") * 1024,
             SwapTotalBytes = memory.GetValueOrDefault("SwapTotal") * 1024,
@@ -55,6 +56,12 @@ public partial class HostReader(HostRoots roots, DiskSpace diskSpace)
             Groups = _processes.ReadGroups(processes),
             Processes = processes
         };
+    }
+
+    private int? ReadCoreKhz(int cpu)
+    {
+        var text = TryRead(Path.Combine(roots.Sys, "devices", "system", "cpu", $"cpu{cpu}", "cpufreq", "scaling_cur_freq"));
+        return int.TryParse(text?.Trim(), out var khz) ? khz : null;
     }
 
     private (CpuTimes Total, List<CpuTimes> Cores) ReadCpu()

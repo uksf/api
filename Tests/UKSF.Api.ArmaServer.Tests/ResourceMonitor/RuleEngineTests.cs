@@ -157,7 +157,7 @@ public class RuleEngineTests
     }
 
     [Fact]
-    public void Rss_growth_needs_the_full_10_minute_window()
+    public void Rss_growth_skips_the_first_15_minutes_of_a_process_then_needs_the_full_10_minute_window()
     {
         Action<ResourceSample> Rss(int rss) =>
             sample => sample.Processes.Add(
@@ -171,8 +171,13 @@ public class RuleEngineTests
                 }
             );
 
-        Run(Enumerable.Range(0, 20).Select(index => Sample(index * 30, 30, Rss(index * 200)))).Should().BeEmpty();
-        _engine.Evaluate(Sample(600, 30, Rss(4000))).Should().ContainSingle().Which.Should().BeEquivalentTo(new { Rule = Rules.RssGrowth, Label = "leak (5)" });
+        Run(Enumerable.Range(0, 61).Select(index => Sample(index * 30, 30, Rss(Math.Min(index * 200, 4000))))).Should().BeEmpty();
+        Run(Enumerable.Range(61, 19).Select(index => Sample(index * 30, 30, Rss(4000 + (index - 60) * 30)))).Should().BeEmpty();
+        _engine.Evaluate(Sample(2400, 30, Rss(5100)))
+               .Should()
+               .ContainSingle()
+               .Which.Should()
+               .BeEquivalentTo(new { Rule = Rules.RssGrowth, Label = "leak (5)" });
     }
 
     [Fact]

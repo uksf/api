@@ -45,6 +45,7 @@ public class RawSnapshot
     public int Cpus { get; init; }
     public CpuTimes CpuTotal { get; init; }
     public IReadOnlyList<CpuTimes> CpuCores { get; init; } = [];
+    public IReadOnlyList<int?> CoreKhz { get; init; } = [];
     public long MemTotalBytes { get; init; }
     public long MemAvailableBytes { get; init; }
     public long SwapTotalBytes { get; init; }

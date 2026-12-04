@@ -105,6 +105,7 @@ public static class SampleBuilder
             Cpus = current.Cpus,
             Cpu = CpuShare(baseline?.CpuTotal, current.CpuTotal, current.Cpus * 100),
             Cores = current.CpuCores.Select((core, index) => CpuShare(baseline?.CpuCores.ElementAtOrDefault(index), core, 100)).ToList(),
+            CoreMhz = current.CoreKhz.Select(khz => khz / 1000).ToList(),
             MemTotalMiB = (int)(current.MemTotalBytes / Mebibyte),
             MemAvailableMiB = (int)(current.MemAvailableBytes / Mebibyte),
             SwapTotalMiB = (int)(current.SwapTotalBytes / Mebibyte),

@@ -62,6 +62,14 @@ public sealed class HostReaderTests : IDisposable
     private HostReader Reader() => new(_host.Roots, mount => mount == "/" ? (100L * 1024 * 1024 * 1024, 10L * 1024 * 1024 * 1024) : null);
 
     [Fact]
+    public void Reads_the_current_clock_of_each_cpu_and_leaves_a_missing_one_empty()
+    {
+        _host.Write("sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq", "5431249\n");
+
+        Reader().Read(T0).CoreKhz.Should().Equal(5431249, null);
+    }
+
+    [Fact]
     public void Reads_host_groups_vms_and_processes_from_proc_sys_and_cgroup()
     {
         var snapshot = Reader().Read(T0);

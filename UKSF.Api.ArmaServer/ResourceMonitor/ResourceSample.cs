@@ -17,6 +17,7 @@ public class HostSample
     public int Cpus { get; set; }
     public int? Cpu { get; set; }
     public List<int?> Cores { get; set; } = [];
+    public List<int?> CoreMhz { get; set; } = [];
     public int MemTotalMiB { get; set; }
     public int MemAvailableMiB { get; set; }
     public int SwapTotalMiB { get; set; }
