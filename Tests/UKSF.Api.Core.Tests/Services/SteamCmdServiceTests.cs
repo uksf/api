@@ -48,6 +48,33 @@ public class SteamCmdServiceTests
         SteamCmdService.IsDownloadFailure(output).Should().BeFalse();
     }
 
+    private const string LinuxLoginOutput = "WARNING: setlocale('en_US.UTF-8') failed, using locale: 'C'. International characters may not work.\n" +
+                                            "Loading Steam API...\u001b[0mOK\n" +
+                                            "\u001b[0m\u001b[1mLogging in using username/password.\n" +
+                                            "\u001b[0mLogging in user 'x' [U:1:1] to Steam Public...\u001b[0mOK\n" +
+                                            "\u001b[0mWaiting for user info...\u001b[0mOK\n";
+
+    [Fact]
+    public void CleanOutput_RemovesTheLinuxLocaleWarningAndColourCodes()
+    {
+        var cleaned = SteamCmdService.CleanOutput(LinuxLoginOutput);
+
+        cleaned.Should()
+               .Be(
+                   "Loading Steam API...OK\nLogging in using username/password.\nLogging in user 'x' [U:1:1] to Steam Public...OK\nWaiting for user info...OK\n"
+               );
+        cleaned.Contains("FAILED", StringComparison.OrdinalIgnoreCase).Should().BeFalse();
+        SteamCmdService.IsDownloadFailure(cleaned).Should().BeFalse();
+    }
+
+    [Fact]
+    public void CleanOutput_KeepsARealDownloadFailure()
+    {
+        var cleaned = SteamCmdService.CleanOutput(LinuxLoginOutput + "ERROR! Download item 123 failed (Failure).\n");
+
+        SteamCmdService.IsDownloadFailure(cleaned).Should().BeTrue();
+    }
+
     [Fact]
     public void IsDownloadFailure_ForNullOutput_ReturnsTrue()
     {

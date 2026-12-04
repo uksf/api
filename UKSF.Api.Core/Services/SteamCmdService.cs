@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CliWrap;
 using CliWrap.Buffered;
 using Microsoft.Extensions.Options;
@@ -134,12 +135,18 @@ public class SteamCmdService : ISteamCmdService
                                   .WithValidation(CommandResultValidation.None)
                                   .ExecuteBufferedAsync();
 
-            return result.StandardOutput;
+            return CleanOutput(result.StandardOutput);
         }
         finally
         {
             OneSteamCmdProcessPerMachine.Release();
         }
+    }
+
+    public static string CleanOutput(string output)
+    {
+        var withoutColour = Regex.Replace(output, @"\x1B\[[0-9;]*m", "");
+        return string.Join('\n', withoutColour.Split('\n').Where(line => !line.StartsWith("WARNING: setlocale(", StringComparison.Ordinal)));
     }
 
     public static IReadOnlyDictionary<string, string> SteamCmdEnvironment(string steamPath, bool windows)
