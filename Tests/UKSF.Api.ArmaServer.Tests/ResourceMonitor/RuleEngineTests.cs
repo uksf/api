@@ -46,11 +46,11 @@ public class RuleEngineTests
     private List<ResourceEvent> Run(IEnumerable<ResourceSample> samples) => samples.SelectMany(sample => _engine.Evaluate(sample)).ToList();
 
     [Fact]
-    public void A_main_thread_over_90_percent_fires_red_on_the_sample_that_completes_30_seconds_and_starts_at_the_first()
+    public void A_main_thread_at_98_percent_fires_red_on_the_sample_that_completes_120_seconds_and_starts_at_the_first()
     {
-        Run(Enumerable.Range(0, 14).Select(index => Sample(index * 2, setup: Main(95)))).Should().BeEmpty();
+        Run(Enumerable.Range(0, 59).Select(index => Sample(index * 2, setup: Main(99)))).Should().BeEmpty();
 
-        var fired = _engine.Evaluate(Sample(28, setup: Main(97)));
+        var fired = _engine.Evaluate(Sample(118, setup: Main(100)));
 
         fired.Should()
         .ContainSingle()
@@ -62,48 +62,61 @@ public class RuleEngineTests
                 Level = AlertLevels.Red,
                 Start = T0,
                 End = (DateTime?)null,
-                Peak = 97,
+                Peak = 100,
                 Label = "Main"
             }
         );
     }
 
     [Fact]
+    public void A_busy_main_thread_below_98_percent_is_not_an_event()
+    {
+        Run(Enumerable.Range(0, 300).Select(index => Sample(index * 2, setup: Main(95)))).Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_dip_below_the_line_resets_the_hold()
     {
-        Run(Enumerable.Range(0, 10).Select(index => Sample(index * 2, setup: Main(95))));
-        _engine.Evaluate(Sample(20, setup: Main(50)));
+        Run(Enumerable.Range(0, 30).Select(index => Sample(index * 2, setup: Main(99))));
+        _engine.Evaluate(Sample(60, setup: Main(50)));
 
-        Run(Enumerable.Range(11, 14).Select(index => Sample(index * 2, setup: Main(95)))).Should().BeEmpty();
+        Run(Enumerable.Range(31, 59).Select(index => Sample(index * 2, setup: Main(99)))).Should().BeEmpty();
     }
 
     [Fact]
     public void An_event_ends_on_the_first_clear_sample_and_reopens_within_60_seconds()
     {
-        Run(Enumerable.Range(0, 15).Select(index => Sample(index * 2, setup: Main(95))));
-        var ended = _engine.Evaluate(Sample(30, setup: Main(10))).Single();
-        ended.End.Should().Be(T0.AddSeconds(30));
+        Action<ResourceSample> Tctl(int tenths) => sample => sample.Host.Tctl = tenths;
 
-        Run(Enumerable.Range(16, 15).Select(index => Sample(index * 2, setup: Main(99)))).Should().OnlyContain(item => item.Id == ended.Id);
+        _engine.Evaluate(Sample(0, setup: Tctl(910)));
+        var ended = _engine.Evaluate(Sample(2, setup: Tctl(800))).Single();
+        ended.End.Should().Be(T0.AddSeconds(2));
+
+        Run(Enumerable.Range(2, 28).Select(index => Sample(index * 2, setup: Tctl(800)))).Should().BeEmpty();
+        _engine.Evaluate(Sample(60, setup: Tctl(950))).Should().OnlyContain(item => item.Id == ended.Id);
         ended.End.Should().BeNull();
-        ended.Peak.Should().Be(99);
+        ended.Peak.Should().Be(950);
+
+        Run(Enumerable.Range(31, 31).Select(index => Sample(index * 2, setup: Tctl(800))));
+        _engine.Evaluate(Sample(124, setup: Tctl(950))).Should().ContainSingle().Which.Id.Should().NotBe(ended.Id);
     }
 
     [Fact]
     public void A_gap_ends_open_events_at_the_last_sample_and_resets_holds()
     {
-        Run(Enumerable.Range(0, 15).Select(index => Sample(index * 2, setup: Main(95))));
+        Run(Enumerable.Range(0, 61).Select(index => Sample(index * 2, setup: Main(99))));
 
-        var afterGap = _engine.Evaluate(Sample(60, setup: Main(95)));
+        var afterGap = _engine.Evaluate(Sample(160, setup: Main(99)));
 
-        afterGap.Should().ContainSingle().Which.End.Should().Be(T0.AddSeconds(28));
+        afterGap.Should().ContainSingle().Which.End.Should().Be(T0.AddSeconds(120));
         _engine.Open.Should().BeEmpty();
     }
 
     [Fact]
     public void Slow_samples_hold_in_whole_intervals()
     {
-        _engine.Evaluate(Sample(0, 30, Main(95))).Should().ContainSingle().Which.Start.Should().Be(T0);
+        Run(Enumerable.Range(0, 3).Select(index => Sample(index * 30, 30, Main(99)))).Should().BeEmpty();
+        _engine.Evaluate(Sample(90, 30, Main(99))).Should().ContainSingle().Which.Start.Should().Be(T0);
 
         var hostCpu = new RuleEngine();
         hostCpu.Evaluate(Sample(0, 30, sample => sample.Host.Cpu = 3200)).Should().BeEmpty();
@@ -156,24 +169,31 @@ public class RuleEngineTests
         );
     }
 
-    [Fact]
-    public void Rss_growth_skips_the_first_15_minutes_of_a_process_then_needs_the_full_10_minute_window()
-    {
-        Action<ResourceSample> Rss(int rss) =>
-            sample => sample.Processes.Add(
-                new ProcessSample
-                {
-                    Pid = 5,
-                    Name = "leak",
-                    RssMiB = rss,
-                    State = 'S',
-                    Group = "other"
-                }
-            );
+    private static Action<ResourceSample> Rss(int rss) =>
+        sample => sample.Processes.Add(
+            new ProcessSample
+            {
+                Pid = 5,
+                Name = "leak",
+                RssMiB = rss,
+                State = 'S',
+                Group = "other"
+            }
+        );
 
-        Run(Enumerable.Range(0, 61).Select(index => Sample(index * 30, 30, Rss(Math.Min(index * 200, 4000))))).Should().BeEmpty();
-        Run(Enumerable.Range(61, 19).Select(index => Sample(index * 30, 30, Rss(4000 + (index - 60) * 30)))).Should().BeEmpty();
-        _engine.Evaluate(Sample(2400, 30, Rss(5100)))
+    [Fact]
+    public void Memory_that_rises_and_drops_back_is_not_growth_however_high_each_rise_goes()
+    {
+        Run(Enumerable.Range(0, 240).Select(index => Sample(index * 30, 30, Rss(index % 16 < 14 ? 500 + index % 16 * 300 : 500)))).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Start_up_loading_is_skipped_then_a_low_point_that_climbs_2_GiB_in_an_hour_is_growth()
+    {
+        Run(Enumerable.Range(0, 30).Select(index => Sample(index * 30, 30, Rss(Math.Min(index * 300, 4000))))).Should().BeEmpty();
+        Run(Enumerable.Range(30, 100).Select(index => Sample(index * 30, 30, Rss(4000 + (index - 30) * 30)))).Should().BeEmpty();
+
+        _engine.Evaluate(Sample(130 * 30, 30, Rss(4000 + 100 * 30)))
                .Should()
                .ContainSingle()
                .Which.Should()

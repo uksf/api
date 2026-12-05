@@ -2,8 +2,8 @@ namespace UKSF.Api.ArmaServer.ResourceMonitor;
 
 public static class Thresholds
 {
-    public const int ArmaMainThreadRed = 90;
-    public const int ArmaMainThreadHoldSeconds = 30;
+    public const int ArmaMainThreadRed = 98;
+    public const int ArmaMainThreadHoldSeconds = 120;
     public const int ArmaStuckBelow = 2;
     public const int ArmaStuckHoldSeconds = 60;
     public const int DiskSleepHoldSeconds = 30;
@@ -23,8 +23,9 @@ public static class Thresholds
     public const int NvmeAmberTenths = 700;
     public const int OtherProcessCentiCores = 100;
     public const int OtherProcessHoldSeconds = 60;
-    public const int RssGrowthMiB = 1024;
-    public static readonly TimeSpan RssGrowthWindow = TimeSpan.FromMinutes(10);
+    public const int RssGrowthMiB = 2048;
+    public static readonly TimeSpan RssGrowthWindow = TimeSpan.FromMinutes(60);
+    public static readonly TimeSpan RssGrowthEdge = TimeSpan.FromMinutes(10);
     public static readonly TimeSpan RssGrowthWarmUp = TimeSpan.FromMinutes(15);
 }
 
@@ -150,11 +151,12 @@ public static class RuleChecks
                 );
             }
 
-            var rssGrowth = windows.Growth(
+            var rssGrowth = windows.FloorGrowth(
                 $"rss:{process.Pid}:{process.Name}",
                 sample.At,
                 process.RssMiB,
                 Thresholds.RssGrowthWindow,
+                Thresholds.RssGrowthEdge,
                 Thresholds.RssGrowthWarmUp
             );
             yield return Above(Rules.RssGrowth, target, label, rssGrowth, Thresholds.RssGrowthMiB, AlertLevels.Amber);
@@ -168,47 +170,4 @@ public static class RuleChecks
         new(rule, target, label, value > threshold ? level : null, value, hold);
 
     private static RuleCheck Level(string rule, string target, string label, int? value, string level) => new(rule, target, label, level, value, 0);
-}
-
-public class WindowHistory
-{
-    private readonly Dictionary<string, DateTime> _firstSeen = [];
-    private readonly Dictionary<string, Queue<(DateTime At, int Value)>> _series = [];
-    private HashSet<string> _touched = [];
-
-    public int? Growth(string key, DateTime at, int value, TimeSpan window, TimeSpan warmUp = default)
-    {
-        _touched.Add(key);
-        _firstSeen.TryAdd(key, at);
-        if (at - _firstSeen[key] < warmUp)
-        {
-            return null;
-        }
-
-        if (!_series.TryGetValue(key, out var history))
-        {
-            history = new Queue<(DateTime, int)>();
-            _series[key] = history;
-        }
-
-        history.Enqueue((at, value));
-        while (history.Count > 1 && history.ElementAt(1).At <= at - window)
-        {
-            history.Dequeue();
-        }
-
-        var oldest = history.Peek();
-        return oldest.At <= at - window ? value - oldest.Value : null;
-    }
-
-    public void Prune()
-    {
-        foreach (var key in _firstSeen.Keys.Except(_touched).ToList())
-        {
-            _firstSeen.Remove(key);
-            _series.Remove(key);
-        }
-
-        _touched = [];
-    }
 }
