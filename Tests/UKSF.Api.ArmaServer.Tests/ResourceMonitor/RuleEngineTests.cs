@@ -225,6 +225,27 @@ public class RuleEngineTests
         Enumerable.Range(0, 5).SelectMany(index => vmEngine.Evaluate(Sample(index * 30, 30, Busy("arc")))).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("mongod", true)]
+    [InlineData("fstrim", false)]
+    public void A_process_blocked_on_disk_for_30_seconds_is_amber_except_the_weekly_trim(string name, bool fires)
+    {
+        Action<ResourceSample> Blocked() =>
+            sample => sample.Processes.Add(
+                new ProcessSample
+                {
+                    Pid = 9,
+                    Name = name,
+                    State = 'D',
+                    Group = "other"
+                }
+            );
+
+        var events = Run(Enumerable.Range(0, 20).Select(index => Sample(index * 2, setup: Blocked())));
+
+        events.Any(item => item.Rule == Rules.DiskSleep).Should().Be(fires);
+    }
+
     [Fact]
     public void Host_cpu_percent_is_centicores_over_online_cpus()
     {

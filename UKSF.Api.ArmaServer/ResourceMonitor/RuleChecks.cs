@@ -7,6 +7,7 @@ public static class Thresholds
     public const int ArmaStuckBelow = 2;
     public const int ArmaStuckHoldSeconds = 60;
     public const int DiskSleepHoldSeconds = 30;
+    public static readonly HashSet<string> DiskSleepExpected = ["fstrim"];
     public const int HostCpuPercentAmber = 85;
     public const int HostCpuHoldSeconds = 60;
     public const int PsiCpuAmberHundredths = 2000;
@@ -133,7 +134,7 @@ public static class RuleChecks
                 Rules.DiskSleep,
                 target,
                 label,
-                process.State == 'D' ? AlertLevels.Amber : null,
+                process.State == 'D' && !Thresholds.DiskSleepExpected.Contains(process.Name) ? AlertLevels.Amber : null,
                 null,
                 Thresholds.DiskSleepHoldSeconds,
                 process.Blocked
