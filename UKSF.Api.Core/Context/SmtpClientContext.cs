@@ -41,7 +41,21 @@ public class SmtpClientContext : ISmtpClientContext
         }
 
         mailMessage.From = new MailAddress(_username, "UKSF");
+        try
+        {
+            await SendViaSmtpAsync(mailMessage);
+        }
+        catch (SmtpException)
+        {
+            await Task.Delay(RetryDelay);
+            await SendViaSmtpAsync(mailMessage);
+        }
+    }
 
+    protected virtual TimeSpan RetryDelay => TimeSpan.FromSeconds(5);
+
+    protected virtual async Task SendViaSmtpAsync(MailMessage mailMessage)
+    {
         using SmtpClient smtp = new("smtp.gmail.com", 587);
         smtp.Credentials = new NetworkCredential(_username, _password);
         smtp.EnableSsl = true;
