@@ -1,0 +1,108 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace UKSF.Api.ArmaServer.Collector;
+
+public sealed class CollectorService(ICollectorIndex index, IConfiguration configuration)
+{
+    private readonly string _root = Path.GetFullPath(configuration["Collector:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "collector"));
+
+    public async Task<string> IssueToken(string runId, int producerId)
+    {
+        var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
+        await index.SaveToken(
+            new CollectorToken
+            {
+                Hash = HashToken(token),
+                RunId = runId,
+                ProducerId = producerId,
+                ExpiresAt = DateTime.UtcNow.AddDays(30)
+            }
+        );
+        return token;
+    }
+
+    public Task<bool> ValidToken(string token, string runId, int producerId) => index.ValidToken(HashToken(token), runId, producerId, DateTime.UtcNow);
+
+    private static string HashToken(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+
+    public static bool ValidIdentity(string runId, int producerId, int? segNo = null) =>
+        runId is { Length: > 0 and <= 128 } && runId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') && producerId >= 0 && (segNo is null or >= 0);
+
+    public async Task<(string Status, CollectorReceipt Receipt)> Store(
+        string runId,
+        int producerId,
+        int? segNo,
+        string expectedHash,
+        Stream body,
+        CancellationToken cancellationToken
+    )
+    {
+        if (expectedHash is not { Length: 64 } || expectedHash.Any(c => !char.IsAsciiHexDigitLower(c))) return ("badHash", null);
+
+        var producerPath = Path.Combine(_root, runId, producerId.ToString(CultureInfo.InvariantCulture));
+        Directory.CreateDirectory(producerPath);
+        var tempPath = Path.Combine(producerPath, $".{Guid.NewGuid():N}.tmp");
+        var filePath = Path.Combine(producerPath, segNo is null ? "manifest.json" : $"{segNo.Value.ToString(CultureInfo.InvariantCulture)}.seg");
+        try
+        {
+            long bytes;
+            string hash;
+            await using (var temp = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
+            {
+                using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                var buffer = new byte[81920];
+                int count;
+                bytes = 0;
+                while ((count = await body.ReadAsync(buffer, cancellationToken)) != 0)
+                {
+                    bytes += count;
+                    hasher.AppendData(buffer, 0, count);
+                    await temp.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+                }
+
+                hash = Convert.ToHexStringLower(hasher.GetHashAndReset());
+                if (hash != expectedHash) return ("badHash", null);
+                temp.Flush(true);
+            }
+
+            var existing = await index.Get(runId, producerId, segNo);
+            if (existing is not null) return existing.Sha256 == hash ? ("duplicate", Receipt(existing, "duplicate")) : ("conflict", null);
+
+            var moved = false;
+            try
+            {
+                File.Move(tempPath, filePath, false);
+                moved = true;
+            }
+            catch (IOException) when (File.Exists(filePath))
+            {
+                await using var stored = File.OpenRead(filePath);
+                if (Convert.ToHexStringLower(await SHA256.HashDataAsync(stored, cancellationToken)) != hash) return ("conflict", null);
+            }
+
+            CollectorDiskSync.SyncDirectories(_root, runId, producerPath);
+            var entry = await index.Insert(
+                new CollectorEntry
+                {
+                    RunId = runId,
+                    ProducerId = producerId,
+                    SegNo = segNo,
+                    Sha256 = hash,
+                    Bytes = bytes,
+                    ReceivedAt = DateTime.UtcNow
+                }
+            );
+            if (entry.Sha256 != hash) return ("conflict", null);
+            var status = moved ? "committed" : "duplicate";
+            return (status, Receipt(entry, status));
+        }
+        finally
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
+
+    private static CollectorReceipt Receipt(CollectorEntry entry, string status) => new(entry.RunId, entry.ProducerId, entry.SegNo, entry.Sha256, status);
+}
