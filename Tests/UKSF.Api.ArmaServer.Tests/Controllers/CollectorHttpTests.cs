@@ -1,0 +1,81 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using UKSF.Api.ArmaServer.Collector;
+using UKSF.Api.ArmaServer.Controllers;
+using Xunit;
+
+namespace UKSF.Api.ArmaServer.Tests.Controllers;
+
+public sealed class CollectorHttpTests : IAsyncLifetime
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "collector-http-tests", Guid.NewGuid().ToString("N"));
+    private WebApplication _app;
+    private HttpClient _client;
+
+    public async Task InitializeAsync()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string> { ["Collector:StorageRoot"] = _root });
+        builder.Services.AddSingleton<ICollectorIndex, CollectorMemoryIndex>();
+        builder.Services.AddSingleton<CollectorService>();
+        builder.Services.AddControllers().AddApplicationPart(typeof(CollectorController).Assembly);
+        _app = builder.Build();
+        _app.Use(async (context, next) =>
+            {
+                context.Connection.RemoteIpAddress = context.Request.Headers.ContainsKey("Test-Remote") ? IPAddress.Parse("198.51.100.1") : IPAddress.Loopback;
+                await next();
+            }
+        );
+        _app.MapControllers();
+        await _app.StartAsync();
+        _client = _app.GetTestClient();
+    }
+
+    [Fact]
+    public async Task HttpRoutes_EnforceLocalTokenIssuanceAndReturnExactReceipts()
+    {
+        using var denied = new HttpRequestMessage(HttpMethod.Post, "/collector/runs/run/producers");
+        denied.Headers.Add("Test-Remote", "1");
+        denied.Content = new StringContent("{\"producerId\":7}", Encoding.UTF8, "application/json");
+        (await _client.SendAsync(denied)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var issued = await _client.PostAsync("/collector/runs/run/producers", new StringContent("{\"producerId\":7}", Encoding.UTF8, "application/json"));
+        issued.StatusCode.Should().Be(HttpStatusCode.OK);
+        var token = JsonDocument.Parse(await issued.Content.ReadAsStringAsync()).RootElement.GetProperty("token").GetString();
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("{}")));
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/collector/runs/run/producers/7/manifest");
+        request.Headers.Add("Test-Remote", "1");
+        request.Headers.Add("Authorization", $"Bearer {token}");
+        request.Headers.Add("X-Uksf-Sha256", hash);
+        request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes("{}"));
+        var uploaded = await _client.SendAsync(request);
+        uploaded.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await uploaded.Content.ReadAsStringAsync()).Should()
+                                                    .Be(
+                                                        $"{{\"runId\":\"run\",\"producerId\":7,\"segNo\":null,\"sha256\":\"{hash}\",\"receipt\":\"committed\"}}"
+                                                    );
+        var time = await _client.GetAsync("/collector/time");
+        time.StatusCode.Should().Be(HttpStatusCode.OK);
+        JsonDocument.Parse(await time.Content.ReadAsStringAsync()).RootElement.GetProperty("utcMs").GetInt64().Should().BeGreaterThan(0);
+    }
+
+    public async Task DisposeAsync()
+    {
+        _client.Dispose();
+        await _app.DisposeAsync();
+        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+    }
+}

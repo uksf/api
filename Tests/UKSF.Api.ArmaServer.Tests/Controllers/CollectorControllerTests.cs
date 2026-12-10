@@ -122,6 +122,19 @@ public class CollectorControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task ExistingFileWithoutIndex_IsReconciledOnRetry()
+    {
+        var directory = Path.Combine(_root, "run", "1");
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, "5.seg"), "recovered");
+        var controller = Controller();
+        Body(controller, "recovered");
+        var response = (OkObjectResult)await controller.PutSegment("run", 1, 5);
+        ((CollectorReceipt)response.Value).Receipt.Should().Be("duplicate");
+        (await _index.Get("run", 1, 5)).Sha256.Should().Be(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("recovered"))));
+    }
+
+    [Fact]
     public async Task ForwardedLoopback_RequiresToken()
     {
         var controller = Controller();
