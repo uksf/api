@@ -27,8 +27,8 @@ public sealed class CollectorService(ICollectorIndex index, IConfiguration confi
 
     private static string HashToken(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
-    public static bool ValidIdentity(string runId, int producerId, int? segNo = null) =>
-        runId is { Length: > 0 and <= 128 } && runId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_') && producerId >= 0 && (segNo is null or >= 0);
+    public static bool ValidIdentity(string runId) =>
+        runId is { Length: > 0 and <= 128 } && runId is not ("." or "..") && runId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 
     public async Task<(string Status, CollectorReceipt Receipt)> Store(
         string runId,

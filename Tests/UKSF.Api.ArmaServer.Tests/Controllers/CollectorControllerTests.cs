@@ -146,12 +146,23 @@ public class CollectorControllerTests : IDisposable
     [Theory]
     [InlineData("..")]
     [InlineData("../escape")]
-    [InlineData("run.name")]
     public async Task UnsafeRunId_IsRejected(string runId)
     {
         var controller = Controller();
         Body(controller, "body");
         (await controller.PutSegment(runId, 1, 1)).Should().BeOfType<BadRequestResult>();
+    }
+
+    [Fact]
+    public async Task SignedIdsAndDottedRunId_AreAccepted()
+    {
+        var controller = Controller();
+        Body(controller, "body");
+        var response = (OkObjectResult)await controller.PutSegment("run.name", -1, -2);
+        var receipt = (CollectorReceipt)response.Value;
+        receipt.ProducerId.Should().Be(-1);
+        receipt.SegNo.Should().Be(-2);
+        File.ReadAllText(Path.Combine(_root, "run.name", "-1", "-2.seg")).Should().Be("body");
     }
 
     public void Dispose()

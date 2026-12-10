@@ -17,7 +17,7 @@ public sealed class CollectorController(CollectorService service) : ControllerBa
     [LocalhostOnly]
     public async Task<IActionResult> IssueToken(string runId, [FromBody] CollectorProducerRequest request)
     {
-        if (request is null || !CollectorService.ValidIdentity(runId, request.ProducerId)) return BadRequest();
+        if (request is null || !CollectorService.ValidIdentity(runId)) return BadRequest();
         return Ok(new CollectorTokenResponse(await service.IssueToken(runId, request.ProducerId)));
     }
 
@@ -31,7 +31,7 @@ public sealed class CollectorController(CollectorService service) : ControllerBa
 
     private async Task<IActionResult> Upload(string runId, int producerId, int? segNo)
     {
-        if (!CollectorService.ValidIdentity(runId, producerId, segNo)) return BadRequest();
+        if (!CollectorService.ValidIdentity(runId)) return BadRequest();
         var remote = HttpContext.Connection.RemoteIpAddress;
         var local = !Request.Headers.ContainsKey("X-Forwarded-For") && remote is not null && IPAddress.IsLoopback(remote);
         if (!local)
