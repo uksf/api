@@ -72,6 +72,19 @@ public sealed class CollectorHttpTests : IAsyncLifetime
         JsonDocument.Parse(await time.Content.ReadAsStringAsync()).RootElement.GetProperty("utcMs").GetInt64().Should().BeGreaterThan(0);
     }
 
+    [Fact]
+    public async Task Segment_AcceptsNineMegabyteBody()
+    {
+        var bytes = new byte[9 * 1024 * 1024];
+        bytes[0] = 42;
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/collector/runs/run/producers/7/segments/1");
+        request.Headers.Add("X-Uksf-Sha256", Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        request.Content = new ByteArrayContent(bytes);
+        var response = await _client.SendAsync(request);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        new FileInfo(Path.Combine(_root, "run", "7", "1.seg")).Length.Should().Be(bytes.Length);
+    }
+
     public async Task DisposeAsync()
     {
         _client.Dispose();
