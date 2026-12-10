@@ -79,6 +79,8 @@ public class CollectorControllerTests : IDisposable
         var issuer = Controller();
         var issued = (OkObjectResult)await issuer.IssueToken("run", new CollectorProducerRequest(1));
         var token = ((CollectorTokenResponse)issued.Value).Token;
+        _index.LastToken.Hash.Should().Be(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token))));
+        _index.LastToken.ExpiresAt.Should().BeCloseTo(DateTime.UtcNow.AddDays(30), TimeSpan.FromSeconds(5));
         var remote = Controller(IPAddress.Parse("198.51.100.1"));
         Body(remote, "body");
         (await remote.PutSegment("run", 1, 1)).Should().BeOfType<UnauthorizedResult>();
@@ -91,16 +93,52 @@ public class CollectorControllerTests : IDisposable
     [Fact]
     public async Task ConcurrentSameKey_DifferentBodies_CommitOnlyOne()
     {
+        _index.SynchronizeReads = true;
         var first = Controller();
         var second = Controller();
         Body(first, "first");
         Body(second, "second");
         var results = await Task.WhenAll(first.PutSegment("run", 1, 3), second.PutSegment("run", 1, 3));
         results.Should().ContainSingle(x => x is OkObjectResult);
-        results.Should().ContainSingle(x => x is ObjectResult { StatusCode: 409 });
+        results.Should().ContainSingle(x => x is ObjectResult && ((ObjectResult)x).StatusCode == 409);
         var receipt = (CollectorReceipt)((OkObjectResult)Array.Find(results, x => x is OkObjectResult)).Value;
         var bytes = await File.ReadAllBytesAsync(Path.Combine(_root, "run", "1", "3.seg"));
         Convert.ToHexStringLower(SHA256.HashData(bytes)).Should().Be(receipt.Sha256);
+    }
+
+    [Fact]
+    public async Task ConcurrentSameKey_SameBody_ReturnsCommittedAndDuplicate()
+    {
+        _index.SynchronizeReads = true;
+        var first = Controller();
+        var second = Controller();
+        Body(first, "same");
+        Body(second, "same");
+        var results = await Task.WhenAll(first.PutSegment("run", 1, 4), second.PutSegment("run", 1, 4));
+        var firstReceipt = (CollectorReceipt)((OkObjectResult)results[0]).Value;
+        var secondReceipt = (CollectorReceipt)((OkObjectResult)results[1]).Value;
+        new[] { firstReceipt.Receipt, secondReceipt.Receipt }.Should().BeEquivalentTo("committed", "duplicate");
+        File.ReadAllText(Path.Combine(_root, "run", "1", "4.seg")).Should().Be("same");
+    }
+
+    [Fact]
+    public async Task ForwardedLoopback_RequiresToken()
+    {
+        var controller = Controller();
+        controller.Request.Headers["X-Forwarded-For"] = "198.51.100.1";
+        Body(controller, "body");
+        (await controller.PutSegment("run", 1, 1)).Should().BeOfType<UnauthorizedResult>();
+    }
+
+    [Theory]
+    [InlineData("..")]
+    [InlineData("../escape")]
+    [InlineData("run.name")]
+    public async Task UnsafeRunId_IsRejected(string runId)
+    {
+        var controller = Controller();
+        Body(controller, "body");
+        (await controller.PutSegment(runId, 1, 1)).Should().BeOfType<BadRequestResult>();
     }
 
     public void Dispose()

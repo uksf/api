@@ -10,12 +10,28 @@ internal sealed class CollectorMemoryIndex : ICollectorIndex
     private readonly ConcurrentDictionary<(string, int, int?), CollectorEntry> _entries = new();
     private readonly ConcurrentDictionary<string, CollectorToken> _tokens = new();
 
-    public Task<CollectorEntry> Get(string runId, int producerId, int? segNo) => Task.FromResult(_entries.GetValueOrDefault((runId, producerId, segNo)));
+    private readonly TaskCompletionSource _bothReaders = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private int _readers;
+    public bool SynchronizeReads { get; set; }
+    public CollectorToken LastToken { get; private set; }
+
+    public async Task<CollectorEntry> Get(string runId, int producerId, int? segNo)
+    {
+        _entries.TryGetValue((runId, producerId, segNo), out var entry);
+        if (SynchronizeReads)
+        {
+            if (System.Threading.Interlocked.Increment(ref _readers) == 2) _bothReaders.SetResult();
+            await _bothReaders.Task;
+        }
+
+        return entry;
+    }
 
     public Task<CollectorEntry> Insert(CollectorEntry entry) => Task.FromResult(_entries.GetOrAdd((entry.RunId, entry.ProducerId, entry.SegNo), entry));
 
     public Task SaveToken(CollectorToken token)
     {
+        LastToken = token;
         _tokens[token.Hash] = token;
         return Task.CompletedTask;
     }
