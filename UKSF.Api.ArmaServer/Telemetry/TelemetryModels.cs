@@ -20,7 +20,7 @@ public sealed class TelemetryToken : MongoObject
     public DateTime ExpiresAt { get; set; }
 }
 
-public sealed record TelemetryReceipt(string RunId, int ProducerId, int? SegNo, string Sha256, string Receipt);
+public sealed record TelemetryReceipt(string RunId, int ProducerId, int? SegNo, string Sha256, string Status);
 
 public sealed record TelemetryProducerRequest(int ProducerId);
 

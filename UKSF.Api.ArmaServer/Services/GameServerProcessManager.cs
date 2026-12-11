@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.SignalR;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Signalr.Clients;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
 using UKSF.Api.Core;
@@ -23,7 +24,8 @@ public partial class GameServerProcessManager(
     IMissionStatsService missionStatsService,
     IMissionSessionCaptureService missionSessionCaptureService,
     IVariablesService variablesService,
-    IUksfLogger logger
+    IUksfLogger logger,
+    TelemetryService telemetryService
 ) : IGameServerProcessManager
 {
     private readonly ConcurrentDictionary<string, GameServerStatus> StatusCache = new();
@@ -158,23 +160,23 @@ public partial class GameServerProcessManager(
             server.LaunchedBy = launchedBy;
         }
 
-        var launchArguments = gameServerHelpers.FormatGameServerLaunchArguments(server);
-        server.ProcessId = processUtilities.LaunchManagedProcess(
-            gameServerHelpers.GetGameServerExecutablePath(server),
-            launchArguments,
-            ProcessPriorityClass.AboveNormal
-        );
+        var executable = gameServerHelpers.GetGameServerExecutablePath(server);
+        var launch = TelemetryLaunchSession.Begin(server.Id, executable, server.NumberHeadlessClients, telemetryService);
+        var launchArguments = launch.Decorate(gameServerHelpers.FormatGameServerLaunchArguments(server), "dedi");
+        server.ProcessId = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal);
         server.ProcessStartedAt = Track(server.ProcessId.Value)?.StartedAt;
+        launch.Note("dedi", server.ProcessId.Value, server.ProcessStartedAt);
         await gameServersContext.Replace(server);
 
         await Task.Delay(TimeSpan.FromMilliseconds(50));
 
         for (var index = 0; index < server.NumberHeadlessClients; index++)
         {
-            launchArguments = gameServerHelpers.FormatHeadlessClientLaunchArguments(server, index);
-            var headlessClient = Track(
-                processUtilities.LaunchManagedProcess(gameServerHelpers.GetGameServerExecutablePath(server), launchArguments, ProcessPriorityClass.AboveNormal)
-            );
+            var slot = $"hc-{index}";
+            launchArguments = launch.Decorate(gameServerHelpers.FormatHeadlessClientLaunchArguments(server, index), slot);
+            var headlessPid = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal);
+            var headlessClient = Track(headlessPid);
+            launch.Note(slot, headlessPid, headlessClient?.StartedAt);
             if (headlessClient is not null)
             {
                 server.HeadlessClients.Add(headlessClient);

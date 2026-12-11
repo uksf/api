@@ -56,7 +56,7 @@ public sealed class TelemetryHttpTests : IAsyncLifetime
         issued.StatusCode.Should().Be(HttpStatusCode.OK);
         var token = JsonDocument.Parse(await issued.Content.ReadAsStringAsync()).RootElement.GetProperty("token").GetString();
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("{}")));
-        using var request = new HttpRequestMessage(HttpMethod.Put, "/telemetry/runs/run/producers/7/manifest");
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/telemetry/runs/run/producers/7/segments/1");
         request.Headers.Add("Test-Remote", "1");
         request.Headers.Add("Authorization", $"Bearer {token}");
         request.Headers.Add("X-Uksf-Sha256", hash);
@@ -64,9 +64,7 @@ public sealed class TelemetryHttpTests : IAsyncLifetime
         var uploaded = await _client.SendAsync(request);
         uploaded.StatusCode.Should().Be(HttpStatusCode.OK);
         (await uploaded.Content.ReadAsStringAsync()).Should()
-                                                    .Be(
-                                                        $"{{\"runId\":\"run\",\"producerId\":7,\"segNo\":null,\"sha256\":\"{hash}\",\"receipt\":\"committed\"}}"
-                                                    );
+                                                    .Be($"{{\"runId\":\"run\",\"producerId\":7,\"segNo\":1,\"sha256\":\"{hash}\",\"status\":\"committed\"}}");
         var time = await _client.GetAsync("/telemetry/time");
         time.StatusCode.Should().Be(HttpStatusCode.OK);
         JsonDocument.Parse(await time.Content.ReadAsStringAsync()).RootElement.GetProperty("utcMs").GetInt64().Should().BeGreaterThan(0);
@@ -82,7 +80,7 @@ public sealed class TelemetryHttpTests : IAsyncLifetime
         request.Content = new ByteArrayContent(bytes);
         var response = await _client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        new FileInfo(Path.Combine(_root, "run", "7", "1.seg")).Length.Should().Be(bytes.Length);
+        new FileInfo(Path.Combine(_root, Convert.ToHexStringLower(SHA256.HashData(bytes)))).Length.Should().Be(bytes.Length);
     }
 
     public async Task DisposeAsync()

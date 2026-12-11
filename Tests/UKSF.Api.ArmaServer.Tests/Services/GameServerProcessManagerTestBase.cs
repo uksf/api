@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
+using UKSF.Api.ArmaServer.Telemetry;
+using UKSF.Api.ArmaServer.Tests.Controllers;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -55,7 +58,8 @@ public abstract class GameServerProcessManagerTestBase
             _mockMissionStatsService.Object,
             _mockOpSessionCaptureService.Object,
             _mockVariablesService.Object,
-            _mockLogger.Object
+            _mockLogger.Object,
+            new TelemetryService(new TelemetryMemoryIndex(), new ConfigurationBuilder().Build())
         );
     }
 }

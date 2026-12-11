@@ -5,11 +5,9 @@ namespace UKSF.Api.ArmaServer.Telemetry;
 
 internal static class TelemetryDiskSync
 {
-    public static void SyncDirectories(string root, string runId, string producerPath)
+    public static void SyncDirectories(string root)
     {
         if (!OperatingSystem.IsLinux()) return;
-        Sync(producerPath);
-        Sync(Path.Combine(root, runId));
         var directory = new DirectoryInfo(root);
         while (directory is not null)
         {

@@ -25,11 +25,7 @@ public sealed class TelemetryController(TelemetryService service) : ControllerBa
     [RequestSizeLimit(16 * 1024 * 1024)]
     public Task<IActionResult> PutSegment(string runId, int producerId, int segNo) => Upload(runId, producerId, segNo);
 
-    [HttpPut("runs/{runId}/producers/{producerId:int}/manifest")]
-    [RequestSizeLimit(16 * 1024 * 1024)]
-    public Task<IActionResult> PutManifest(string runId, int producerId) => Upload(runId, producerId, null);
-
-    private async Task<IActionResult> Upload(string runId, int producerId, int? segNo)
+    private async Task<IActionResult> Upload(string runId, int producerId, int segNo)
     {
         if (!TelemetryService.ValidIdentity(runId)) return BadRequest();
         var remote = HttpContext.Connection.RemoteIpAddress;

@@ -33,6 +33,7 @@ public static class ApiArmaServerExtensions
                            .AddCommands()
                            .AddQueries()
                            .AddActions()
+                           .AddHostedService<TelemetryStartup>()
                            .AddHostedService<MissionStatsIndexes>()
                            .AddHostedService<NpcIndexes>()
                            .AddHostedService<NpcVoiceReconciler>()

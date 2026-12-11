@@ -1,18 +1,43 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
-public sealed class TelemetryService(ITelemetryIndex index, IConfiguration configuration)
+public sealed class TelemetryService
 {
     private const int TokenLifetimeDays = 31;
-    private readonly string _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
+    private static readonly SemaphoreSlim CommitLock = new(1, 1);
+    private readonly ITelemetryIndex _index;
+    private readonly string _root;
+
+    public TelemetryService(ITelemetryIndex index, IConfiguration configuration)
+    {
+        _index = index;
+        _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
+        var spool = configuration["Telemetry:SpoolRoot"];
+        if (!string.IsNullOrWhiteSpace(spool)) ValidateSpool(spool);
+        foreach (var launch in TelemetryLaunchStore.All()) ValidateSpool(Path.Combine(launch.ExeDirectory, "uksf_telemetry"));
+    }
+
+    public void ValidateSpool(string spool)
+    {
+        if (Overlap(_root, spool)) throw new InvalidOperationException("Telemetry archive overlaps the spool root");
+    }
+
+    private static bool Overlap(string first, string second)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var a = Path.TrimEndingDirectorySeparator(Path.GetFullPath(first));
+        var b = Path.TrimEndingDirectorySeparator(Path.GetFullPath(second));
+        return a.Equals(b, comparison) ||
+               a.StartsWith(b + Path.DirectorySeparatorChar, comparison) ||
+               b.StartsWith(a + Path.DirectorySeparatorChar, comparison);
+    }
 
     public async Task<string> IssueToken(string runId, int producerId)
     {
         var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
-        await index.SaveToken(
+        await _index.SaveToken(
             new TelemetryToken
             {
                 Hash = HashToken(token),
@@ -24,8 +49,7 @@ public sealed class TelemetryService(ITelemetryIndex index, IConfiguration confi
         return token;
     }
 
-    public Task<bool> ValidToken(string token, string runId, int producerId) => index.ValidToken(HashToken(token), runId, producerId, DateTime.UtcNow);
-
+    public Task<bool> ValidToken(string token, string runId, int producerId) => _index.ValidToken(HashToken(token), runId, producerId, DateTime.UtcNow);
     private static string HashToken(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
     public static bool ValidIdentity(string runId) =>
@@ -34,28 +58,24 @@ public sealed class TelemetryService(ITelemetryIndex index, IConfiguration confi
     public async Task<(string Status, TelemetryReceipt Receipt)> Store(
         string runId,
         int producerId,
-        int? segNo,
+        int segNo,
         string expectedHash,
         Stream body,
         CancellationToken cancellationToken
     )
     {
         if (expectedHash is not { Length: 64 } || expectedHash.Any(c => !char.IsAsciiHexDigitLower(c))) return ("badHash", null);
-
-        var producerPath = Path.Combine(_root, runId, producerId.ToString(CultureInfo.InvariantCulture));
-        Directory.CreateDirectory(producerPath);
-        var tempPath = Path.Combine(producerPath, $".{Guid.NewGuid():N}.tmp");
-        var filePath = Path.Combine(producerPath, segNo is null ? "manifest.json" : $"{segNo.Value.ToString(CultureInfo.InvariantCulture)}.seg");
+        Directory.CreateDirectory(_root);
+        var tempPath = Path.Combine(_root, $".{Guid.NewGuid():N}.tmp");
         try
         {
-            long bytes;
+            long bytes = 0;
             string hash;
             await using (var temp = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
             {
                 using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 var buffer = new byte[81920];
                 int count;
-                bytes = 0;
                 while ((count = await body.ReadAsync(buffer, cancellationToken)) != 0)
                 {
                     bytes += count;
@@ -68,36 +88,41 @@ public sealed class TelemetryService(ITelemetryIndex index, IConfiguration confi
                 temp.Flush(true);
             }
 
-            var existing = await index.Get(runId, producerId, segNo);
-            if (existing is not null) return existing.Sha256 == hash ? ("duplicate", Receipt(existing, "duplicate")) : ("conflict", null);
-
-            var moved = false;
+            await CommitLock.WaitAsync(cancellationToken);
             try
             {
-                File.Move(tempPath, filePath, false);
-                moved = true;
-            }
-            catch (IOException) when (File.Exists(filePath))
-            {
-                await using var stored = File.OpenRead(filePath);
-                if (Convert.ToHexStringLower(await SHA256.HashDataAsync(stored, cancellationToken)) != hash) return ("conflict", null);
-            }
-
-            TelemetryDiskSync.SyncDirectories(_root, runId, producerPath);
-            var entry = await index.Insert(
-                new TelemetryEntry
+                var existing = await _index.Get(runId, producerId, segNo);
+                if (existing is not null && existing.Sha256 != hash) return ("conflict", null);
+                var filePath = Path.Combine(_root, hash);
+                if (File.Exists(filePath))
                 {
-                    RunId = runId,
-                    ProducerId = producerId,
-                    SegNo = segNo,
-                    Sha256 = hash,
-                    Bytes = bytes,
-                    ReceivedAt = DateTime.UtcNow
+                    string storedHash;
+                    await using (var stored = File.OpenRead(filePath))
+                        storedHash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stored, cancellationToken));
+                    if (storedHash != hash) File.Delete(filePath);
                 }
-            );
-            if (entry.Sha256 != hash) return ("conflict", null);
-            var status = moved ? "committed" : "duplicate";
-            return (status, Receipt(entry, status));
+
+                if (!File.Exists(filePath)) File.Move(tempPath, filePath, false);
+                TelemetryDiskSync.SyncDirectories(_root);
+                if (existing is not null) return ("duplicate", Receipt(existing, "duplicate"));
+                var entry = await _index.Insert(
+                    new TelemetryEntry
+                    {
+                        RunId = runId,
+                        ProducerId = producerId,
+                        SegNo = segNo,
+                        Sha256 = hash,
+                        Bytes = bytes,
+                        ReceivedAt = DateTime.UtcNow
+                    }
+                );
+                if (entry.Sha256 != hash) return ("conflict", null);
+                return ("committed", Receipt(entry, "committed"));
+            }
+            finally
+            {
+                CommitLock.Release();
+            }
         }
         finally
         {

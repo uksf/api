@@ -13,6 +13,7 @@ internal sealed class TelemetryMemoryIndex : ITelemetryIndex
     private readonly TaskCompletionSource _bothReaders = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _readers;
     public bool SynchronizeReads { get; set; }
+    public bool FailInsert { get; set; }
     public TelemetryToken LastToken { get; private set; }
 
     public async Task<TelemetryEntry> Get(string runId, int producerId, int? segNo)
@@ -27,7 +28,10 @@ internal sealed class TelemetryMemoryIndex : ITelemetryIndex
         return entry;
     }
 
-    public Task<TelemetryEntry> Insert(TelemetryEntry entry) => Task.FromResult(_entries.GetOrAdd((entry.RunId, entry.ProducerId, entry.SegNo), entry));
+    public Task<TelemetryEntry> Insert(TelemetryEntry entry) =>
+        FailInsert
+            ? Task.FromException<TelemetryEntry>(new System.IO.IOException("Index unavailable"))
+            : Task.FromResult(_entries.GetOrAdd((entry.RunId, entry.ProducerId, entry.SegNo), entry));
 
     public Task SaveToken(TelemetryToken token)
     {
