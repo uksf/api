@@ -5,35 +5,35 @@ using EphemeralMongo;
 using FluentAssertions;
 using MongoDB.Bson;
 using MongoDB.Driver;
-using UKSF.Api.ArmaServer.Collector;
+using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Integration;
 
-public sealed class CollectorIndexMongoTests : IDisposable
+public sealed class TelemetryIndexMongoTests : IDisposable
 {
     private readonly IMongoRunner _runner = TestMongo.Start();
     private readonly IMongoDatabase _database;
-    private readonly CollectorIndex _index;
+    private readonly TelemetryIndex _index;
 
-    public CollectorIndexMongoTests()
+    public TelemetryIndexMongoTests()
     {
-        _database = new MongoClient(_runner.ConnectionString).GetDatabase($"collector-{ObjectId.GenerateNewId()}");
-        _index = new CollectorIndex(_database);
+        _database = new MongoClient(_runner.ConnectionString).GetDatabase($"telemetry-{ObjectId.GenerateNewId()}");
+        _index = new TelemetryIndex(_database);
     }
 
     [Fact]
     public async Task Index_EnforcesUniqueSegmentAndManifestKeys()
     {
-        var segment = new CollectorEntry
+        var segment = new TelemetryEntry
         {
             RunId = "run",
             ProducerId = 1,
             SegNo = 3,
             Sha256 = "first"
         };
-        var manifest = new CollectorEntry
+        var manifest = new TelemetryEntry
         {
             RunId = "run",
             ProducerId = 1,
@@ -43,7 +43,7 @@ public sealed class CollectorIndexMongoTests : IDisposable
         await _index.Insert(segment);
         await _index.Insert(manifest);
         var existing = await _index.Insert(
-            new CollectorEntry
+            new TelemetryEntry
             {
                 RunId = "run",
                 ProducerId = 1,
@@ -53,7 +53,7 @@ public sealed class CollectorIndexMongoTests : IDisposable
         );
         existing.Sha256.Should().Be("first");
         var existingManifest = await _index.Insert(
-            new CollectorEntry
+            new TelemetryEntry
             {
                 RunId = "run",
                 ProducerId = 1,
@@ -62,7 +62,7 @@ public sealed class CollectorIndexMongoTests : IDisposable
             }
         );
         existingManifest.Sha256.Should().Be("manifest");
-        var indexes = await _database.GetCollection<CollectorEntry>("collectorSegments").Indexes.ListAsync();
+        var indexes = await _database.GetCollection<TelemetryEntry>("telemetrySegments").Indexes.ListAsync();
         indexes.ToList().Single(x => x["name"] == "ix_run_producer_segment")["unique"].AsBoolean.Should().BeTrue();
     }
 
@@ -71,7 +71,7 @@ public sealed class CollectorIndexMongoTests : IDisposable
     {
         var now = DateTime.UtcNow;
         await _index.SaveToken(
-            new CollectorToken
+            new TelemetryToken
             {
                 Hash = "hash",
                 RunId = "run",

@@ -1,11 +1,11 @@
 using MongoDB.Driver;
 
-namespace UKSF.Api.ArmaServer.Collector;
+namespace UKSF.Api.ArmaServer.Telemetry;
 
-public sealed class CollectorIndex(IMongoDatabase database) : ICollectorIndex
+public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
 {
-    private readonly IMongoCollection<CollectorEntry> _entries = database.GetCollection<CollectorEntry>("collectorSegments");
-    private readonly IMongoCollection<CollectorToken> _tokens = database.GetCollection<CollectorToken>("collectorTokens");
+    private readonly IMongoCollection<TelemetryEntry> _entries = database.GetCollection<TelemetryEntry>("telemetrySegments");
+    private readonly IMongoCollection<TelemetryToken> _tokens = database.GetCollection<TelemetryToken>("telemetryTokens");
     private readonly SemaphoreSlim _indexLock = new(1, 1);
     private bool _ready;
 
@@ -17,20 +17,20 @@ public sealed class CollectorIndex(IMongoDatabase database) : ICollectorIndex
         {
             if (_ready) return;
             await _entries.Indexes.CreateOneAsync(
-                new CreateIndexModel<CollectorEntry>(
-                    Builders<CollectorEntry>.IndexKeys.Ascending(x => x.RunId).Ascending(x => x.ProducerId).Ascending(x => x.SegNo),
+                new CreateIndexModel<TelemetryEntry>(
+                    Builders<TelemetryEntry>.IndexKeys.Ascending(x => x.RunId).Ascending(x => x.ProducerId).Ascending(x => x.SegNo),
                     new CreateIndexOptions { Name = "ix_run_producer_segment", Unique = true }
                 )
             );
             await _tokens.Indexes.CreateOneAsync(
-                new CreateIndexModel<CollectorToken>(
-                    Builders<CollectorToken>.IndexKeys.Ascending(x => x.Hash),
+                new CreateIndexModel<TelemetryToken>(
+                    Builders<TelemetryToken>.IndexKeys.Ascending(x => x.Hash),
                     new CreateIndexOptions { Name = "ix_token_hash", Unique = true }
                 )
             );
             await _tokens.Indexes.CreateOneAsync(
-                new CreateIndexModel<CollectorToken>(
-                    Builders<CollectorToken>.IndexKeys.Ascending(x => x.ExpiresAt),
+                new CreateIndexModel<TelemetryToken>(
+                    Builders<TelemetryToken>.IndexKeys.Ascending(x => x.ExpiresAt),
                     new CreateIndexOptions { Name = "ix_token_expiry", ExpireAfter = TimeSpan.Zero }
                 )
             );
@@ -42,13 +42,13 @@ public sealed class CollectorIndex(IMongoDatabase database) : ICollectorIndex
         }
     }
 
-    public async Task<CollectorEntry> Get(string runId, int producerId, int? segNo)
+    public async Task<TelemetryEntry> Get(string runId, int producerId, int? segNo)
     {
         await EnsureIndexes();
         return await _entries.Find(x => x.RunId == runId && x.ProducerId == producerId && x.SegNo == segNo).FirstOrDefaultAsync();
     }
 
-    public async Task<CollectorEntry> Insert(CollectorEntry entry)
+    public async Task<TelemetryEntry> Insert(TelemetryEntry entry)
     {
         await EnsureIndexes();
         try
@@ -62,7 +62,7 @@ public sealed class CollectorIndex(IMongoDatabase database) : ICollectorIndex
         }
     }
 
-    public async Task SaveToken(CollectorToken token)
+    public async Task SaveToken(TelemetryToken token)
     {
         await EnsureIndexes();
         await _tokens.InsertOneAsync(token);

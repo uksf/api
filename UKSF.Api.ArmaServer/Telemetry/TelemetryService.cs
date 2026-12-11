@@ -2,18 +2,18 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace UKSF.Api.ArmaServer.Collector;
+namespace UKSF.Api.ArmaServer.Telemetry;
 
-public sealed class CollectorService(ICollectorIndex index, IConfiguration configuration)
+public sealed class TelemetryService(ITelemetryIndex index, IConfiguration configuration)
 {
     private const int TokenLifetimeDays = 31;
-    private readonly string _root = Path.GetFullPath(configuration["Collector:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "collector"));
+    private readonly string _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
 
     public async Task<string> IssueToken(string runId, int producerId)
     {
         var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         await index.SaveToken(
-            new CollectorToken
+            new TelemetryToken
             {
                 Hash = HashToken(token),
                 RunId = runId,
@@ -31,7 +31,7 @@ public sealed class CollectorService(ICollectorIndex index, IConfiguration confi
     public static bool ValidIdentity(string runId) =>
         runId is { Length: > 0 and <= 128 } && runId is not ("." or "..") && runId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
 
-    public async Task<(string Status, CollectorReceipt Receipt)> Store(
+    public async Task<(string Status, TelemetryReceipt Receipt)> Store(
         string runId,
         int producerId,
         int? segNo,
@@ -83,9 +83,9 @@ public sealed class CollectorService(ICollectorIndex index, IConfiguration confi
                 if (Convert.ToHexStringLower(await SHA256.HashDataAsync(stored, cancellationToken)) != hash) return ("conflict", null);
             }
 
-            CollectorDiskSync.SyncDirectories(_root, runId, producerPath);
+            TelemetryDiskSync.SyncDirectories(_root, runId, producerPath);
             var entry = await index.Insert(
-                new CollectorEntry
+                new TelemetryEntry
                 {
                     RunId = runId,
                     ProducerId = producerId,
@@ -105,5 +105,5 @@ public sealed class CollectorService(ICollectorIndex index, IConfiguration confi
         }
     }
 
-    private static CollectorReceipt Receipt(CollectorEntry entry, string status) => new(entry.RunId, entry.ProducerId, entry.SegNo, entry.Sha256, status);
+    private static TelemetryReceipt Receipt(TelemetryEntry entry, string status) => new(entry.RunId, entry.ProducerId, entry.SegNo, entry.Sha256, status);
 }

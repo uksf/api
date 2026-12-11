@@ -13,15 +13,15 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using UKSF.Api.ArmaServer.Collector;
+using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Controllers;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Controllers;
 
-public sealed class CollectorHttpTests : IAsyncLifetime
+public sealed class TelemetryHttpTests : IAsyncLifetime
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "collector-http-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "telemetry-http-tests", Guid.NewGuid().ToString("N"));
     private WebApplication _app;
     private HttpClient _client;
 
@@ -29,10 +29,10 @@ public sealed class CollectorHttpTests : IAsyncLifetime
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string> { ["Collector:StorageRoot"] = _root });
-        builder.Services.AddSingleton<ICollectorIndex, CollectorMemoryIndex>();
-        builder.Services.AddSingleton<CollectorService>();
-        builder.Services.AddControllers().AddApplicationPart(typeof(CollectorController).Assembly);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string> { ["Telemetry:StorageRoot"] = _root });
+        builder.Services.AddSingleton<ITelemetryIndex, TelemetryMemoryIndex>();
+        builder.Services.AddSingleton<TelemetryService>();
+        builder.Services.AddControllers().AddApplicationPart(typeof(TelemetryController).Assembly);
         _app = builder.Build();
         _app.Use(async (context, next) =>
             {
@@ -48,15 +48,15 @@ public sealed class CollectorHttpTests : IAsyncLifetime
     [Fact]
     public async Task HttpRoutes_EnforceLocalTokenIssuanceAndReturnExactReceipts()
     {
-        using var denied = new HttpRequestMessage(HttpMethod.Post, "/collector/runs/run/producers");
+        using var denied = new HttpRequestMessage(HttpMethod.Post, "/telemetry/runs/run/producers");
         denied.Headers.Add("Test-Remote", "1");
         denied.Content = new StringContent("{\"producerId\":7}", Encoding.UTF8, "application/json");
         (await _client.SendAsync(denied)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        var issued = await _client.PostAsync("/collector/runs/run/producers", new StringContent("{\"producerId\":7}", Encoding.UTF8, "application/json"));
+        var issued = await _client.PostAsync("/telemetry/runs/run/producers", new StringContent("{\"producerId\":7}", Encoding.UTF8, "application/json"));
         issued.StatusCode.Should().Be(HttpStatusCode.OK);
         var token = JsonDocument.Parse(await issued.Content.ReadAsStringAsync()).RootElement.GetProperty("token").GetString();
         var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("{}")));
-        using var request = new HttpRequestMessage(HttpMethod.Put, "/collector/runs/run/producers/7/manifest");
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/telemetry/runs/run/producers/7/manifest");
         request.Headers.Add("Test-Remote", "1");
         request.Headers.Add("Authorization", $"Bearer {token}");
         request.Headers.Add("X-Uksf-Sha256", hash);
@@ -67,7 +67,7 @@ public sealed class CollectorHttpTests : IAsyncLifetime
                                                     .Be(
                                                         $"{{\"runId\":\"run\",\"producerId\":7,\"segNo\":null,\"sha256\":\"{hash}\",\"receipt\":\"committed\"}}"
                                                     );
-        var time = await _client.GetAsync("/collector/time");
+        var time = await _client.GetAsync("/telemetry/time");
         time.StatusCode.Should().Be(HttpStatusCode.OK);
         JsonDocument.Parse(await time.Content.ReadAsStringAsync()).RootElement.GetProperty("utcMs").GetInt64().Should().BeGreaterThan(0);
     }
@@ -77,7 +77,7 @@ public sealed class CollectorHttpTests : IAsyncLifetime
     {
         var bytes = new byte[9 * 1024 * 1024];
         bytes[0] = 42;
-        using var request = new HttpRequestMessage(HttpMethod.Put, "/collector/runs/run/producers/7/segments/1");
+        using var request = new HttpRequestMessage(HttpMethod.Put, "/telemetry/runs/run/producers/7/segments/1");
         request.Headers.Add("X-Uksf-Sha256", Convert.ToHexStringLower(SHA256.HashData(bytes)));
         request.Content = new ByteArrayContent(bytes);
         var response = await _client.SendAsync(request);

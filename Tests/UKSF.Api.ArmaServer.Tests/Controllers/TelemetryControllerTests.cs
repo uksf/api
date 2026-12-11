@@ -8,29 +8,29 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
-using UKSF.Api.ArmaServer.Collector;
+using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Controllers;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Controllers;
 
-public class CollectorControllerTests : IDisposable
+public class TelemetryControllerTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "collector-tests", Guid.NewGuid().ToString("N"));
-    private readonly CollectorMemoryIndex _index = new();
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "telemetry-tests", Guid.NewGuid().ToString("N"));
+    private readonly TelemetryMemoryIndex _index = new();
 
-    private CollectorController Controller(IPAddress address = null)
+    private TelemetryController Controller(IPAddress address = null)
     {
         var config = new ConfigurationBuilder()
-                     .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string> { ["Collector:StorageRoot"] = _root })
+                     .AddInMemoryCollection(new System.Collections.Generic.Dictionary<string, string> { ["Telemetry:StorageRoot"] = _root })
                      .Build();
-        var controller = new CollectorController(new CollectorService(_index, config));
+        var controller = new TelemetryController(new TelemetryService(_index, config));
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         controller.HttpContext.Connection.RemoteIpAddress = address ?? IPAddress.Loopback;
         return controller;
     }
 
-    private static void Body(CollectorController controller, string body, string hash = null)
+    private static void Body(TelemetryController controller, string body, string hash = null)
     {
         var bytes = Encoding.UTF8.GetBytes(body);
         controller.Request.Body = new MemoryStream(bytes);
@@ -43,11 +43,11 @@ public class CollectorControllerTests : IDisposable
         var controller = Controller();
         Body(controller, "first");
         var committed = (OkObjectResult)await controller.PutSegment("run", 1, 2);
-        ((CollectorReceipt)committed.Value).Receipt.Should().Be("committed");
+        ((TelemetryReceipt)committed.Value).Receipt.Should().Be("committed");
         File.ReadAllText(Path.Combine(_root, "run", "1", "2.seg")).Should().Be("first");
         Body(controller, "first");
         var duplicate = (OkObjectResult)await controller.PutSegment("run", 1, 2);
-        ((CollectorReceipt)duplicate.Value).Receipt.Should().Be("duplicate");
+        ((TelemetryReceipt)duplicate.Value).Receipt.Should().Be("duplicate");
         Body(controller, "different");
         var conflict = (ObjectResult)await controller.PutSegment("run", 1, 2);
         conflict.StatusCode.Should().Be(409);
@@ -68,7 +68,7 @@ public class CollectorControllerTests : IDisposable
         var controller = Controller();
         Body(controller, "{}");
         var result = (OkObjectResult)await controller.PutManifest("run", 1);
-        var receipt = (CollectorReceipt)result.Value;
+        var receipt = (TelemetryReceipt)result.Value;
         receipt.SegNo.Should().BeNull();
         receipt.Receipt.Should().Be("committed");
     }
@@ -77,8 +77,8 @@ public class CollectorControllerTests : IDisposable
     public async Task RemoteUpload_RequiresTokenScopedToRunAndProducer()
     {
         var issuer = Controller();
-        var issued = (OkObjectResult)await issuer.IssueToken("run", new CollectorProducerRequest(1));
-        var token = ((CollectorTokenResponse)issued.Value).Token;
+        var issued = (OkObjectResult)await issuer.IssueToken("run", new TelemetryProducerRequest(1));
+        var token = ((TelemetryTokenResponse)issued.Value).Token;
         _index.LastToken.Hash.Should().Be(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token))));
         _index.LastToken.ExpiresAt.Should().BeCloseTo(DateTime.UtcNow.AddDays(31), TimeSpan.FromSeconds(5));
         var issuedAt = _index.LastToken.ExpiresAt.AddDays(-31);
@@ -104,7 +104,7 @@ public class CollectorControllerTests : IDisposable
         var results = await Task.WhenAll(first.PutSegment("run", 1, 3), second.PutSegment("run", 1, 3));
         results.Should().ContainSingle(x => x is OkObjectResult);
         results.Should().ContainSingle(x => x is ObjectResult && ((ObjectResult)x).StatusCode == 409);
-        var receipt = (CollectorReceipt)((OkObjectResult)Array.Find(results, x => x is OkObjectResult)).Value;
+        var receipt = (TelemetryReceipt)((OkObjectResult)Array.Find(results, x => x is OkObjectResult)).Value;
         var bytes = await File.ReadAllBytesAsync(Path.Combine(_root, "run", "1", "3.seg"));
         Convert.ToHexStringLower(SHA256.HashData(bytes)).Should().Be(receipt.Sha256);
     }
@@ -118,8 +118,8 @@ public class CollectorControllerTests : IDisposable
         Body(first, "same");
         Body(second, "same");
         var results = await Task.WhenAll(first.PutSegment("run", 1, 4), second.PutSegment("run", 1, 4));
-        var firstReceipt = (CollectorReceipt)((OkObjectResult)results[0]).Value;
-        var secondReceipt = (CollectorReceipt)((OkObjectResult)results[1]).Value;
+        var firstReceipt = (TelemetryReceipt)((OkObjectResult)results[0]).Value;
+        var secondReceipt = (TelemetryReceipt)((OkObjectResult)results[1]).Value;
         new[] { firstReceipt.Receipt, secondReceipt.Receipt }.Should().BeEquivalentTo("committed", "duplicate");
         File.ReadAllText(Path.Combine(_root, "run", "1", "4.seg")).Should().Be("same");
     }
@@ -133,7 +133,7 @@ public class CollectorControllerTests : IDisposable
         var controller = Controller();
         Body(controller, "recovered");
         var response = (OkObjectResult)await controller.PutSegment("run", 1, 5);
-        ((CollectorReceipt)response.Value).Receipt.Should().Be("duplicate");
+        ((TelemetryReceipt)response.Value).Receipt.Should().Be("duplicate");
         (await _index.Get("run", 1, 5)).Sha256.Should().Be(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("recovered"))));
     }
 
@@ -162,7 +162,7 @@ public class CollectorControllerTests : IDisposable
         var controller = Controller();
         Body(controller, "body");
         var response = (OkObjectResult)await controller.PutSegment("run.name", -1, -2);
-        var receipt = (CollectorReceipt)response.Value;
+        var receipt = (TelemetryReceipt)response.Value;
         receipt.ProducerId.Should().Be(-1);
         receipt.SegNo.Should().Be(-2);
         File.ReadAllText(Path.Combine(_root, "run.name", "-1", "-2.seg")).Should().Be("body");

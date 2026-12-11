@@ -1,9 +1,9 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-namespace UKSF.Api.ArmaServer.Collector;
+namespace UKSF.Api.ArmaServer.Telemetry;
 
-internal static class CollectorDiskSync
+internal static class TelemetryDiskSync
 {
     public static void SyncDirectories(string root, string runId, string producerPath)
     {

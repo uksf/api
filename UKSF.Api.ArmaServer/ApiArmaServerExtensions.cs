@@ -2,7 +2,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson.Serialization;
 using UKSF.Api.ArmaServer.Commands;
-using UKSF.Api.ArmaServer.Collector;
+using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.ArmaServer.Queries;
@@ -70,8 +70,8 @@ public static class ApiArmaServerExtensions
 
         private IServiceCollection AddServices()
         {
-            return services.AddSingleton<ICollectorIndex, CollectorIndex>()
-                           .AddSingleton<CollectorService>()
+            return services.AddSingleton<ITelemetryIndex, TelemetryIndex>()
+                           .AddSingleton<TelemetryService>()
                            .AddSingleton<IGameServersService, GameServersService>()
                            .AddSingleton<IMissionsService, MissionsService>()
                            .AddSingleton<IPersistenceSessionsService, PersistenceSessionsService>()

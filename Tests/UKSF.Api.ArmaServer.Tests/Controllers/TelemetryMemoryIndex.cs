@@ -1,21 +1,21 @@
 using System;
 using System.Collections.Concurrent;
 using System.Threading.Tasks;
-using UKSF.Api.ArmaServer.Collector;
+using UKSF.Api.ArmaServer.Telemetry;
 
 namespace UKSF.Api.ArmaServer.Tests.Controllers;
 
-internal sealed class CollectorMemoryIndex : ICollectorIndex
+internal sealed class TelemetryMemoryIndex : ITelemetryIndex
 {
-    private readonly ConcurrentDictionary<(string, int, int?), CollectorEntry> _entries = new();
-    private readonly ConcurrentDictionary<string, CollectorToken> _tokens = new();
+    private readonly ConcurrentDictionary<(string, int, int?), TelemetryEntry> _entries = new();
+    private readonly ConcurrentDictionary<string, TelemetryToken> _tokens = new();
 
     private readonly TaskCompletionSource _bothReaders = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int _readers;
     public bool SynchronizeReads { get; set; }
-    public CollectorToken LastToken { get; private set; }
+    public TelemetryToken LastToken { get; private set; }
 
-    public async Task<CollectorEntry> Get(string runId, int producerId, int? segNo)
+    public async Task<TelemetryEntry> Get(string runId, int producerId, int? segNo)
     {
         _entries.TryGetValue((runId, producerId, segNo), out var entry);
         if (SynchronizeReads)
@@ -27,9 +27,9 @@ internal sealed class CollectorMemoryIndex : ICollectorIndex
         return entry;
     }
 
-    public Task<CollectorEntry> Insert(CollectorEntry entry) => Task.FromResult(_entries.GetOrAdd((entry.RunId, entry.ProducerId, entry.SegNo), entry));
+    public Task<TelemetryEntry> Insert(TelemetryEntry entry) => Task.FromResult(_entries.GetOrAdd((entry.RunId, entry.ProducerId, entry.SegNo), entry));
 
-    public Task SaveToken(CollectorToken token)
+    public Task SaveToken(TelemetryToken token)
     {
         LastToken = token;
         _tokens[token.Hash] = token;

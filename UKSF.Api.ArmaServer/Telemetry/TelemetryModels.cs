@@ -1,0 +1,35 @@
+using UKSF.Api.Core.Models;
+
+namespace UKSF.Api.ArmaServer.Telemetry;
+
+public sealed class TelemetryEntry : MongoObject
+{
+    public string RunId { get; set; }
+    public int ProducerId { get; set; }
+    public int? SegNo { get; set; }
+    public string Sha256 { get; set; }
+    public long Bytes { get; set; }
+    public DateTime ReceivedAt { get; set; }
+}
+
+public sealed class TelemetryToken : MongoObject
+{
+    public string Hash { get; set; }
+    public string RunId { get; set; }
+    public int ProducerId { get; set; }
+    public DateTime ExpiresAt { get; set; }
+}
+
+public sealed record TelemetryReceipt(string RunId, int ProducerId, int? SegNo, string Sha256, string Receipt);
+
+public sealed record TelemetryProducerRequest(int ProducerId);
+
+public sealed record TelemetryTokenResponse(string Token);
+
+public interface ITelemetryIndex
+{
+    Task<TelemetryEntry> Get(string runId, int producerId, int? segNo);
+    Task<TelemetryEntry> Insert(TelemetryEntry entry);
+    Task SaveToken(TelemetryToken token);
+    Task<bool> ValidToken(string hash, string runId, int producerId, DateTime now);
+}

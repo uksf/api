@@ -1,24 +1,24 @@
 using System.Net;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using UKSF.Api.ArmaServer.Collector;
+using UKSF.Api.ArmaServer.Telemetry;
 
 namespace UKSF.Api.ArmaServer.Controllers;
 
 [ApiController]
-[Route("collector")]
+[Route("telemetry")]
 [AllowAnonymous]
-public sealed class CollectorController(CollectorService service) : ControllerBase
+public sealed class TelemetryController(TelemetryService service) : ControllerBase
 {
     [HttpGet("time")]
     public IActionResult Time() => Ok(new { utcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() });
 
     [HttpPost("runs/{runId}/producers")]
     [LocalhostOnly]
-    public async Task<IActionResult> IssueToken(string runId, [FromBody] CollectorProducerRequest request)
+    public async Task<IActionResult> IssueToken(string runId, [FromBody] TelemetryProducerRequest request)
     {
-        if (request is null || !CollectorService.ValidIdentity(runId)) return BadRequest();
-        return Ok(new CollectorTokenResponse(await service.IssueToken(runId, request.ProducerId)));
+        if (request is null || !TelemetryService.ValidIdentity(runId)) return BadRequest();
+        return Ok(new TelemetryTokenResponse(await service.IssueToken(runId, request.ProducerId)));
     }
 
     [HttpPut("runs/{runId}/producers/{producerId:int}/segments/{segNo:int}")]
@@ -31,7 +31,7 @@ public sealed class CollectorController(CollectorService service) : ControllerBa
 
     private async Task<IActionResult> Upload(string runId, int producerId, int? segNo)
     {
-        if (!CollectorService.ValidIdentity(runId)) return BadRequest();
+        if (!TelemetryService.ValidIdentity(runId)) return BadRequest();
         var remote = HttpContext.Connection.RemoteIpAddress;
         var local = !Request.Headers.ContainsKey("X-Forwarded-For") && remote is not null && IPAddress.IsLoopback(remote);
         if (!local)
