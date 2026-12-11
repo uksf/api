@@ -188,8 +188,23 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         _mockHelpers.Setup(x => x.FormatHeadlessClientLaunchArguments(server, 0)).Returns("-port=2302 -client");
         _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(Path.Combine(Path.GetTempPath(), "test_config.cfg"));
         _mockHelpers.Setup(x => x.FormatGameServerConfig(server, 40, "mission.Altis.pbo")).Returns("config content");
-        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess("arma3server_x64.exe", "-port=2302", ProcessPriorityClass.AboveNormal)).Returns(1234);
-        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess("arma3server_x64.exe", "-port=2302 -client", ProcessPriorityClass.AboveNormal)).Returns(5001);
+        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
+                                        "arma3server_x64.exe",
+                                        It.Is<string>(x => x.StartsWith("-port=2302 -uksfTelemetryServer=s1 -uksfTelemetrySlot=dedi -uksfTelemetryLaunch=")),
+                                        ProcessPriorityClass.AboveNormal
+                                    )
+                             )
+                             .Returns(1234);
+        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
+                                        "arma3server_x64.exe",
+                                        It.Is<string>(x => x.StartsWith(
+                                                          "-port=2302 -client -uksfTelemetryServer=s1 -uksfTelemetrySlot=hc-0 -uksfTelemetryLaunch="
+                                                      )
+                                        ),
+                                        ProcessPriorityClass.AboveNormal
+                                    )
+                             )
+                             .Returns(5001);
         _mockProcessUtilities.Setup(x => x.FindProcessById(5001)).Returns(Process.GetCurrentProcess());
 
         await _sut.LaunchServerAsync(server, "mission.Altis.pbo", "user1", 40);
@@ -221,8 +236,23 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         _mockHelpers.Setup(x => x.FormatHeadlessClientLaunchArguments(server, 0)).Returns("-port=2302 -client");
         _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(Path.Combine(Path.GetTempPath(), "test_config.cfg"));
         _mockHelpers.Setup(x => x.FormatGameServerConfig(server, 40, "mission.Altis.pbo")).Returns("config content");
-        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess("arma3server_x64.exe", "-port=2302", ProcessPriorityClass.AboveNormal)).Returns(1234);
-        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess("arma3server_x64.exe", "-port=2302 -client", ProcessPriorityClass.AboveNormal)).Returns(5001);
+        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
+                                        "arma3server_x64.exe",
+                                        It.Is<string>(x => x.StartsWith("-port=2302 -uksfTelemetryServer=s1 -uksfTelemetrySlot=dedi -uksfTelemetryLaunch=")),
+                                        ProcessPriorityClass.AboveNormal
+                                    )
+                             )
+                             .Returns(1234);
+        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
+                                        "arma3server_x64.exe",
+                                        It.Is<string>(x => x.StartsWith(
+                                                          "-port=2302 -client -uksfTelemetryServer=s1 -uksfTelemetrySlot=hc-0 -uksfTelemetryLaunch="
+                                                      )
+                                        ),
+                                        ProcessPriorityClass.AboveNormal
+                                    )
+                             )
+                             .Returns(5001);
         _mockProcessUtilities.Setup(x => x.FindProcessById(5001)).Returns(Process.GetCurrentProcess());
 
         await _sut.LaunchServerAsync(server, "mission.Altis.pbo", "user1", 40);
@@ -246,7 +276,13 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         _mockHelpers.Setup(x => x.FormatGameServerLaunchArguments(server)).Returns("-port=2302");
         _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(Path.Combine(Path.GetTempPath(), "test_config.cfg"));
         _mockHelpers.Setup(x => x.FormatGameServerConfig(server, 40, "mission.Altis")).Returns("config content");
-        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess("arma3server_x64.exe", "-port=2302", ProcessPriorityClass.AboveNormal)).Returns(1234);
+        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
+                                        "arma3server_x64.exe",
+                                        It.Is<string>(x => x.StartsWith("-port=2302 -uksfTelemetryServer=s1 -uksfTelemetrySlot=dedi -uksfTelemetryLaunch=")),
+                                        ProcessPriorityClass.AboveNormal
+                                    )
+                             )
+                             .Returns(1234);
 
         await _sut.LaunchServerAsync(server, "mission.Altis", "user1", 40);
 

@@ -58,7 +58,8 @@ public sealed class TelemetryLaunchSession
     public static TelemetryLaunchSession Begin(string serverId, string executable, int headlessClients, TelemetryService service)
     {
         if (!Safe(serverId)) throw new InvalidOperationException("Invalid telemetry server identity");
-        var exeDir = Path.GetFullPath(Path.GetDirectoryName(executable) ?? ".");
+        var directory = Path.GetDirectoryName(executable);
+        var exeDir = Path.GetFullPath(string.IsNullOrEmpty(directory) ? "." : directory);
         service.ValidateSpool(Path.Combine(exeDir, "uksf_telemetry"));
         var record = new TelemetryLaunchRecord
         {
