@@ -103,7 +103,7 @@ public class TelemetryControllerTests : IDisposable
         Body(second, "second");
         var results = await Task.WhenAll(first.PutSegment("run", 1, 2), second.PutSegment("run", 1, 2));
         results.Should().ContainSingle(x => x is OkObjectResult);
-        results.Should().ContainSingle(x => x is ObjectResult result && result.StatusCode == 409);
+        results.Should().ContainSingle(x => x is ObjectResult && ((ObjectResult)x).StatusCode == 409);
         Directory.GetFiles(_root).Should().ContainSingle();
     }
 
