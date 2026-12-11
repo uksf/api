@@ -24,7 +24,7 @@ public sealed class TelemetryIndexMongoTests : IDisposable
     }
 
     [Fact]
-    public async Task Index_EnforcesUniqueSegmentAndManifestKeys()
+    public async Task Index_EnforcesUniqueSegmentKeys()
     {
         var segment = new TelemetryEntry
         {
@@ -33,15 +33,7 @@ public sealed class TelemetryIndexMongoTests : IDisposable
             SegNo = 3,
             Sha256 = "first"
         };
-        var manifest = new TelemetryEntry
-        {
-            RunId = "run",
-            ProducerId = 1,
-            SegNo = null,
-            Sha256 = "manifest"
-        };
         await _index.Insert(segment);
-        await _index.Insert(manifest);
         var existing = await _index.Insert(
             new TelemetryEntry
             {
@@ -52,16 +44,6 @@ public sealed class TelemetryIndexMongoTests : IDisposable
             }
         );
         existing.Sha256.Should().Be("first");
-        var existingManifest = await _index.Insert(
-            new TelemetryEntry
-            {
-                RunId = "run",
-                ProducerId = 1,
-                SegNo = null,
-                Sha256 = "other"
-            }
-        );
-        existingManifest.Sha256.Should().Be("manifest");
         var indexes = await _database.GetCollection<TelemetryEntry>("telemetrySegments").Indexes.ListAsync();
         indexes.ToList().Single(x => x["name"] == "ix_run_producer_segment")["unique"].AsBoolean.Should().BeTrue();
     }

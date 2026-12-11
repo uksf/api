@@ -64,7 +64,9 @@ public sealed class TelemetryHttpTests : IAsyncLifetime
         var uploaded = await _client.SendAsync(request);
         uploaded.StatusCode.Should().Be(HttpStatusCode.OK);
         (await uploaded.Content.ReadAsStringAsync()).Should()
-                                                    .Be($"{{\"runId\":\"run\",\"producerId\":7,\"segNo\":1,\"sha256\":\"{hash}\",\"status\":\"committed\"}}");
+                                                    .Be($"{{\"run\":\"run\",\"producer\":7,\"segNo\":1,\"sha256\":\"{hash}\",\"status\":\"committed\"}}");
+        var manifest = await _client.PutAsync("/telemetry/runs/run/producers/7/manifest", new StringContent("{}"));
+        manifest.StatusCode.Should().Be(HttpStatusCode.NotFound);
         var time = await _client.GetAsync("/telemetry/time");
         time.StatusCode.Should().Be(HttpStatusCode.OK);
         JsonDocument.Parse(await time.Content.ReadAsStringAsync()).RootElement.GetProperty("utcMs").GetInt64().Should().BeGreaterThan(0);

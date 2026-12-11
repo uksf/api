@@ -9,14 +9,16 @@ public sealed class TelemetryService
     private static readonly SemaphoreSlim CommitLock = new(1, 1);
     private readonly ITelemetryIndex _index;
     private readonly string _root;
+    public TelemetryLaunchStore Launches { get; }
 
     public TelemetryService(ITelemetryIndex index, IConfiguration configuration)
     {
         _index = index;
         _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
+        Launches = new TelemetryLaunchStore(configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));
         var spool = configuration["Telemetry:SpoolRoot"];
         if (!string.IsNullOrWhiteSpace(spool)) ValidateSpool(spool);
-        foreach (var launch in TelemetryLaunchStore.All()) ValidateSpool(Path.Combine(launch.ExeDirectory, "uksf_telemetry"));
+        foreach (var launch in Launches.All()) ValidateSpool(Path.Combine(launch.ExeDirectory, "uksf_telemetry"));
     }
 
     public void ValidateSpool(string spool)

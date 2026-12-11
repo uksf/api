@@ -18,14 +18,12 @@ public sealed class TelemetryLaunchRecord
     public List<TelemetrySlotRecord> Slots { get; set; } = [];
 }
 
-public static class TelemetryLaunchStore
+public sealed class TelemetryLaunchStore(string stateRoot)
 {
-    public static string StateRoot { get; set; } = Path.Combine(AppContext.BaseDirectory, "telemetry-state");
-
-    public static void Save(TelemetryLaunchRecord record)
+    public void Save(TelemetryLaunchRecord record)
     {
-        Directory.CreateDirectory(StateRoot);
-        var path = Path.Combine(StateRoot, $"{record.LaunchId}.json");
+        Directory.CreateDirectory(stateRoot);
+        var path = Path.Combine(stateRoot, $"{record.LaunchId}.json");
         var temp = path + ".tmp";
         using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
@@ -34,13 +32,13 @@ public static class TelemetryLaunchStore
         }
 
         File.Move(temp, path, true);
-        TelemetryDiskSync.SyncDirectories(StateRoot);
+        TelemetryDiskSync.SyncDirectories(stateRoot);
     }
 
-    public static IReadOnlyList<TelemetryLaunchRecord> All() =>
-        !Directory.Exists(StateRoot)
+    public IReadOnlyList<TelemetryLaunchRecord> All() =>
+        !Directory.Exists(stateRoot)
             ? []
-            : Directory.GetFiles(StateRoot, "*.json")
+            : Directory.GetFiles(stateRoot, "*.json")
                        .Select(path => JsonSerializer.Deserialize<TelemetryLaunchRecord>(File.ReadAllText(path)))
                        .Where(record => record is not null)
                        .ToList();
@@ -49,8 +47,13 @@ public static class TelemetryLaunchStore
 public sealed class TelemetryLaunchSession
 {
     private readonly TelemetryLaunchRecord _record;
+    private readonly TelemetryLaunchStore _store;
 
-    private TelemetryLaunchSession(TelemetryLaunchRecord record) => _record = record;
+    private TelemetryLaunchSession(TelemetryLaunchRecord record, TelemetryLaunchStore store)
+    {
+        _record = record;
+        _store = store;
+    }
 
     public static TelemetryLaunchSession Begin(string serverId, string executable, int headlessClients, TelemetryService service)
     {
@@ -65,8 +68,8 @@ public sealed class TelemetryLaunchSession
         };
         foreach (var slot in new[] { "dedi" }.Concat(Enumerable.Range(0, headlessClients).Select(index => $"hc-{index}")))
             record.Slots.Add(new TelemetrySlotRecord { Slot = slot, Folder = Path.Combine(exeDir, "uksf_telemetry", "v3", serverId, slot, record.LaunchId) });
-        TelemetryLaunchStore.Save(record);
-        return new TelemetryLaunchSession(record);
+        service.Launches.Save(record);
+        return new TelemetryLaunchSession(record, service.Launches);
     }
 
     public string Decorate(string arguments, string slot) =>
@@ -77,7 +80,7 @@ public sealed class TelemetryLaunchSession
         var entry = _record.Slots.Single(item => item.Slot == slot);
         entry.ProcessId = pid > 0 ? pid : null;
         entry.StartedAt = startedAt;
-        TelemetryLaunchStore.Save(_record);
+        _store.Save(_record);
     }
 
     private static bool Safe(string value) => value is { Length: > 0 and <= 128 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');

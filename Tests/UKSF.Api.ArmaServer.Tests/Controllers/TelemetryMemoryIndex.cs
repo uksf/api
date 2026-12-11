@@ -7,25 +7,16 @@ namespace UKSF.Api.ArmaServer.Tests.Controllers;
 
 internal sealed class TelemetryMemoryIndex : ITelemetryIndex
 {
-    private readonly ConcurrentDictionary<(string, int, int?), TelemetryEntry> _entries = new();
+    private readonly ConcurrentDictionary<(string, int, int), TelemetryEntry> _entries = new();
     private readonly ConcurrentDictionary<string, TelemetryToken> _tokens = new();
 
-    private readonly TaskCompletionSource _bothReaders = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private int _readers;
-    public bool SynchronizeReads { get; set; }
     public bool FailInsert { get; set; }
     public TelemetryToken LastToken { get; private set; }
 
-    public async Task<TelemetryEntry> Get(string runId, int producerId, int? segNo)
+    public Task<TelemetryEntry> Get(string runId, int producerId, int segNo)
     {
         _entries.TryGetValue((runId, producerId, segNo), out var entry);
-        if (SynchronizeReads)
-        {
-            if (System.Threading.Interlocked.Increment(ref _readers) == 2) _bothReaders.SetResult();
-            await _bothReaders.Task;
-        }
-
-        return entry;
+        return Task.FromResult(entry);
     }
 
     public Task<TelemetryEntry> Insert(TelemetryEntry entry) =>

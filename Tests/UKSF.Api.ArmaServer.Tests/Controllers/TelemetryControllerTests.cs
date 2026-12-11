@@ -22,7 +22,14 @@ public class TelemetryControllerTests : IDisposable
     private static string Hash(string body) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(body)));
 
     private IConfiguration Config(string spool = null) =>
-        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> { ["Telemetry:StorageRoot"] = _root, ["Telemetry:SpoolRoot"] = spool })
+        new ConfigurationBuilder().AddInMemoryCollection(
+                                      new Dictionary<string, string>
+                                      {
+                                          ["Telemetry:StorageRoot"] = _root,
+                                          ["Telemetry:StateRoot"] = _root + "-state",
+                                          ["Telemetry:SpoolRoot"] = spool
+                                      }
+                                  )
                                   .Build();
 
     private TelemetryController Controller()
@@ -107,8 +114,42 @@ public class TelemetryControllerTests : IDisposable
         Directory.GetFiles(_root).Should().ContainSingle();
     }
 
+    [Fact]
+    public void Launch_RecordsDistinctFoldersAndArguments()
+    {
+        var service = new TelemetryService(_index, Config());
+        var executable = Path.Combine(_root + "-exe", "arma.exe");
+        var launch = TelemetryLaunchSession.Begin("server", executable, 1, service);
+        var before = service.Launches.All().Should().ContainSingle().Subject;
+        launch.Decorate("-port=1", "dedi").Should().Be($"-port=1 -uksfTelemetryServer=server -uksfTelemetrySlot=dedi -uksfTelemetryLaunch={before.LaunchId}");
+        launch.Decorate("", "hc-0").Should().Contain($"-uksfTelemetrySlot=hc-0 -uksfTelemetryLaunch={before.LaunchId}");
+        launch.Note("dedi", 123, DateTime.UnixEpoch);
+        var record = service.Launches.All().Should().ContainSingle().Subject;
+        record.Slots.Should().HaveCount(2);
+        record.Slots[0].Folder.Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "v3", "server", "dedi", record.LaunchId));
+        record.Slots[0].ProcessId.Should().Be(123);
+        record.Slots[1].Folder.Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "v3", "server", "hc-0", record.LaunchId));
+    }
+
+    [Fact]
+    public async Task RemoteToken_IsScopedToRunAndProducer()
+    {
+        var issuer = Controller();
+        var issued = (OkObjectResult)await issuer.IssueToken("run", new TelemetryProducerRequest(1));
+        var token = ((TelemetryTokenResponse)issued.Value).Token;
+        var remote = Controller();
+        remote.HttpContext.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.1");
+        Body(remote, "body");
+        (await remote.PutSegment("run", 1, 1)).Should().BeOfType<UnauthorizedResult>();
+        remote.Request.Headers.Authorization = $"Bearer {token}";
+        (await remote.PutSegment("other", 1, 1)).Should().BeOfType<UnauthorizedResult>();
+        (await remote.PutSegment("run", 2, 1)).Should().BeOfType<UnauthorizedResult>();
+        (await remote.PutSegment("run", 1, 1)).Should().BeOfType<OkObjectResult>();
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        if (Directory.Exists(_root + "-state")) Directory.Delete(_root + "-state", true);
     }
 }

@@ -44,7 +44,7 @@ public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
         }
     }
 
-    public async Task<TelemetryEntry> Get(string runId, int producerId, int? segNo)
+    public async Task<TelemetryEntry> Get(string runId, int producerId, int segNo)
     {
         await EnsureIndexes();
         return await _entries.Find(x => x.RunId == runId && x.ProducerId == producerId && x.SegNo == segNo).FirstOrDefaultAsync();
