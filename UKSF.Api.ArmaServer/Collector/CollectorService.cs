@@ -6,6 +6,7 @@ namespace UKSF.Api.ArmaServer.Collector;
 
 public sealed class CollectorService(ICollectorIndex index, IConfiguration configuration)
 {
+    private const int TokenLifetimeDays = 31;
     private readonly string _root = Path.GetFullPath(configuration["Collector:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "collector"));
 
     public async Task<string> IssueToken(string runId, int producerId)
@@ -17,7 +18,7 @@ public sealed class CollectorService(ICollectorIndex index, IConfiguration confi
                 Hash = HashToken(token),
                 RunId = runId,
                 ProducerId = producerId,
-                ExpiresAt = DateTime.UtcNow.AddDays(30)
+                ExpiresAt = DateTime.UtcNow.AddDays(TokenLifetimeDays)
             }
         );
         return token;

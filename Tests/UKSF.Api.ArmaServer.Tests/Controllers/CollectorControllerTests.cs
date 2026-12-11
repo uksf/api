@@ -80,7 +80,10 @@ public class CollectorControllerTests : IDisposable
         var issued = (OkObjectResult)await issuer.IssueToken("run", new CollectorProducerRequest(1));
         var token = ((CollectorTokenResponse)issued.Value).Token;
         _index.LastToken.Hash.Should().Be(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token))));
-        _index.LastToken.ExpiresAt.Should().BeCloseTo(DateTime.UtcNow.AddDays(30), TimeSpan.FromSeconds(5));
+        _index.LastToken.ExpiresAt.Should().BeCloseTo(DateTime.UtcNow.AddDays(31), TimeSpan.FromSeconds(5));
+        var issuedAt = _index.LastToken.ExpiresAt.AddDays(-31);
+        (await _index.ValidToken(_index.LastToken.Hash, "run", 1, issuedAt.AddDays(30).AddHours(23))).Should().BeTrue();
+        (await _index.ValidToken(_index.LastToken.Hash, "run", 1, issuedAt.AddDays(31).AddMinutes(1))).Should().BeFalse();
         var remote = Controller(IPAddress.Parse("198.51.100.1"));
         Body(remote, "body");
         (await remote.PutSegment("run", 1, 1)).Should().BeOfType<UnauthorizedResult>();
