@@ -15,7 +15,7 @@ internal static class TelemetryLinuxProbe
     {
         var output = Path.Combine(childDir, "setsid.txt");
         var script = Script(childDir, output);
-        File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (OperatingSystem.IsLinux()) File.SetUnixFileMode(script, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var info = LinuxProcesses.SetsidStartInfo(script, $"-profiles=\"{childDir}\"", ProcessPriorityClass.Normal, DateTime.UnixEpoch, environment);
         using var process = Process.Start(info);
         process.Should().NotBeNull();
