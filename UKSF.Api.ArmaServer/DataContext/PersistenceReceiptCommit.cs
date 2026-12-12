@@ -3,9 +3,11 @@ using UKSF.Api.ArmaServer.Models.Persistence;
 
 namespace UKSF.Api.ArmaServer.DataContext;
 
+internal sealed class SaveNotDurableException : Exception;
+
 internal static class PersistenceReceiptCommit
 {
-    internal static readonly WriteConcern JournaledPrimary = WriteConcern.W1.With(journal: true);
+    internal static readonly WriteConcern JournaledMajority = WriteConcern.WMajority.With(journal: true);
 
     public static async Task<SaveCommitResult> Commit(
         IMongoCollection<DomainPersistenceSession> collection,
@@ -44,17 +46,11 @@ internal static class PersistenceReceiptCommit
         int serverPort
     )
     {
-        var stored = await collection.Find(x => x.Key == session.Key).FirstOrDefaultAsync();
-        if (stored is null)
+        var stored = await Read(collection, session.Key);
+        var classified = Classify(stored, saveId, sha256, serverPort);
+        if (classified is not null)
         {
-            return SaveCommitResult.Of(SaveCommitStatus.Superseded, saveId, sha256);
-        }
-
-        if (stored.SaveId == saveId)
-        {
-            return stored.BodySha256 == sha256 && stored.ServerPort == serverPort
-                ? SaveCommitResult.Of(SaveCommitStatus.Duplicate, saveId, sha256)
-                : SaveCommitResult.Of(SaveCommitStatus.Conflict, saveId, sha256);
+            return classified;
         }
 
         var enqueuedAt = session.SaveEnqueuedAt;
@@ -88,12 +84,30 @@ internal static class PersistenceReceiptCommit
             return SaveCommitResult.Of(SaveCommitStatus.Committed, saveId, sha256);
         }
 
-        var current = await collection.Find(x => x.Key == session.Key).FirstOrDefaultAsync();
-        if (current?.SaveId == saveId && current.BodySha256 != sha256)
+        var current = await Read(collection, session.Key);
+        return Classify(current, saveId, sha256, serverPort) ?? SaveCommitResult.Of(SaveCommitStatus.Superseded, saveId, sha256);
+    }
+
+    private static async Task<DomainPersistenceSession> Read(IMongoCollection<DomainPersistenceSession> collection, string key)
+    {
+        var stored = await collection.Find(x => x.Key == key).FirstOrDefaultAsync();
+        if (stored is null)
         {
-            return SaveCommitResult.Of(SaveCommitStatus.Conflict, saveId, sha256);
+            throw new SaveNotDurableException();
         }
 
-        return SaveCommitResult.Of(SaveCommitStatus.Superseded, saveId, sha256);
+        return stored;
+    }
+
+    private static SaveCommitResult Classify(DomainPersistenceSession stored, string saveId, string sha256, int serverPort)
+    {
+        if (stored.SaveId != saveId)
+        {
+            return null;
+        }
+
+        return stored.BodySha256 == sha256 && stored.ServerPort == serverPort
+            ? SaveCommitResult.Of(SaveCommitStatus.Duplicate, saveId, sha256)
+            : SaveCommitResult.Of(SaveCommitStatus.Conflict, saveId, sha256);
     }
 }

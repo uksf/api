@@ -26,7 +26,7 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
         var enqueuedAt = session.SaveEnqueuedAt;
         Expression<Func<DomainPersistenceSession, bool>> filter = enqueuedAt is null
             ? x => x.Key == key && (x.SaveId == null || x.SaveId == "")
-            : x => x.Key == key && (x.SaveId == null || x.SaveId == "") && (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt);
+            : x => x.Key == key && (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt);
 
         var update = Builders<DomainPersistenceSession>.Update.Set(x => x.Objects, session.Objects)
                                                        .Set(x => x.DeletedObjects, session.DeletedObjects)
@@ -34,7 +34,10 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
                                                        .Set(x => x.Markers, session.Markers)
                                                        .Set(x => x.ArmaDateTime, session.ArmaDateTime)
                                                        .Set(x => x.CustomData, session.CustomData)
-                                                       .Set(x => x.SavedAt, session.SavedAt);
+                                                       .Set(x => x.SavedAt, session.SavedAt)
+                                                       .Unset(x => x.SaveId)
+                                                       .Unset(x => x.BodySha256)
+                                                       .Unset(x => x.ServerPort);
         if (enqueuedAt is not null)
         {
             update = update.Set(x => x.SaveEnqueuedAt, enqueuedAt);
@@ -59,7 +62,10 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
     public async Task<SaveCommitResult> CommitReceipt(DomainPersistenceSession session, string sessionId, string saveId, string sha256, int serverPort)
     {
         await EnsureUniqueKeyIndex();
-        var collection = database.GetCollection<DomainPersistenceSession>(Collection).WithWriteConcern(PersistenceReceiptCommit.JournaledPrimary);
+        var collection = database.GetCollection<DomainPersistenceSession>(Collection)
+                                 .WithWriteConcern(PersistenceReceiptCommit.JournaledMajority)
+                                 .WithReadConcern(ReadConcern.Majority)
+                                 .WithReadPreference(ReadPreference.Primary);
         return await PersistenceReceiptCommit.Commit(collection, session, sessionId, saveId, sha256, serverPort);
     }
 

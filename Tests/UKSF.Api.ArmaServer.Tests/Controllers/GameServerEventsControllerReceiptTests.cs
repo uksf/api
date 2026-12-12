@@ -70,6 +70,43 @@ public class GameServerEventsControllerReceiptTests
     }
 
     [Fact]
+    public async Task BomBody_ClaimingTheStrippedTextHash_Is422AndDoesNotWrite()
+    {
+        var text = Encoding.UTF8.GetBytes(Body);
+        var raw = new byte[text.Length + 3];
+        raw[0] = 0xEF;
+        raw[1] = 0xBB;
+        raw[2] = 0xBF;
+        text.CopyTo(raw, 3);
+        SetRawRequest(raw, Hash(Body), "save-a");
+
+        var result = await _sut.ReceiveEvent();
+
+        result.Should().BeOfType<UnprocessableEntityObjectResult>();
+        _handler.Verify(x => x.HandleSaveReceiptAsync(It.IsAny<GameServerEvent>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task BomBody_ClaimingTheReceivedByteHash_ReachesTheHandler()
+    {
+        var text = Encoding.UTF8.GetBytes(Body);
+        var raw = new byte[text.Length + 3];
+        raw[0] = 0xEF;
+        raw[1] = 0xBB;
+        raw[2] = 0xBF;
+        text.CopyTo(raw, 3);
+        var rawHash = Convert.ToHexString(SHA256.HashData(raw)).ToLowerInvariant();
+        SetRawRequest(raw, rawHash, "save-a");
+        _handler.Setup(x => x.HandleSaveReceiptAsync(It.IsAny<GameServerEvent>(), "save-a", rawHash))
+                .ReturnsAsync(SaveCommitResult.Of(SaveCommitStatus.Committed, "save-a", rawHash));
+
+        var result = await _sut.ReceiveEvent();
+
+        result.Should().BeOfType<OkObjectResult>();
+        _handler.Verify(x => x.HandleSaveReceiptAsync(It.IsAny<GameServerEvent>(), "save-a", rawHash), Times.Once);
+    }
+
+    [Fact]
     public async Task Protocol2Save_StaysABare200()
     {
         SetRequest(Hash(Body), "save-a");
@@ -82,10 +119,12 @@ public class GameServerEventsControllerReceiptTests
         _handler.Verify(x => x.HandleEventAsync(It.Is<GameServerEvent>(e => e.Type == "persistence_save")), Times.Once);
     }
 
-    private void SetRequest(string hash, string saveId)
+    private void SetRequest(string hash, string saveId) => SetRawRequest(Encoding.UTF8.GetBytes(Body), hash, saveId);
+
+    private void SetRawRequest(byte[] body, string hash, string saveId)
     {
         var httpContext = new DefaultHttpContext();
-        httpContext.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(Body));
+        httpContext.Request.Body = new MemoryStream(body);
         httpContext.Request.Headers["X-Api-Port"] = "2302";
         httpContext.Request.Headers["X-Uksf-Protocol"] = "3";
         httpContext.Request.Headers["X-Save-Id"] = saveId;

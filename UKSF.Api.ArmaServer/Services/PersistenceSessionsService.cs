@@ -10,7 +10,7 @@ public interface IPersistenceSessionsService
 {
     DomainPersistenceSession Load(string key);
     Task<bool> SaveAsync(string key, DomainPersistenceSession session, string sessionId = "", DateTime? enqueuedAt = null);
-    Task HandleSaveAsync(string key, string sessionId, object sessionData, DateTime? enqueuedAt = null);
+    Task<bool> HandleSaveAsync(string key, string sessionId, object sessionData, DateTime? enqueuedAt = null);
 
     Task<SaveCommitResult> HandleReceiptSaveAsync(
         string key,
@@ -47,10 +47,10 @@ public class PersistenceSessionsService(IPersistenceSessionsContext context, IUk
         return applied;
     }
 
-    public Task HandleSaveAsync(string key, string sessionId, object sessionData, DateTime? enqueuedAt = null)
+    public async Task<bool> HandleSaveAsync(string key, string sessionId, object sessionData, DateTime? enqueuedAt = null)
     {
         var session = SessionFrom(key, sessionData);
-        return SaveAsync(key, session, sessionId, enqueuedAt);
+        return await SaveAsync(key, session, sessionId, enqueuedAt);
     }
 
     public Task<SaveCommitResult> HandleReceiptSaveAsync(

@@ -206,8 +206,25 @@ public partial class GameServerEventHandler(
             throw new PersistenceSaveRejectedException($"persistence_save event missing key or data (key='{key}', hasData={sessionData is not null})");
         }
 
-        await persistenceSessionsService.HandleSaveAsync(key, sessionId, sessionData, ParseEnqueueAt(data));
+        var enqueuedAt = ParseEnqueueAt(data);
+        var applied = await persistenceSessionsService.HandleSaveAsync(key, sessionId, sessionData, enqueuedAt);
+        if (!applied)
+        {
+            RefuseUnlessStored(key, enqueuedAt);
+        }
+
         logger.LogInfo($"persistence_save handled: key='{key}'");
+    }
+
+    private void RefuseUnlessStored(string key, DateTime? enqueuedAt)
+    {
+        var stored = persistenceSessionsService.Load(key);
+        if (stored is not null && string.IsNullOrEmpty(stored.SaveId) && enqueuedAt is not null && stored.SaveEnqueuedAt == enqueuedAt)
+        {
+            return;
+        }
+
+        throw new PersistenceSaveRejectedException($"persistence_save for key '{key}' enqueued at {enqueuedAt:O} was not stored");
     }
 
     private static DateTime? ParseEnqueueAt(Dictionary<string, object> data)

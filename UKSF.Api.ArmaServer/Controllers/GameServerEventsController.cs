@@ -26,8 +26,13 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
     [DisableRequestSizeLimit]
     public async Task<IActionResult> ReceiveEvent()
     {
-        using var reader = new StreamReader(Request.Body);
-        var body = await reader.ReadToEndAsync();
+        var bytes = await ReadBody(Request.Body);
+        var body = Encoding.UTF8.GetString(bytes);
+        if (body.Length > 0 && body[0] == '\uFEFF')
+        {
+            body = body[1..];
+        }
+
         if (string.IsNullOrWhiteSpace(body))
         {
             return BadRequest("empty body");
@@ -79,7 +84,7 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
 
         if (type == "persistence_save" && Request.Headers["X-Uksf-Protocol"] == "3")
         {
-            return await ReceiveSaveReceipt(body, gameServerEvent);
+            return await ReceiveSaveReceipt(bytes, gameServerEvent);
         }
 
         if (GameServerEventHandler.IsAcknowledged(type))
@@ -118,7 +123,7 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
         return Accepted();
     }
 
-    private async Task<IActionResult> ReceiveSaveReceipt(string body, GameServerEvent gameServerEvent)
+    private async Task<IActionResult> ReceiveSaveReceipt(byte[] body, GameServerEvent gameServerEvent)
     {
         var saveId = Request.Headers["X-Save-Id"].ToString();
         var claimed = Request.Headers["X-Save-Sha256"].ToString();
@@ -127,7 +132,7 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
             return Undeliverable("persistence_save receipt requires X-Save-Id and X-Save-Sha256");
         }
 
-        var actual = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+        var actual = Convert.ToHexString(SHA256.HashData(body)).ToLowerInvariant();
         var claimedBytes = Encoding.ASCII.GetBytes(claimed.ToLowerInvariant());
         var actualBytes = Encoding.ASCII.GetBytes(actual);
         if (claimedBytes.Length != actualBytes.Length || !CryptographicOperations.FixedTimeEquals(claimedBytes, actualBytes))
@@ -153,6 +158,13 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
         {
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
+    }
+
+    private static async Task<byte[]> ReadBody(Stream body)
+    {
+        using var buffer = new MemoryStream();
+        await body.CopyToAsync(buffer);
+        return buffer.ToArray();
     }
 
     private static bool ValidSaveId(string saveId) => saveId.Length is > 0 and <= 128 && saveId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
