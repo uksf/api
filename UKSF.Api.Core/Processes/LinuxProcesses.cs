@@ -8,7 +8,13 @@ public static class LinuxProcesses
     private const string RedirectAndExec = "log=\"$1\"; shift; exec \"$@\" < /dev/null >> \"$log\" 2>&1";
     private const string UnitSpecDirectory = "/run/uksf-arma";
 
-    public static int LaunchDetached(string executable, string arguments, ProcessPriorityClass priority, DateTime now)
+    public static int LaunchDetached(
+        string executable,
+        string arguments,
+        ProcessPriorityClass priority,
+        DateTime now,
+        IReadOnlyDictionary<string, string> environment = null
+    )
     {
         var workingDirectory = Path.GetDirectoryName(executable) ?? "/";
         var argv = SplitArguments(arguments);
@@ -17,17 +23,42 @@ public static class LinuxProcesses
 
         if (Directory.Exists(UnitSpecDirectory))
         {
-            return LaunchUnit(UnitInstance(now, Guid.NewGuid()), UnitSpec(workingDirectory, logPath, executable, argv, priority));
+            return LaunchUnit(UnitInstance(now, Guid.NewGuid()), UnitSpec(workingDirectory, logPath, executable, argv, priority, environment));
         }
 
+        using var process = Process.Start(SetsidStartInfo(executable, arguments, priority, now, environment));
+        return process?.Id ?? 0;
+    }
+
+    public static ProcessStartInfo SetsidStartInfo(
+        string executable,
+        string arguments,
+        ProcessPriorityClass priority,
+        DateTime now,
+        IReadOnlyDictionary<string, string> environment = null
+    )
+    {
+        var workingDirectory = Path.GetDirectoryName(executable) ?? "/";
+        var argv = SplitArguments(arguments);
+        var logPath = LogPath(executable, argv, now);
+        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
         var startInfo = new ProcessStartInfo("setsid") { WorkingDirectory = workingDirectory, UseShellExecute = false };
         foreach (var argument in SetsidArguments(executable, argv, logPath, priority))
         {
             startInfo.ArgumentList.Add(argument);
         }
 
-        using var process = Process.Start(startInfo);
-        return process?.Id ?? 0;
+        ApplyChildEnvironment(startInfo, environment);
+        return startInfo;
+    }
+
+    public static void ApplyChildEnvironment(ProcessStartInfo startInfo, IReadOnlyDictionary<string, string> environment)
+    {
+        if (environment is null) return;
+        foreach (var pair in environment)
+        {
+            startInfo.Environment[pair.Key] = pair.Value;
+        }
     }
 
     public static IReadOnlyList<string> SetsidArguments(string executable, IReadOnlyList<string> argv, string logPath, ProcessPriorityClass priority)
@@ -35,9 +66,22 @@ public static class LinuxProcesses
         return ["sh", "-c", RedirectAndExec, "sh", logPath, .. Command(executable, argv, priority)];
     }
 
-    public static string UnitSpec(string workingDirectory, string logPath, string executable, IReadOnlyList<string> argv, ProcessPriorityClass priority)
+    public static string UnitSpec(
+        string workingDirectory,
+        string logPath,
+        string executable,
+        IReadOnlyList<string> argv,
+        ProcessPriorityClass priority,
+        IReadOnlyDictionary<string, string> environment = null
+    )
     {
-        return string.Concat(new[] { workingDirectory, logPath }.Concat(Command(executable, argv, priority)).Select(value => value + '\0'));
+        var command = Command(executable, argv, priority);
+        if (environment is { Count: > 0 })
+        {
+            command = ["env", .. environment.Select(pair => pair.Key + "=" + pair.Value), .. command];
+        }
+
+        return string.Concat(new[] { workingDirectory, logPath }.Concat(command).Select(value => value + '\0'));
     }
 
     public static string UnitInstance(DateTime now, Guid id) => $"{now:yyyyMMddHHmmssfff}-{id:N}"[..26];

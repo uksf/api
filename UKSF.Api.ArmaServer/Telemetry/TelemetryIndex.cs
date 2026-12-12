@@ -8,6 +8,8 @@ public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
                                                                          .WithReadConcern(ReadConcern.Majority)
                                                                          .WithWriteConcern(WriteConcern.WMajority);
 
+    private readonly IMongoCollection<TelemetryEntry> _local = database.GetCollection<TelemetryEntry>("telemetrySegments").WithReadConcern(ReadConcern.Local);
+
     private readonly IMongoCollection<TelemetryToken> _tokens = database.GetCollection<TelemetryToken>("telemetryTokens");
     private readonly SemaphoreSlim _indexLock = new(1, 1);
     private bool _ready;
@@ -51,17 +53,24 @@ public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
         return await _entries.Find(x => x.RunId == runId && x.ProducerId == producerId && x.SegNo == segNo).FirstOrDefaultAsync();
     }
 
-    public async Task<TelemetryEntry> Insert(TelemetryEntry entry)
+    public async Task<TelemetryEntry> GetLocal(string runId, int producerId, int segNo)
+    {
+        await EnsureIndexes();
+        return await _local.Find(x => x.RunId == runId && x.ProducerId == producerId && x.SegNo == segNo).FirstOrDefaultAsync();
+    }
+
+    public async Task<TelemetryInsertResult> Insert(TelemetryEntry entry)
     {
         await EnsureIndexes();
         try
         {
             await _entries.InsertOneAsync(entry);
-            return entry;
+            return new TelemetryInsertResult("inserted", entry);
         }
         catch (MongoWriteException exception) when (exception.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            return await Get(entry.RunId, entry.ProducerId, entry.SegNo);
+            var found = await Get(entry.RunId, entry.ProducerId, entry.SegNo);
+            return found is null ? null : new TelemetryInsertResult("found", found);
         }
     }
 

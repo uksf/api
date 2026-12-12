@@ -268,7 +268,14 @@ public class DevRunService : IDevRunService
             return;
         }
 
-        var launched = headlessClients.Select(x => _processUtilities.LaunchManagedProcess(x.Executable, x.Arguments, ProcessPriorityClass.Normal)).ToList();
+        var launched = headlessClients.Select(x => _processUtilities.LaunchManagedProcess(
+                                                  x.Executable,
+                                                  x.Arguments,
+                                                  ProcessPriorityClass.Normal,
+                                                  UKSF.Api.ArmaServer.Telemetry.TelemetryLaunchSession.EnvironmentFor(x.Executable)
+                                              )
+                                      )
+                                      .ToList();
         _activePids.AddOrUpdate(runId, launched, (_, existing) => [.. existing, .. launched]);
         await RecordProcessesAsync(recordId, launched);
     }

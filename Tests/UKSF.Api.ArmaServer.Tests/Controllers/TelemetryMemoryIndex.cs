@@ -19,10 +19,17 @@ internal sealed class TelemetryMemoryIndex : ITelemetryIndex
         return Task.FromResult(entry);
     }
 
-    public Task<TelemetryEntry> Insert(TelemetryEntry entry) =>
-        FailInsert
-            ? Task.FromException<TelemetryEntry>(new System.IO.IOException("Index unavailable"))
-            : Task.FromResult(_entries.GetOrAdd((entry.RunId, entry.ProducerId, entry.SegNo), entry));
+    public Task<TelemetryEntry> GetLocal(string runId, int producerId, int segNo) => Get(runId, producerId, segNo);
+
+    public Task<TelemetryInsertResult> Insert(TelemetryEntry entry)
+    {
+        if (FailInsert) return Task.FromException<TelemetryInsertResult>(new System.IO.IOException("Index unavailable"));
+        return Task.FromResult(
+            _entries.TryAdd((entry.RunId, entry.ProducerId, entry.SegNo), entry)
+                ? new TelemetryInsertResult("inserted", entry)
+                : new TelemetryInsertResult("found", _entries[(entry.RunId, entry.ProducerId, entry.SegNo)])
+        );
+    }
 
     public Task SaveToken(TelemetryToken token)
     {
@@ -39,7 +46,9 @@ internal sealed class UnconfirmedIndex : ITelemetryIndex
 {
     public Task<TelemetryEntry> Get(string runId, int producerId, int segNo) => Task.FromResult<TelemetryEntry>(null);
 
-    public Task<TelemetryEntry> Insert(TelemetryEntry entry) => Task.FromResult<TelemetryEntry>(null);
+    public Task<TelemetryEntry> GetLocal(string runId, int producerId, int segNo) => Task.FromResult<TelemetryEntry>(null);
+
+    public Task<TelemetryInsertResult> Insert(TelemetryEntry entry) => Task.FromResult<TelemetryInsertResult>(null);
 
     public Task SaveToken(TelemetryToken token) => Task.CompletedTask;
 

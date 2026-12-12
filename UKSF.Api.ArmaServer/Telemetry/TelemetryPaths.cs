@@ -1,3 +1,6 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+
 namespace UKSF.Api.ArmaServer.Telemetry;
 
 internal static class TelemetryPaths
@@ -16,10 +19,15 @@ internal static class TelemetryPaths
     public static string SpoolOf(string folder)
     {
         if (string.IsNullOrEmpty(folder)) return null;
-        var normalized = folder.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
-        var marker = $"{Path.DirectorySeparatorChar}v3{Path.DirectorySeparatorChar}";
-        var index = normalized.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
-        return index <= 0 ? null : normalized[..index];
+        var current = Path.GetFullPath(folder);
+        for (var step = 0; step < 4; step++)
+        {
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent)) return FilesystemRoot(current);
+            current = parent;
+        }
+
+        return current;
     }
 
     public static bool IsStoreTemp(string name)
@@ -42,6 +50,7 @@ internal static class TelemetryPaths
     private static string Resolve(string path)
     {
         var full = Normalize(Path.GetFullPath(path));
+        if (OperatingSystem.IsLinux()) return ResolvePhysical(full);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         var root = Path.GetPathRoot(full);
         if (string.IsNullOrEmpty(root)) return full;
@@ -59,6 +68,48 @@ internal static class TelemetryPaths
 
         for (; index < parts.Length; index++) current = Path.Combine(current, parts[index]);
         return current;
+    }
+
+    private static string ResolvePhysical(string full)
+    {
+        var root = Path.GetPathRoot(full);
+        if (string.IsNullOrEmpty(root)) return full;
+        var parts = full[root.Length..].Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        var current = root == "/" ? "/" : root.TrimEnd(Path.DirectorySeparatorChar);
+        var index = 0;
+        for (; index < parts.Length; index++)
+        {
+            var candidate = current == "/" ? "/" + parts[index] : current + "/" + parts[index];
+            if (!Exists(candidate)) break;
+            current = Canonical(candidate);
+        }
+
+        for (; index < parts.Length; index++) current = current.TrimEnd('/') + "/" + parts[index];
+        return current;
+    }
+
+    private static string Canonical(string path)
+    {
+        var buffer = Marshal.AllocHGlobal(4096);
+        try
+        {
+            if (RealPath(path, buffer) == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastPInvokeError());
+            return Marshal.PtrToStringUTF8(buffer) ?? path;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "realpath", SetLastError = true)]
+    private static extern IntPtr RealPath(string path, IntPtr buffer);
+
+    private static string FilesystemRoot(string path)
+    {
+        var root = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(root)) return path;
+        return root.EndsWith(Path.DirectorySeparatorChar) || root.EndsWith(Path.AltDirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
     }
 
     private static bool Exists(string path) => Directory.Exists(path) || File.Exists(path);

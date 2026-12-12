@@ -26,10 +26,13 @@ public sealed record TelemetryProducerRequest(int ProducerId);
 
 public sealed record TelemetryTokenResponse(string Token);
 
+public sealed record TelemetryInsertResult(string Outcome, TelemetryEntry Entry);
+
 public interface ITelemetryIndex
 {
     Task<TelemetryEntry> Get(string runId, int producerId, int segNo);
-    Task<TelemetryEntry> Insert(TelemetryEntry entry);
+    Task<TelemetryEntry> GetLocal(string runId, int producerId, int segNo);
+    Task<TelemetryInsertResult> Insert(TelemetryEntry entry);
     Task SaveToken(TelemetryToken token);
     Task<bool> ValidToken(string hash, string runId, int producerId, DateTime now);
 }

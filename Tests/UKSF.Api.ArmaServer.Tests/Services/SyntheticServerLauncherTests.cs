@@ -35,7 +35,14 @@ public class SyntheticServerLauncherTests : IDisposable
         Directory.CreateDirectory(_configsRoot);
         Directory.CreateDirectory(_missionsRoot);
         Directory.CreateDirectory(_modPath);
-        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(It.IsAny<string>(), It.IsAny<string>(), ProcessPriorityClass.Normal)).Returns(7777);
+        _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
+                                        It.IsAny<string>(),
+                                        It.IsAny<string>(),
+                                        ProcessPriorityClass.Normal,
+                                        It.IsAny<IReadOnlyDictionary<string, string>>()
+                                    )
+                             )
+                             .Returns(7777);
     }
 
     public void Dispose()
@@ -93,7 +100,8 @@ public class SyntheticServerLauncherTests : IDisposable
                                                                args.Contains("-port=3304") &&
                                                                args.Contains("-apiport=3305")
                                          ),
-                                         ProcessPriorityClass.Normal
+                                         ProcessPriorityClass.Normal,
+                                         It.IsAny<IReadOnlyDictionary<string, string>>()
                                      )
         );
     }
@@ -123,7 +131,8 @@ public class SyntheticServerLauncherTests : IDisposable
         _mockProcessUtilities.Verify(x => x.LaunchManagedProcess(
                                          It.IsAny<string>(),
                                          It.Is<string>(args => args.Contains($"-mod=\"{ExpectedMod(_modPath)};{ExpectedMod(modB)}\"")),
-                                         ProcessPriorityClass.Normal
+                                         ProcessPriorityClass.Normal,
+                                         It.IsAny<IReadOnlyDictionary<string, string>>()
                                      )
         );
     }

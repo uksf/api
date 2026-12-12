@@ -43,7 +43,7 @@ public sealed class TelemetryIndexMongoTests : IDisposable
             SegNo = 3,
             Sha256 = "first"
         };
-        await _index.Insert(segment);
+        (await _index.Insert(segment)).Outcome.Should().Be("inserted");
         var existing = await _index.Insert(
             new TelemetryEntry
             {
@@ -53,7 +53,8 @@ public sealed class TelemetryIndexMongoTests : IDisposable
                 Sha256 = "other"
             }
         );
-        existing.Sha256.Should().Be("first");
+        existing.Outcome.Should().Be("found");
+        existing.Entry.Sha256.Should().Be("first");
         var indexes = await _database.GetCollection<TelemetryEntry>("telemetrySegments").Indexes.ListAsync();
         indexes.ToList().Single(x => x["name"] == "ix_run_producer_segment")["unique"].AsBoolean.Should().BeTrue();
     }
@@ -79,11 +80,15 @@ public sealed class TelemetryIndexMongoTests : IDisposable
                 Sha256 = "other"
             }
         );
-        existing.Sha256.Should().Be("first");
+        existing.Outcome.Should().Be("found");
+        existing.Entry.Sha256.Should().Be("first");
         _findReadConcerns.Should().ContainSingle().Which.Should().Be("majority");
         _findReadConcerns.Clear();
         (await _index.Get("missing", 1, 1)).Should().BeNull();
         _findReadConcerns.Should().ContainSingle().Which.Should().Be("majority");
+        _findReadConcerns.Clear();
+        (await _index.GetLocal("missing", 1, 1)).Should().BeNull();
+        _findReadConcerns.Should().ContainSingle().Which.Should().NotBe("majority");
     }
 
     [Fact]

@@ -163,7 +163,7 @@ public partial class GameServerProcessManager(
         var executable = gameServerHelpers.GetGameServerExecutablePath(server);
         var launch = TelemetryLaunchSession.Begin(server.Id, executable, server.NumberHeadlessClients, telemetryService);
         var launchArguments = launch.Decorate(gameServerHelpers.FormatGameServerLaunchArguments(server), "dedi");
-        server.ProcessId = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal);
+        server.ProcessId = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal, launch.Environment);
         server.ProcessStartedAt = Track(server.ProcessId.Value)?.StartedAt;
         launch.Note("dedi", server.ProcessId.Value, server.ProcessStartedAt);
         await gameServersContext.Replace(server);
@@ -174,7 +174,7 @@ public partial class GameServerProcessManager(
         {
             var slot = $"hc-{index}";
             launchArguments = launch.Decorate(gameServerHelpers.FormatHeadlessClientLaunchArguments(server, index), slot);
-            var headlessPid = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal);
+            var headlessPid = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal, launch.Environment);
             var headlessClient = Track(headlessPid);
             launch.Note(slot, headlessPid, headlessClient?.StartedAt);
             if (headlessClient is not null)

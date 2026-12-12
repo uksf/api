@@ -192,7 +192,8 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
                                         "arma3server_x64.exe",
                                         It.Is<string>(x => x.StartsWith("-port=2302 -uksfTelemetryServer=s1 -uksfTelemetrySlot=dedi -uksfTelemetryLaunch=")),
-                                        ProcessPriorityClass.AboveNormal
+                                        ProcessPriorityClass.AboveNormal,
+                                        It.IsAny<IReadOnlyDictionary<string, string>>()
                                     )
                              )
                              .Returns(1234);
@@ -202,7 +203,8 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
                                                           "-port=2302 -client -uksfTelemetryServer=s1 -uksfTelemetrySlot=hc-0 -uksfTelemetryLaunch="
                                                       )
                                         ),
-                                        ProcessPriorityClass.AboveNormal
+                                        ProcessPriorityClass.AboveNormal,
+                                        It.IsAny<IReadOnlyDictionary<string, string>>()
                                     )
                              )
                              .Returns(5001);
@@ -240,7 +242,8 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
                                         "arma3server_x64.exe",
                                         It.Is<string>(x => x.StartsWith("-port=2302 -uksfTelemetryServer=s1 -uksfTelemetrySlot=dedi -uksfTelemetryLaunch=")),
-                                        ProcessPriorityClass.AboveNormal
+                                        ProcessPriorityClass.AboveNormal,
+                                        It.IsAny<IReadOnlyDictionary<string, string>>()
                                     )
                              )
                              .Returns(1234);
@@ -250,7 +253,8 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
                                                           "-port=2302 -client -uksfTelemetryServer=s1 -uksfTelemetrySlot=hc-0 -uksfTelemetryLaunch="
                                                       )
                                         ),
-                                        ProcessPriorityClass.AboveNormal
+                                        ProcessPriorityClass.AboveNormal,
+                                        It.IsAny<IReadOnlyDictionary<string, string>>()
                                     )
                              )
                              .Returns(5001);
@@ -280,7 +284,8 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
                                         "arma3server_x64.exe",
                                         It.Is<string>(x => x.StartsWith("-port=2302 -uksfTelemetryServer=s1 -uksfTelemetrySlot=dedi -uksfTelemetryLaunch=")),
-                                        ProcessPriorityClass.AboveNormal
+                                        ProcessPriorityClass.AboveNormal,
+                                        It.IsAny<IReadOnlyDictionary<string, string>>()
                                     )
                              )
                              .Returns(1234);

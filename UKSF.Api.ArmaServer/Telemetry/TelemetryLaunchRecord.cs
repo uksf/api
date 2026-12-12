@@ -49,10 +49,11 @@ public sealed class TelemetryLaunchSession
     private readonly TelemetryLaunchRecord _record;
     private readonly TelemetryLaunchStore _store;
 
-    private TelemetryLaunchSession(TelemetryLaunchRecord record, TelemetryLaunchStore store)
+    private TelemetryLaunchSession(TelemetryLaunchRecord record, TelemetryLaunchStore store, string spoolRoot)
     {
         _record = record;
         _store = store;
+        SpoolRoot = spoolRoot;
     }
 
     public static TelemetryLaunchSession Begin(string serverId, string executable, int headlessClients, TelemetryService service)
@@ -71,8 +72,15 @@ public sealed class TelemetryLaunchSession
         foreach (var slot in new[] { "dedi" }.Concat(Enumerable.Range(0, headlessClients).Select(index => $"hc-{index}")))
             record.Slots.Add(new TelemetrySlotRecord { Slot = slot, Folder = Path.Combine(spool, "v3", serverId, slot, record.LaunchId) });
         service.Launches.Save(record);
-        return new TelemetryLaunchSession(record, service.Launches);
+        return new TelemetryLaunchSession(record, service.Launches, spool);
     }
+
+    public string SpoolRoot { get; }
+
+    public IReadOnlyDictionary<string, string> Environment => new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = SpoolRoot };
+
+    public static IReadOnlyDictionary<string, string> EnvironmentFor(string executable) =>
+        new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = TelemetryPaths.SpoolRoot(executable) };
 
     public string Decorate(string arguments, string slot) =>
         $"{arguments} -uksfTelemetryServer={_record.ServerId} -uksfTelemetrySlot={slot} -uksfTelemetryLaunch={_record.LaunchId}";
