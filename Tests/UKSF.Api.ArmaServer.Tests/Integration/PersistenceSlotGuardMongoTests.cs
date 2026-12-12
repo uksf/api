@@ -79,6 +79,25 @@ public sealed class PersistenceSlotGuardMongoTests : IDisposable
     [Theory]
     [InlineData("2")]
     [InlineData("3")]
+    public async Task PortZeroAfterRealPortWithinTenMinutes_IsRefusedWith409_AndKeepsTheStoredSave(string protocol)
+    {
+        var first = await Post(protocol, "crate_ammo_home", T0, Home);
+        var refused = await Post(protocol, "crate_ammo_zero", T0.AddMinutes(1), 0);
+
+        Status(first).Should().Be(200);
+        refused.Should().BeOfType<ConflictResult>();
+        Stored().DeletedObjects.Should().Equal("crate_ammo_home");
+        Stored().ServerPort.Should().Be(Home);
+        _logger.Verify(
+            x => x.LogWarning(It.Is<string>(message => message.Contains(Key) && message.Contains("stored port 2302") && message.Contains("request port 0"))),
+            Times.Once
+        );
+        _logger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("2")]
+    [InlineData("3")]
     public async Task ForeignPortAfterTenMinutes_IsAllowed(string protocol)
     {
         await Post(protocol, "crate_ammo_home", T0, Home);

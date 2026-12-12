@@ -130,8 +130,8 @@ public sealed class PersistenceSaveReceiptMongoTests : IDisposable
         var protocol2 = await _subject.SaveAsync("legacy", Save("protocol-2"), "session-2", T0);
         var protocol3 = await Commit("receipt", "save-c", HashA, "protocol-3", T0);
         await Commit("mixed", "save-d", HashA, "receipt-body", T0.AddMinutes(1));
-        var unversioned = await _subject.SaveAsync("mixed", Save("unversioned"), "session-old");
-        var stampedOld = await _subject.SaveAsync("mixed", Save("stamped-old"), "session-old", T0);
+        var unversioned = await _subject.SaveAsync("mixed", Save("unversioned"), "session-old", serverPort: Server);
+        var stampedOld = await _subject.SaveAsync("mixed", Save("stamped-old"), "session-old", T0, serverPort: Server);
         var upgraded = await Commit("legacy", "save-e", HashB, "upgraded", T0.AddMinutes(2));
 
         protocol2.Should().BeTrue();

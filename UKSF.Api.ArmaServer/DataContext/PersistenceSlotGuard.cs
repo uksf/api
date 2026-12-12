@@ -10,11 +10,6 @@ internal static class PersistenceSlotGuard
 
     internal static FilterDefinition<DomainPersistenceSession> Allowing(FilterDefinition<DomainPersistenceSession> write, int requestPort)
     {
-        if (requestPort == 0)
-        {
-            return write;
-        }
-
         var cutoff = DateTime.UtcNow.Subtract(Window);
         var notForeignRecent = Builders<DomainPersistenceSession>.Filter.Or(
             Builders<DomainPersistenceSession>.Filter.Exists(x => x.ServerPort, false),
@@ -27,7 +22,7 @@ internal static class PersistenceSlotGuard
 
     internal static void RefuseIfForeign(DomainPersistenceSession stored, string key, int requestPort)
     {
-        if (stored is null || requestPort == 0 || stored.ServerPort == 0 || stored.ServerPort == requestPort)
+        if (stored is null || stored.ServerPort == 0 || stored.ServerPort == requestPort)
         {
             return;
         }

@@ -74,7 +74,7 @@ internal sealed class PersistenceWriteGate
 
     private class CollectionGate : DispatchProxy
     {
-        private static readonly string[] Writes = ["InsertOneAsync", "UpdateOneAsync", "FindOneAndUpdateAsync", "ReplaceOneAsync"];
+        private static readonly string[] Writes = ["UpdateOneAsync", "FindOneAndUpdateAsync", "ReplaceOneAsync"];
         private IMongoCollection<DomainPersistenceSession> _inner;
         private PersistenceWriteGate _gate;
 
