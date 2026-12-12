@@ -59,6 +59,20 @@ public sealed class PersistenceSaveReceiptMongoTests : IDisposable
     }
 
     [Fact]
+    public async Task SameSaveIdAndHash_FromAnotherPort_IsDuplicate()
+    {
+        var first = await Commit("profile", "save-a", HashA, "first", T0);
+        var retry = await Commit("profile", "save-a", HashA, "retry", T0, 2303);
+
+        first.Status.Should().Be(SaveCommitStatus.Committed);
+        retry.IsReceipt.Should().BeTrue();
+        retry.Status.Should().Be(SaveCommitStatus.Duplicate);
+        var stored = Stored("profile").Should().ContainSingle().Subject;
+        stored.DeletedObjects.Should().Equal("first");
+        stored.ServerPort.Should().Be(Server);
+    }
+
+    [Fact]
     public async Task ConflictingBytes_ForTheSameSaveId_FailWithNoReceipt()
     {
         await Commit("profile", "save-a", HashA, "first", T0);
@@ -118,8 +132,8 @@ public sealed class PersistenceSaveReceiptMongoTests : IDisposable
         Stored("receipt").Should().ContainSingle().Which.SaveId.Should().Be("save-c");
     }
 
-    private Task<SaveCommitResult> Commit(string key, string saveId, string sha256, string marker, DateTime enqueuedAt) =>
-        _subject.HandleReceiptSaveAsync(key, "session", SaveData(marker), enqueuedAt, saveId, sha256, Server);
+    private Task<SaveCommitResult> Commit(string key, string saveId, string sha256, string marker, DateTime enqueuedAt, int serverPort = Server) =>
+        _subject.HandleReceiptSaveAsync(key, "session", SaveData(marker), enqueuedAt, saveId, sha256, serverPort);
 
     private static Dictionary<string, object> SaveData(string marker) =>
         new()

@@ -47,7 +47,7 @@ internal static class PersistenceReceiptCommit
     )
     {
         var stored = await Read(collection, session.Key);
-        var classified = Classify(stored, saveId, sha256, serverPort);
+        var classified = Classify(stored, saveId, sha256);
         if (classified is not null)
         {
             return classified;
@@ -85,7 +85,7 @@ internal static class PersistenceReceiptCommit
         }
 
         var current = await Read(collection, session.Key);
-        return Classify(current, saveId, sha256, serverPort) ?? SaveCommitResult.Of(SaveCommitStatus.Superseded, saveId, sha256);
+        return Classify(current, saveId, sha256) ?? SaveCommitResult.Of(SaveCommitStatus.Superseded, saveId, sha256);
     }
 
     private static async Task<DomainPersistenceSession> Read(IMongoCollection<DomainPersistenceSession> collection, string key)
@@ -99,14 +99,14 @@ internal static class PersistenceReceiptCommit
         return stored;
     }
 
-    private static SaveCommitResult Classify(DomainPersistenceSession stored, string saveId, string sha256, int serverPort)
+    private static SaveCommitResult Classify(DomainPersistenceSession stored, string saveId, string sha256)
     {
         if (stored.SaveId != saveId)
         {
             return null;
         }
 
-        return stored.BodySha256 == sha256 && stored.ServerPort == serverPort
+        return stored.BodySha256 == sha256
             ? SaveCommitResult.Of(SaveCommitStatus.Duplicate, saveId, sha256)
             : SaveCommitResult.Of(SaveCommitStatus.Conflict, saveId, sha256);
     }
