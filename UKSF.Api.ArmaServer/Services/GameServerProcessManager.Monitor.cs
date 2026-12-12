@@ -127,6 +127,8 @@ public partial class GameServerProcessManager
             return;
         }
 
+        await PruneDeadHeadlessClients(server);
+
         var now = DateTime.UtcNow;
         if (StopPhaseWatchdog.WatchdogExceeded(server.Status, now))
         {

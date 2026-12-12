@@ -178,7 +178,6 @@ public partial class GameServerProcessManager
             return;
         }
 
-        await PruneDeadHeadlessClients(gameServer);
         var body = await ReadStatusPoll(gameServer);
         if (body is null)
         {
