@@ -35,12 +35,14 @@ public class ActionCleanupRunningServers(
             return;
         }
 
-        await processManager.GetAllServerStatusesAsync();
         var now = clock.UtcNow();
         var current = gameServersContext.Get().ToList();
-        foreach (var stalled in current.Where(server => StuckStopping(server, now)))
+        foreach (var stuck in current)
         {
-            logger.LogWarning($"'{stalled.Name}' has been in stop phase {stalled.Status.StopPhase} for more than 30 minutes");
+            if (StuckState(stuck, now) is { } state)
+            {
+                logger.LogWarning($"'{stuck.Name}' has been {state} for more than 30 minutes");
+            }
         }
 
         if (current.Any(server => server.Status.StopPhase != StopPhase.None && !StuckStopping(server, now)))
@@ -49,25 +51,7 @@ public class ActionCleanupRunningServers(
             return;
         }
 
-        foreach (var launching in current.Where(server => LaunchStuck(server, now)))
-        {
-            try
-            {
-                await processManager.KillServerAsync(launching);
-            }
-            catch (Exception exception)
-            {
-                logger.LogError($"Failed to kill stuck launch '{launching.Name}' - ProcessId: {launching.ProcessId}\n{exception.GetCompleteString()}");
-            }
-        }
-
-        var runningServers = current.Where(server => server.Status.Running && server.Status.StopPhase == StopPhase.None).ToList();
-        if (runningServers.Any(server => server.Status.Players.Count > 0))
-        {
-            return;
-        }
-
-        foreach (var runningServer in runningServers)
+        foreach (var runningServer in current.Where(server => server.Status.Running && server.Status.StopPhase == StopPhase.None))
         {
             if (gameServersContext.GetSingle(runningServer.Id) is null)
             {
@@ -87,15 +71,25 @@ public class ActionCleanupRunningServers(
         }
     }
 
+    private static string StuckState(DomainGameServer server, DateTime now)
+    {
+        var launching = server.Status.Launching && !server.Status.Running && OlderThan(server.ProcessStartedAt, now);
+        var stopping = StuckStopping(server, now);
+        if (launching && stopping)
+        {
+            return $"Launching and {server.Status.StopPhase}";
+        }
+
+        if (launching)
+        {
+            return "Launching";
+        }
+
+        return stopping ? server.Status.StopPhase.ToString() : null;
+    }
+
     private static bool StuckStopping(DomainGameServer server, DateTime now) =>
         server.Status.StopPhase is StopPhase.Ending or StopPhase.Saving && OlderThan(server.Status.StopPhaseEnteredAt ?? server.Status.StopRequestedAt, now);
-
-    private static bool LaunchStuck(DomainGameServer server, DateTime now) =>
-        server.ProcessId is not null &&
-        server.Status.Launching &&
-        !server.Status.Running &&
-        !StopPhaseWatchdog.MissionLoaded(server.Status) &&
-        OlderThan(server.ProcessStartedAt, now);
 
     private static bool OlderThan(DateTime? started, DateTime now) => started is { } at && now > at && now - at > LeftoverAge;
 }

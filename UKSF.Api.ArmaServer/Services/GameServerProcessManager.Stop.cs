@@ -37,16 +37,22 @@ public partial class GameServerProcessManager
             return;
         }
 
-        if (server.Status.Players is not { Count: 0 })
-        {
-            var players = server.Status.Players is null ? "missing" : string.Join(", ", server.Status.Players);
-            logger.LogInfo($"Not stopping '{server.Name}': players are {players}");
-            return;
-        }
-
         if (server.Status.StopPhase != StopPhase.None)
         {
             logger.LogInfo($"Not stopping '{server.Name}': it is already stopping in phase {server.Status.StopPhase}");
+            return;
+        }
+
+        var roster = await ReadIdleRosterAsync(server);
+        if (roster.Reason is not null)
+        {
+            logger.LogInfo($"Not stopping '{server.Name}': {roster.Reason}");
+            return;
+        }
+
+        if (roster.Players.Count > 0)
+        {
+            logger.LogInfo($"Not stopping '{server.Name}': players are {string.Join(", ", roster.Players)}");
             return;
         }
 

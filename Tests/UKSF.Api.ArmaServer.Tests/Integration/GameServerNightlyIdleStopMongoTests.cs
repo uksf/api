@@ -33,7 +33,7 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
                         request.Content is null ? "" : await request.Content.ReadAsStringAsync()
                     )
                 );
-                return new HttpResponseMessage(HttpStatusCode.OK);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[[\"players\",[]]]") };
             }
         );
     }
@@ -137,14 +137,14 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
             }
         );
         var processes = Owned(process);
-        var manager = CreateManager(context, processes.Object, Http(), skipStatusPoll: true);
+        var manager = CreateManager(context, processes.Object, Http(), skipStatusPoll: false);
 
         await CreateCleanup(manager, context).Run();
 
-        _requests.Should().ContainSingle();
-        _requests[0].Method.Should().Be("POST");
-        _requests[0].Url.Should().Be("http://127.0.0.1:2306/command");
-        _requests[0].Body.Should().Be("[\"shutdown\"]");
+        var posts = _requests.Where(request => request.Method == "POST").ToList();
+        posts.Should().ContainSingle();
+        posts[0].Url.Should().Be("http://127.0.0.1:2306/command");
+        posts[0].Body.Should().Be("[\"shutdown\"]");
         processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.ProcessId.Should().Be(process.Id);

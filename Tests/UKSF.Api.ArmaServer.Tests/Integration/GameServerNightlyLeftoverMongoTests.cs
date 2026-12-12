@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -28,13 +29,13 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
         _handler = new PollHandler(async request =>
             {
                 _requests.Add(new RecordedRequest(request.RequestUri?.ToString(), request.Content is null ? "" : await request.Content.ReadAsStringAsync()));
-                return new HttpResponseMessage(HttpStatusCode.OK);
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[[\"players\",[]]]") };
             }
         );
     }
 
     [Fact]
-    public async Task Cleanup_KillsALaunchThatNeverLoadedAMissionAfterThirtyMinutes()
+    public async Task Cleanup_WarnsAndDoesNotKillALaunchThatNeverLoadedAMissionAfterThirtyMinutes()
     {
         var process = Process.GetCurrentProcess();
         var started = OwnedProcesses.StartTimeOf(process)!.Value;
@@ -49,17 +50,19 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
         };
         await context.Add(server);
         var processes = Owned(process);
+        var logger = new Mock<IUksfLogger>();
         var manager = CreateManager(context, processes.Object, Http(), skipStatusPoll: true);
         var clock = new Mock<IClock>();
         clock.Setup(x => x.UtcNow()).Returns(started.AddMinutes(31));
 
-        await Cleanup(manager, context, clock.Object, Mock.Of<IUksfLogger>()).Run();
+        await Cleanup(manager, context, clock.Object, logger.Object).Run();
 
-        processes.Verify(x => x.KillProcess(process, It.IsAny<bool>()), Times.Once);
+        logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("StuckLaunch") && message.Contains("Launching"))), Times.Once);
+        processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
         _requests.Should().BeEmpty();
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
-        stored.ProcessId.Should().BeNull();
-        stored.Status.Launching.Should().BeFalse();
+        stored.ProcessId.Should().Be(process.Id);
+        stored.Status.Launching.Should().BeTrue();
         stored.Status.Running.Should().BeFalse();
     }
 
@@ -102,15 +105,14 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
         var logger = new Mock<IUksfLogger>();
         var clock = new Mock<IClock>();
         clock.Setup(x => x.UtcNow()).Returns(now);
-        var manager = CreateManager(context, processes.Object, Http(), skipStatusPoll: true);
+        var manager = CreateManager(context, processes.Object, Http(), skipStatusPoll: false);
 
         await Cleanup(manager, context, clock.Object, logger.Object).Run();
 
         logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("Stalled") && message.Contains("Saving"))), Times.Once);
         processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
-        _requests.Should().ContainSingle();
-        _requests[0].Url.Should().Be("http://127.0.0.1:2309/command");
-        _requests[0].Body.Should().Be("[\"shutdown\"]");
+        var shutdown = _requests.Single(request => request.Url == "http://127.0.0.1:2309/command");
+        shutdown.Body.Should().Be("[\"shutdown\"]");
         var storedStalled = await Stored.Find(x => x.Id == stalled.Id).SingleAsync();
         storedStalled.ProcessId.Should().Be(9090);
         storedStalled.Status.StopPhase.Should().Be(StopPhase.Saving);
