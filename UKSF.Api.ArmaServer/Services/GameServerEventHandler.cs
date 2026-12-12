@@ -70,7 +70,7 @@ public partial class GameServerEventHandler(
                 case "performance":         await HandlePerformanceEvent(gameServerEvent.Data); break;
                 case "persistence_save":
                     ReportPartialSave(gameServerEvent.Data);
-                    await HandlePersistenceSaveEvent(gameServerEvent.Data);
+                    await HandlePersistenceSaveEvent(gameServerEvent);
                     break;
                 case "npc_register": await npcBrokerService.HandleRegisterAsync(gameServerEvent.ApiPort, gameServerEvent.Data); break;
                 case "npc_turn":     await npcBrokerService.HandleTurnAsync(gameServerEvent.ApiPort, gameServerEvent.Data); break;
@@ -79,7 +79,7 @@ public partial class GameServerEventHandler(
                 default: logger.LogWarning($"Unknown game server event type: {gameServerEvent.Type}"); break;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not PersistenceSlotConflictException)
         {
             logger.LogError($"Error handling game server event: {gameServerEvent.Type}", ex);
             if (IsAcknowledged(gameServerEvent.Type))
@@ -193,8 +193,9 @@ public partial class GameServerEventHandler(
         await performanceService.HandlePerformanceEventAsync(sessionId, serverFps, headlessClients, players);
     }
 
-    private async Task HandlePersistenceSaveEvent(Dictionary<string, object> data)
+    private async Task HandlePersistenceSaveEvent(GameServerEvent gameServerEvent)
     {
+        var data = gameServerEvent.Data;
         var key = data.GetValueOrDefault("key")?.ToString() ?? string.Empty;
         var sessionId = data.GetValueOrDefault("sessionId")?.ToString() ?? string.Empty;
         var sessionData = data.GetValueOrDefault("data");
@@ -207,19 +208,31 @@ public partial class GameServerEventHandler(
         }
 
         var enqueuedAt = ParseEnqueueAt(data);
-        var applied = await persistenceSessionsService.HandleSaveAsync(key, sessionId, sessionData, enqueuedAt);
+        var applied = await persistenceSessionsService.HandleSaveAsync(
+            key,
+            sessionId,
+            sessionData,
+            enqueuedAt,
+            gameServerEvent.LegacyBodySha256,
+            gameServerEvent.ApiPort
+        );
         if (!applied)
         {
-            RefuseUnlessStored(key, enqueuedAt);
+            RefuseUnlessStored(key, enqueuedAt, gameServerEvent.LegacyBodySha256);
         }
 
         logger.LogInfo($"persistence_save handled: key='{key}'");
     }
 
-    private void RefuseUnlessStored(string key, DateTime? enqueuedAt)
+    private void RefuseUnlessStored(string key, DateTime? enqueuedAt, string legacyBodySha256)
     {
         var stored = persistenceSessionsService.Load(key);
-        if (stored is not null && string.IsNullOrEmpty(stored.SaveId) && enqueuedAt is not null && stored.SaveEnqueuedAt == enqueuedAt)
+        if (stored is not null &&
+            string.IsNullOrEmpty(stored.SaveId) &&
+            enqueuedAt is not null &&
+            stored.SaveEnqueuedAt == enqueuedAt &&
+            !string.IsNullOrEmpty(legacyBodySha256) &&
+            stored.LegacyBodySha256 == legacyBodySha256)
         {
             return;
         }

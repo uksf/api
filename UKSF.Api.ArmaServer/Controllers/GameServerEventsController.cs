@@ -87,11 +87,20 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
             return await ReceiveSaveReceipt(bytes, gameServerEvent);
         }
 
+        if (type == "persistence_save")
+        {
+            gameServerEvent.LegacyBodySha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        }
+
         if (GameServerEventHandler.IsAcknowledged(type))
         {
             try
             {
                 await eventHandler.HandleEventAsync(gameServerEvent);
+            }
+            catch (PersistenceSlotConflictException)
+            {
+                return Conflict();
             }
             catch (PersistenceSaveRejectedException exception)
             {
@@ -148,6 +157,10 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
                 return Ok(new SaveReceipt(result.Status, result.SaveId, result.Sha256));
             }
 
+            return Conflict();
+        }
+        catch (PersistenceSlotConflictException)
+        {
             return Conflict();
         }
         catch (PersistenceSaveRejectedException exception)

@@ -36,8 +36,11 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
                                                        .Set(x => x.CustomData, session.CustomData)
                                                        .Set(x => x.SavedAt, session.SavedAt)
                                                        .Unset(x => x.SaveId)
-                                                       .Unset(x => x.BodySha256)
-                                                       .Unset(x => x.ServerPort);
+                                                       .Unset(x => x.BodySha256);
+        update = session.ServerPort == 0 ? update.Unset(x => x.ServerPort) : update.Set(x => x.ServerPort, session.ServerPort);
+        update = string.IsNullOrEmpty(session.LegacyBodySha256)
+            ? update.Unset(x => x.LegacyBodySha256)
+            : update.Set(x => x.LegacyBodySha256, session.LegacyBodySha256);
         if (enqueuedAt is not null)
         {
             update = update.Set(x => x.SaveEnqueuedAt, enqueuedAt);

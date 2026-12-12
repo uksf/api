@@ -65,7 +65,8 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
         stored.DeletedObjects.Should().Equal("crate_ammo_v2");
         stored.SaveId.Should().BeNullOrEmpty();
         stored.BodySha256.Should().BeNullOrEmpty();
-        stored.ServerPort.Should().Be(0);
+        stored.LegacyBodySha256.Should().Be(Digest(Body("crate_ammo_v2")));
+        stored.ServerPort.Should().Be(2302);
         stored.SaveEnqueuedAt.Should().Be(T0.AddMinutes(5));
     }
 
@@ -107,14 +108,28 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
     }
 
     [Fact]
-    public async Task Protocol2RetryAtTheSameEnqueueTime_Returns200_AndKeepsTheStoredSave()
+    public async Task Protocol2IdenticalRetry_Returns200_AndStoresTheBodyDigest()
+    {
+        var body = Body("crate_ammo_same");
+        var first = await Post("2", body, T0, saveId: null);
+        var retry = await Post("2", body, T0, saveId: null);
+
+        first.Should().BeOfType<OkResult>();
+        retry.Should().BeOfType<OkResult>();
+        Stored().DeletedObjects.Should().Equal("crate_ammo_same");
+        Stored().LegacyBodySha256.Should().Be(Digest(body));
+    }
+
+    [Fact]
+    public async Task Protocol2DifferentBytesAtTheSameEnqueueTime_Returns422_AndKeepsTheOriginalPayload()
     {
         var first = await Post("2", Body("crate_ammo_first"), T0, saveId: null);
         var retry = await Post("2", Body("crate_ammo_retry"), T0, saveId: null);
 
         first.Should().BeOfType<OkResult>();
-        retry.Should().BeOfType<OkResult>();
+        retry.Should().BeOfType<UnprocessableEntityObjectResult>().Which.StatusCode.Should().Be(422);
         Stored().DeletedObjects.Should().Equal("crate_ammo_first");
+        Stored().LegacyBodySha256.Should().Be(Digest(Body("crate_ammo_first")));
     }
 
     private async Task<IActionResult> Post(string protocol, string body, DateTime? enqueuedAt, string saveId)
@@ -143,4 +158,6 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
         $"""["persistence_save",[["key","{Key}"],["sessionId","sess-iron-anvil"],["data",[["objects",[]],["players",[]],["deletedObjects",["{marker}"]]]]]]""";
 
     private DomainPersistenceSession Stored() => _database.GetCollection<DomainPersistenceSession>("persistenceSessions").Find(x => x.Key == Key).Single();
+
+    private static string Digest(string body) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
 }

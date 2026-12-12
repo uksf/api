@@ -59,17 +59,30 @@ public sealed class PersistenceSaveReceiptMongoTests : IDisposable
     }
 
     [Fact]
-    public async Task SameSaveIdAndHash_FromAnotherPort_IsDuplicate()
+    public async Task SameSaveIdAndHash_FromAnotherPort_WithinTenMinutes_IsRefused()
     {
-        var first = await Commit("profile", "save-a", HashA, "first", T0);
-        var retry = await Commit("profile", "save-a", HashA, "retry", T0, 2303);
+        await Commit("profile", "save-a", HashA, "first", T0);
 
-        first.Status.Should().Be(SaveCommitStatus.Committed);
-        retry.IsReceipt.Should().BeTrue();
-        retry.Status.Should().Be(SaveCommitStatus.Duplicate);
+        var act = () => Commit("profile", "save-a", HashA, "retry", T0, 2303);
+
+        await act.Should().ThrowAsync<PersistenceSlotConflictException>();
         var stored = Stored("profile").Should().ContainSingle().Subject;
         stored.DeletedObjects.Should().Equal("first");
         stored.ServerPort.Should().Be(Server);
+    }
+
+    [Fact]
+    public async Task SameSaveIdAndHash_FromAnotherPort_AfterTenMinutes_IsDuplicate()
+    {
+        await Commit("profile", "save-a", HashA, "first", T0);
+        await _database.GetCollection<DomainPersistenceSession>("persistenceSessions")
+                       .UpdateOneAsync(x => x.Key == "profile", Builders<DomainPersistenceSession>.Update.Set(x => x.SavedAt, DateTime.UtcNow.AddMinutes(-11)));
+
+        var retry = await Commit("profile", "save-a", HashA, "retry", T0, 2303);
+
+        retry.IsReceipt.Should().BeTrue();
+        retry.Status.Should().Be(SaveCommitStatus.Duplicate);
+        Stored("profile").Should().ContainSingle().Which.DeletedObjects.Should().Equal("first");
     }
 
     [Fact]

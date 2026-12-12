@@ -44,6 +44,9 @@ public class DomainPersistenceSession : MongoObject
     [JsonPropertyName("bodySha256")]
     public string BodySha256 { get; set; }
 
+    [JsonPropertyName("legacyBodySha256")]
+    public string LegacyBodySha256 { get; set; }
+
     [JsonPropertyName("serverPort")]
     public int ServerPort { get; set; }
 }

@@ -9,8 +9,24 @@ namespace UKSF.Api.ArmaServer.Services;
 public interface IPersistenceSessionsService
 {
     DomainPersistenceSession Load(string key);
-    Task<bool> SaveAsync(string key, DomainPersistenceSession session, string sessionId = "", DateTime? enqueuedAt = null);
-    Task<bool> HandleSaveAsync(string key, string sessionId, object sessionData, DateTime? enqueuedAt = null);
+
+    Task<bool> SaveAsync(
+        string key,
+        DomainPersistenceSession session,
+        string sessionId = "",
+        DateTime? enqueuedAt = null,
+        string legacyBodySha256 = null,
+        int serverPort = 0
+    );
+
+    Task<bool> HandleSaveAsync(
+        string key,
+        string sessionId,
+        object sessionData,
+        DateTime? enqueuedAt = null,
+        string legacyBodySha256 = null,
+        int serverPort = 0
+    );
 
     Task<SaveCommitResult> HandleReceiptSaveAsync(
         string key,
@@ -25,18 +41,32 @@ public interface IPersistenceSessionsService
 
 public class PersistenceSaveRejectedException(string message, Exception innerException = null) : Exception(message, innerException);
 
+public class PersistenceSlotConflictException(string message) : Exception(message);
+
 public class PersistenceSessionsService(IPersistenceSessionsContext context, IUksfLogger logger) : IPersistenceSessionsService
 {
+    private static readonly TimeSpan ForeignSlotWindow = TimeSpan.FromMinutes(10);
+
     public DomainPersistenceSession Load(string key)
     {
         return context.GetSingle(x => x.Key == key);
     }
 
-    public async Task<bool> SaveAsync(string key, DomainPersistenceSession session, string sessionId = "", DateTime? enqueuedAt = null)
+    public async Task<bool> SaveAsync(
+        string key,
+        DomainPersistenceSession session,
+        string sessionId = "",
+        DateTime? enqueuedAt = null,
+        string legacyBodySha256 = null,
+        int serverPort = 0
+    )
     {
         session.Key = key;
         session.SavedAt = DateTime.UtcNow;
         session.SaveEnqueuedAt = enqueuedAt;
+        session.LegacyBodySha256 = legacyBodySha256;
+        session.ServerPort = serverPort;
+        RefuseForeignSlot(key, serverPort);
 
         var applied = await context.SaveIfNewer(session, sessionId);
         if (!applied)
@@ -47,10 +77,17 @@ public class PersistenceSessionsService(IPersistenceSessionsContext context, IUk
         return applied;
     }
 
-    public async Task<bool> HandleSaveAsync(string key, string sessionId, object sessionData, DateTime? enqueuedAt = null)
+    public async Task<bool> HandleSaveAsync(
+        string key,
+        string sessionId,
+        object sessionData,
+        DateTime? enqueuedAt = null,
+        string legacyBodySha256 = null,
+        int serverPort = 0
+    )
     {
         var session = SessionFrom(key, sessionData);
-        return await SaveAsync(key, session, sessionId, enqueuedAt);
+        return await SaveAsync(key, session, sessionId, enqueuedAt, legacyBodySha256, serverPort);
     }
 
     public Task<SaveCommitResult> HandleReceiptSaveAsync(
@@ -64,10 +101,33 @@ public class PersistenceSessionsService(IPersistenceSessionsContext context, IUk
     )
     {
         var session = SessionFrom(key, sessionData);
+        RefuseForeignSlot(key, serverPort);
         session.Key = key;
         session.SavedAt = DateTime.UtcNow;
         session.SaveEnqueuedAt = enqueuedAt;
         return context.CommitReceipt(session, sessionId, saveId, sha256, serverPort);
+    }
+
+    private void RefuseForeignSlot(string key, int serverPort)
+    {
+        if (serverPort == 0)
+        {
+            return;
+        }
+
+        var stored = Load(key);
+        if (stored is null || stored.ServerPort == 0 || stored.ServerPort == serverPort)
+        {
+            return;
+        }
+
+        if (stored.SavedAt <= DateTime.UtcNow.Subtract(ForeignSlotWindow))
+        {
+            return;
+        }
+
+        logger.LogWarning($"persistence_save refused for key '{key}': stored port {stored.ServerPort}, request port {serverPort}");
+        throw new PersistenceSlotConflictException($"persistence_save for key '{key}' is owned by port {stored.ServerPort}");
     }
 
     private static DomainPersistenceSession SessionFrom(string key, object sessionData)

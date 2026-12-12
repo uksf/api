@@ -22,7 +22,16 @@ public class GameServerEventHandlerMissionEndTests
 
     public GameServerEventHandlerMissionEndTests()
     {
-        _sessions.Setup(x => x.HandleSaveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<DateTime?>())).ReturnsAsync(true);
+        _sessions.Setup(x => x.HandleSaveAsync(
+                            It.IsAny<string>(),
+                            It.IsAny<string>(),
+                            It.IsAny<object>(),
+                            It.IsAny<DateTime?>(),
+                            It.IsAny<string>(),
+                            It.IsAny<int>()
+                        )
+                 )
+                 .ReturnsAsync(true);
         _sut = new GameServerEventHandler(
             _processManager.Object,
             Mock.Of<IGameServersContext>(),

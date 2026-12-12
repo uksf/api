@@ -7,7 +7,8 @@ internal sealed class SaveNotDurableException : Exception;
 
 internal static class PersistenceReceiptCommit
 {
-    internal static readonly WriteConcern JournaledMajority = WriteConcern.WMajority.With(journal: true);
+    internal static readonly TimeSpan AcknowledgementBudget = TimeSpan.FromSeconds(10);
+    internal static readonly WriteConcern JournaledMajority = WriteConcern.WMajority.With(journal: true, wTimeout: AcknowledgementBudget);
 
     public static async Task<SaveCommitResult> Commit(
         IMongoCollection<DomainPersistenceSession> collection,
@@ -68,7 +69,8 @@ internal static class PersistenceReceiptCommit
                                                        .Set(x => x.SaveEnqueuedAt, enqueuedAt)
                                                        .Set(x => x.SaveId, saveId)
                                                        .Set(x => x.BodySha256, sha256)
-                                                       .Set(x => x.ServerPort, serverPort);
+                                                       .Set(x => x.ServerPort, serverPort)
+                                                       .Unset(x => x.LegacyBodySha256);
         if (!string.IsNullOrEmpty(sessionId))
         {
             update = update.AddToSet(x => x.MissionSessionIds, sessionId);

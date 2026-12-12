@@ -43,6 +43,21 @@ public sealed class PersistenceReceiptDurabilityMongoTests : IDisposable
     public void Dispose() => _runner.Dispose();
 
     [Fact]
+    public async Task ReceiptWrite_SetsAWriteConcernTimeoutUnderTheSenderRequestTimeout()
+    {
+        await Commit("save-a", HashA, "first", T0);
+
+        var writes = _commands.Where(IsWrite).ToList();
+        writes.Should().NotBeEmpty();
+        foreach (var write in writes)
+        {
+            var concern = write["writeConcern"].AsBsonDocument;
+            concern["wtimeout"].ToInt32().Should().Be((int)PersistenceReceiptCommit.AcknowledgementBudget.TotalMilliseconds);
+            PersistenceReceiptCommit.AcknowledgementBudget.Should().BeLessThan(TimeSpan.FromSeconds(30));
+        }
+    }
+
+    [Fact]
     public async Task DuplicatePath_WritesJournaledMajority_AndReadsMajorityFromThePrimary()
     {
         await Commit("save-a", HashA, "first", T0);
@@ -96,9 +111,12 @@ public sealed class PersistenceReceiptDurabilityMongoTests : IDisposable
 
         for (var round = 0; round < 24; round++)
         {
-            var saves = Enumerable.Range(0, 4).Select(_ => Commit("save-new", HashB, "newer", T0.AddMinutes(1)));
+            var saveId = $"save-{round:x4}";
+            var sha256 = $"{round:x2}".PadLeft(64, 'a');
+            var saves = Enumerable.Range(0, 4).Select(_ => Commit(saveId, sha256, $"marker-{round}", T0.AddMinutes(round + 1)));
             var results = await Task.WhenAll(saves);
-            results.Should().OnlyContain(result => result.Status == SaveCommitStatus.Committed || result.Status == SaveCommitStatus.Duplicate);
+            results.Count(result => result.Status == SaveCommitStatus.Committed).Should().Be(1);
+            results.Count(result => result.Status == SaveCommitStatus.Duplicate).Should().Be(3);
         }
     }
 
