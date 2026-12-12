@@ -48,13 +48,12 @@ public class ActionCleanupRunningServers(
             return;
         }
 
-        await KillOrphanedServersAsync(runningServers);
-        await KillRemainingProcesses();
+        await StopOrphanedServersAsync(runningServers);
     }
 
-    private async Task KillOrphanedServersAsync(List<DomainGameServer> runningServers)
+    private async Task StopOrphanedServersAsync(List<DomainGameServer> runningServers)
     {
-        var killedCount = 0;
+        var stoppedCount = 0;
         foreach (var runningServer in runningServers)
         {
             var fresh = gameServersContext.GetSingle(runningServer.Id);
@@ -65,36 +64,20 @@ public class ActionCleanupRunningServers(
 
             try
             {
-                await processManager.KillServerAsync(fresh);
-                killedCount++;
+                await processManager.StopServerAsync(fresh);
+                stoppedCount++;
             }
             catch (Exception exception)
             {
                 logger.LogError(
-                    $"Failed to kill running game server - Name: {runningServer.Name} - ProcessId: {runningServer.ProcessId}\n{exception.GetCompleteString()}"
+                    $"Failed to stop running game server - Name: {runningServer.Name} - ProcessId: {runningServer.ProcessId}\n{exception.GetCompleteString()}"
                 );
             }
         }
 
-        if (killedCount > 0)
+        if (stoppedCount > 0)
         {
-            logger.LogInfo($"Killed {killedCount} leftover servers");
-        }
-    }
-
-    private async Task KillRemainingProcesses()
-    {
-        try
-        {
-            var killedCount = await processManager.KillAllAsync();
-            if (killedCount > 0)
-            {
-                logger.LogInfo($"Killed {killedCount} leftover tracked arma processes");
-            }
-        }
-        catch (Exception exception)
-        {
-            logger.LogError($"Failed to kill arma processes\n{exception.GetCompleteString()}");
+            logger.LogInfo($"Requested stop for {stoppedCount} leftover servers");
         }
     }
 }

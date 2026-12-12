@@ -69,6 +69,37 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
     }
 
     [Fact]
+    public async Task Cleanup_StopsAnEmptyMissionLoadedServerAndKeepsItsProcess()
+    {
+        var process = Process.GetCurrentProcess();
+        var context = CreateContext();
+        var server = new DomainGameServer
+        {
+            Name = "Night",
+            ApiPort = 2303,
+            ProcessId = process.Id,
+            ProcessStartedAt = OwnedProcesses.StartTimeOf(process),
+            Status = new GameServerStatus
+            {
+                Running = true,
+                Players = [],
+                CurrentMissionSessionId = "mission-night"
+            }
+        };
+        await context.Add(server);
+        var processes = new Mock<IProcessUtilities>();
+        processes.Setup(x => x.FindProcessById(process.Id)).Returns(process);
+        var manager = CreateManager(context, processes.Object, Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
+        var cleanup = CreateCleanup(manager, context);
+
+        await cleanup.Run();
+
+        var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
+        stored.Status.StopPhase.Should().Be(StopPhase.Ending);
+        stored.ProcessId.Should().Be(process.Id);
+    }
+
+    [Fact]
     public async Task Stop_KeepsARenameWrittenAfterTheRowIsRead()
     {
         var context = new RenameAfterStopRead(Database, Stored);
