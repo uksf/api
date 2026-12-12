@@ -17,17 +17,19 @@ public class GameServerEventHandlerMissionEndTests
     private readonly Mock<IMissionStatsService> _missionStats = new();
     private readonly Mock<IUksfLogger> _logger = new();
     private readonly Mock<IGameServerProcessManager> _processManager = new();
+    private readonly Mock<IPersistenceSessionsService> _sessions = new();
     private readonly GameServerEventHandler _sut;
 
     public GameServerEventHandlerMissionEndTests()
     {
+        _sessions.Setup(x => x.HandleSaveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<object>(), It.IsAny<DateTime?>())).ReturnsAsync(true);
         _sut = new GameServerEventHandler(
             _processManager.Object,
             Mock.Of<IGameServersContext>(),
             Mock.Of<IPublishEndpoint>(),
             _missionStats.Object,
             Mock.Of<IPerformanceService>(),
-            Mock.Of<IPersistenceSessionsService>(),
+            _sessions.Object,
             _logger.Object,
             Mock.Of<INpcBrokerService>(),
             Mock.Of<IMissionSessionCaptureService>()
