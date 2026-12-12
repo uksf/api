@@ -7,7 +7,7 @@ public partial class GameServerProcessManager
 {
     private async Task PruneDeadHeadlessClients(DomainGameServer gameServer)
     {
-        var alive = gameServer.HeadlessClients.Where(headlessClient => TryOpenOwnedProcess(headlessClient) is not null).ToList();
+        var alive = gameServer.HeadlessClients.Where(headlessClient => processUtilities.Probe(headlessClient).State != OwnedProcessState.Gone).ToList();
         if (alive.Count == gameServer.HeadlessClients.Count)
         {
             return;
