@@ -5,8 +5,11 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using MongoDB.Driver;
 using Moq;
+using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core.Context.Base;
+using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Processes;
 using Xunit;
 
@@ -63,5 +66,51 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.ProcessId.Should().Be(4242);
         stored.Status.Players.Should().Equal("Ada");
+    }
+
+    [Fact]
+    public async Task Stop_KeepsARenameWrittenAfterTheRowIsRead()
+    {
+        var context = new RenameAfterStopRead(Database, Stored);
+        var server = new DomainGameServer
+        {
+            Name = "Live",
+            ApiPort = 2303,
+            Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "mission-live" }
+        };
+        await context.Add(server);
+        var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
+
+        await manager.StopServerAsync(new DomainGameServer { Id = server.Id, Name = "stale" });
+
+        var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
+        stored.Name.Should().Be("Renamed");
+        stored.Status.StopPhase.Should().Be(StopPhase.Ending);
+    }
+
+    private sealed class RenameAfterStopRead : GameServersContext
+    {
+        private const int ReadThatFeedsTheStopWrite = 2;
+        private readonly MongoDB.Driver.IMongoCollection<DomainGameServer> _stored;
+        private int _reads;
+
+        public RenameAfterStopRead(IMongoDatabase database, MongoDB.Driver.IMongoCollection<DomainGameServer> stored) : base(
+            new MongoCollectionFactory(database),
+            Mock.Of<IEventBus>()
+        )
+        {
+            _stored = stored;
+        }
+
+        public override DomainGameServer GetSingle(string id)
+        {
+            var server = base.GetSingle(id);
+            if (++_reads == ReadThatFeedsTheStopWrite && server is not null)
+            {
+                _stored.UpdateOne(x => x.Id == server.Id, Builders<DomainGameServer>.Update.Set(x => x.Name, "Renamed"));
+            }
+
+            return server;
+        }
     }
 }

@@ -6,9 +6,12 @@ using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
@@ -26,13 +29,23 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
             Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "sess-1" }
         };
         _servers.Add(server);
+        BsonDocument written = null;
+        _mockContext.Setup(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()))
+                    .Callback<string, UpdateDefinition<DomainGameServer>>((_, update) => written = update.RenderUpdate().AsBsonDocument)
+                    .Returns(Task.CompletedTask);
 
         await _sut.StopServerAsync(server);
 
         server.Status.StopPhase.Should().Be(StopPhase.Ending);
         server.Status.StopRequestedAt.Should().NotBeNull();
         server.Status.StopPhaseEnteredAt.Should().BeNull();
-        _mockContext.Verify(x => x.Replace(server), Times.Once);
+        var set = written["$set"].AsBsonDocument;
+        set.Names.Should().BeEquivalentTo("status.stopPhase", "status.stopRequestedAt", "status.stopPhaseEnteredAt", "status.killAllowedAt");
+        set["status.stopPhase"].AsInt32.Should().Be((int)StopPhase.Ending);
+        set["status.stopRequestedAt"].ToUniversalTime().Should().BeCloseTo(server.Status.StopRequestedAt!.Value, TimeSpan.FromMilliseconds(1));
+        set["status.stopPhaseEnteredAt"].IsBsonNull.Should().BeTrue();
+        set["status.killAllowedAt"].ToUniversalTime().Should().BeCloseTo(server.Status.KillAllowedAt!.Value, TimeSpan.FromMilliseconds(1));
+        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Once);
     }
 
