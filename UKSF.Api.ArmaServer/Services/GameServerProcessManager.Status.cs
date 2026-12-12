@@ -113,6 +113,7 @@ public partial class GameServerProcessManager
                 status.CurrentMissionSessionId = gameServer.Status.CurrentMissionSessionId;
 
                 gameServer.Status = status;
+                _heartbeatObserved[gameServer.Id] = new HashSet<string>(observed, StringComparer.Ordinal);
                 await gameServersContext.Update(gameServer.Id, GameServerStatusObservation.Build(status, observed));
                 await PushServerUpdateAsync(gameServersContext.GetSingle(gameServer.Id) ?? gameServer);
             }
@@ -195,7 +196,19 @@ public partial class GameServerProcessManager
             return;
         }
 
+        if (!HasStatusFields(polled))
+        {
+            logger.LogWarning($"Polled status for '{gameServer.Name}' had no status fields");
+            return;
+        }
+
         var observed = ApplyStatusFields(gameServer.Status, polled);
+        if (observed.Count == 0)
+        {
+            logger.LogWarning($"Polled status for '{gameServer.Name}' had no usable status fields");
+            return;
+        }
+
         gameServer.Status.MaxPlayers = gameServerHelpers.GetMaxPlayerCountFromConfig(gameServer);
         gameServer.Status.Running = true;
         gameServer.Status.Launching = false;

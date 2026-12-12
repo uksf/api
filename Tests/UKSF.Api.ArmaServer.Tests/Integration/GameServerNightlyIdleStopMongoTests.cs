@@ -185,7 +185,7 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
     {
         private bool _hidePlayers;
         private bool _hidePhase;
-        private int _singles;
+        private int _previewReads;
 
         public Preview(IMongoDatabase database) : base(new MongoCollectionFactory(database), Mock.Of<IEventBus>()) { }
 
@@ -198,12 +198,12 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
         public override DomainGameServer GetSingle(string id)
         {
             var server = base.GetSingle(id);
-            if (server is null)
+            if (server is null || (!_hidePlayers && !_hidePhase))
             {
-                return null;
+                return server;
             }
 
-            return ++_singles == 1 ? Hide(server) : server;
+            return ++_previewReads == 1 ? Hide(server) : server;
         }
 
         private DomainGameServer Hide(DomainGameServer server)

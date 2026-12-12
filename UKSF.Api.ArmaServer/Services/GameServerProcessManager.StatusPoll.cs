@@ -55,30 +55,76 @@ public partial class GameServerProcessManager
         }
     }
 
+    private static bool HasStatusFields(IReadOnlyDictionary<string, object> data) =>
+        data.ContainsKey("map") ||
+        data.ContainsKey("mission") ||
+        data.ContainsKey("players") ||
+        data.ContainsKey("uptime") ||
+        data.ContainsKey("entityCount") ||
+        data.ContainsKey("aiCount") ||
+        data.ContainsKey("headlessClientCount");
+
     private void OverlayRecentHeartbeat(DomainGameServer gameServer, HashSet<string> observed)
     {
-        if (!StatusCache.TryGetValue(gameServer.Id, out var cachedStatus) || cachedStatus.LastEventReceived <= DateTime.UtcNow.AddSeconds(-30))
+        if (!StatusCache.TryGetValue(gameServer.Id, out var cachedStatus) ||
+            !_heartbeatObserved.TryGetValue(gameServer.Id, out var sent) ||
+            cachedStatus.LastEventReceived <= DateTime.UtcNow.AddSeconds(-30))
         {
             return;
         }
 
-        gameServer.Status.Map = cachedStatus.Map;
-        gameServer.Status.Mission = cachedStatus.Mission;
-        gameServer.Status.Players = cachedStatus.Players;
-        gameServer.Status.Uptime = cachedStatus.Uptime;
-        gameServer.Status.ParsedUptime = cachedStatus.ParsedUptime;
-        gameServer.Status.StartedAt = cachedStatus.StartedAt;
-        gameServer.Status.EntityCount = cachedStatus.EntityCount;
-        gameServer.Status.AiCount = cachedStatus.AiCount;
-        gameServer.Status.HeadlessClientCount = cachedStatus.HeadlessClientCount;
-        gameServer.Status.MaxPlayers = cachedStatus.MaxPlayers;
-        gameServer.Status.Running = cachedStatus.Running;
-        gameServer.Status.Launching = cachedStatus.Launching;
-        gameServer.Status.LastEventReceived = cachedStatus.LastEventReceived;
-        observed.UnionWith(["map", "mission", "players", "uptime", "entityCount", "aiCount", "headlessClientCount", "lastEventReceived"]);
-        if (cachedStatus.StartedAt is not null)
+        CopySent(gameServer.Status, cachedStatus, sent, observed);
+    }
+
+    private static void CopySent(GameServerStatus target, GameServerStatus source, IReadOnlySet<string> sent, HashSet<string> observed)
+    {
+        if (sent.Contains("map"))
         {
+            target.Map = source.Map;
+            observed.Add("map");
+        }
+
+        if (sent.Contains("mission"))
+        {
+            target.Mission = source.Mission;
+            observed.Add("mission");
+        }
+
+        if (sent.Contains("players"))
+        {
+            target.Players = source.Players?.ToList() ?? [];
+            observed.Add("players");
+        }
+
+        if (sent.Contains("uptime"))
+        {
+            target.Uptime = source.Uptime;
+            target.ParsedUptime = source.ParsedUptime;
+            observed.Add("uptime");
+        }
+
+        if (sent.Contains("startedAt"))
+        {
+            target.StartedAt = source.StartedAt;
             observed.Add("startedAt");
+        }
+
+        if (sent.Contains("entityCount"))
+        {
+            target.EntityCount = source.EntityCount;
+            observed.Add("entityCount");
+        }
+
+        if (sent.Contains("aiCount"))
+        {
+            target.AiCount = source.AiCount;
+            observed.Add("aiCount");
+        }
+
+        if (sent.Contains("headlessClientCount"))
+        {
+            target.HeadlessClientCount = source.HeadlessClientCount;
+            observed.Add("headlessClientCount");
         }
     }
 }

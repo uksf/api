@@ -164,7 +164,7 @@ public partial class GameServerProcessManager
         server.HeadlessClients.Clear();
         server.LaunchedBy = null;
         server.Status = new GameServerStatus();
-        StatusCache.TryRemove(server.Id, out _);
+        ForgetCachedStatus(server.Id);
         _shutdownSentAt.TryRemove(server.Id, out _);
 
         await gameServersContext.Replace(server);

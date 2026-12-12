@@ -29,6 +29,13 @@ public partial class GameServerProcessManager(
 ) : IGameServerProcessManager
 {
     private readonly ConcurrentDictionary<string, GameServerStatus> StatusCache = new();
+    private readonly ConcurrentDictionary<string, HashSet<string>> _heartbeatObserved = new();
+
+    private void ForgetCachedStatus(string id)
+    {
+        StatusCache.TryRemove(id, out _);
+        _heartbeatObserved.TryRemove(id, out _);
+    }
 
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _serverLocks = new();
     private readonly ConcurrentDictionary<string, DateTime> _shutdownSentAt = new();
@@ -135,7 +142,7 @@ public partial class GameServerProcessManager(
 
         server.Status = new GameServerStatus { Launching = true };
         server.HeadlessClients.Clear();
-        StatusCache.TryRemove(server.Id, out _);
+        ForgetCachedStatus(server.Id);
 
         if (missionName is not null)
         {

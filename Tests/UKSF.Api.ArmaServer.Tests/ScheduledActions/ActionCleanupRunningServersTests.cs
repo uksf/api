@@ -61,6 +61,7 @@ public class ActionCleanupRunningServersTests
         await _action.Run();
 
         _processManager.Verify(x => x.StopServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
+        _processManager.Verify(x => x.StopIfIdleAsync(It.IsAny<string>()), Times.Never);
         _processManager.Verify(x => x.KillServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
         _processManager.Verify(x => x.KillAllAsync(), Times.Never);
     }
@@ -74,7 +75,8 @@ public class ActionCleanupRunningServersTests
 
         await _action.Run();
 
-        _processManager.Verify(x => x.StopServerAsync(idle), Times.Once);
+        _processManager.Verify(x => x.StopIfIdleAsync(idle.Id), Times.Once);
+        _processManager.Verify(x => x.StopServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
         _processManager.Verify(x => x.KillServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
         _processManager.Verify(x => x.KillAllAsync(), Times.Never);
     }

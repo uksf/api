@@ -14,6 +14,46 @@ public partial class GameServerProcessManager
         EnsureMonitorRunning();
     }
 
+    public async Task StopIfIdleAsync(string id)
+    {
+        var found = await WithCurrentServerAsync(id, StopIfIdleCurrentAsync);
+        if (!found)
+        {
+            logger.LogInfo($"Not stopping server '{id}': it no longer exists");
+        }
+    }
+
+    private async Task StopIfIdleCurrentAsync(DomainGameServer server)
+    {
+        if (!server.Status.Running)
+        {
+            logger.LogInfo($"Not stopping '{server.Name}': it is not running");
+            return;
+        }
+
+        if (!StopPhaseWatchdog.MissionLoaded(server.Status))
+        {
+            logger.LogInfo($"Not stopping '{server.Name}': no mission is loaded");
+            return;
+        }
+
+        if (server.Status.Players is not { Count: 0 })
+        {
+            var players = server.Status.Players is null ? "missing" : string.Join(", ", server.Status.Players);
+            logger.LogInfo($"Not stopping '{server.Name}': players are {players}");
+            return;
+        }
+
+        if (server.Status.StopPhase != StopPhase.None)
+        {
+            logger.LogInfo($"Not stopping '{server.Name}': it is already stopping in phase {server.Status.StopPhase}");
+            return;
+        }
+
+        logger.LogInfo($"Requested shutdown for idle server '{server.Name}'");
+        await BeginGracefulStopAsync(server);
+    }
+
     private async Task StopCurrentServerAsync(DomainGameServer server)
     {
         var current = gameServersContext.GetSingle(server.Id);
@@ -35,6 +75,11 @@ public partial class GameServerProcessManager
             return;
         }
 
+        await BeginGracefulStopAsync(current);
+    }
+
+    private async Task BeginGracefulStopAsync(DomainGameServer current)
+    {
         if (current.Status.StopPhase == StopPhase.None)
         {
             current.Status.StopPhase = StopPhase.Ending;

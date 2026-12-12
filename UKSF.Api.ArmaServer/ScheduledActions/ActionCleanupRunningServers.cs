@@ -20,6 +20,7 @@ public class ActionCleanupRunningServers(
 ) : SelfCreatingScheduledAction(schedulerService, variablesService), IActionCleanupRunningServers
 {
     private const string ActionName = nameof(ActionCleanupRunningServers);
+    private static readonly TimeSpan LeftoverAge = TimeSpan.FromMinutes(30);
 
     public override DateTime NextRun => NextRunAfter(clock.UtcNow());
     public override TimeSpan RunInterval => TimeSpan.FromDays(1);
@@ -35,37 +36,47 @@ public class ActionCleanupRunningServers(
         }
 
         await processManager.GetAllServerStatusesAsync();
+        var now = clock.UtcNow();
         var current = gameServersContext.Get().ToList();
-        if (current.Any(x => x.Status.StopPhase != StopPhase.None))
+        foreach (var stalled in current.Where(server => StuckStopping(server, now)))
+        {
+            logger.LogWarning($"'{stalled.Name}' has been in stop phase {stalled.Status.StopPhase} for more than 30 minutes");
+        }
+
+        if (current.Any(server => server.Status.StopPhase != StopPhase.None && !StuckStopping(server, now)))
         {
             logger.LogInfo("Skipping running server cleanup while a server is stopping");
             return;
         }
 
-        var runningServers = current.Where(x => x.Status.Running).ToList();
-        if (runningServers.Any(x => x.Status.Players.Count > 0))
+        foreach (var launching in current.Where(server => LaunchStuck(server, now)))
+        {
+            try
+            {
+                await processManager.KillServerAsync(launching);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError($"Failed to kill stuck launch '{launching.Name}' - ProcessId: {launching.ProcessId}\n{exception.GetCompleteString()}");
+            }
+        }
+
+        var runningServers = current.Where(server => server.Status.Running && server.Status.StopPhase == StopPhase.None).ToList();
+        if (runningServers.Any(server => server.Status.Players.Count > 0))
         {
             return;
         }
 
-        await StopOrphanedServersAsync(runningServers);
-    }
-
-    private async Task StopOrphanedServersAsync(List<DomainGameServer> runningServers)
-    {
-        var stoppedCount = 0;
         foreach (var runningServer in runningServers)
         {
-            var fresh = gameServersContext.GetSingle(runningServer.Id);
-            if (fresh is null || !fresh.Status.Running || fresh.Status.Players.Count > 0 || fresh.Status.StopPhase != StopPhase.None)
+            if (gameServersContext.GetSingle(runningServer.Id) is null)
             {
                 continue;
             }
 
             try
             {
-                await processManager.StopServerAsync(fresh);
-                stoppedCount++;
+                await processManager.StopIfIdleAsync(runningServer.Id);
             }
             catch (Exception exception)
             {
@@ -74,10 +85,17 @@ public class ActionCleanupRunningServers(
                 );
             }
         }
-
-        if (stoppedCount > 0)
-        {
-            logger.LogInfo($"Requested stop for {stoppedCount} leftover servers");
-        }
     }
+
+    private static bool StuckStopping(DomainGameServer server, DateTime now) =>
+        server.Status.StopPhase is StopPhase.Ending or StopPhase.Saving && OlderThan(server.Status.StopPhaseEnteredAt ?? server.Status.StopRequestedAt, now);
+
+    private static bool LaunchStuck(DomainGameServer server, DateTime now) =>
+        server.ProcessId is not null &&
+        server.Status.Launching &&
+        !server.Status.Running &&
+        !StopPhaseWatchdog.MissionLoaded(server.Status) &&
+        OlderThan(server.ProcessStartedAt, now);
+
+    private static bool OlderThan(DateTime? started, DateTime now) => started is { } at && now > at && now - at > LeftoverAge;
 }
