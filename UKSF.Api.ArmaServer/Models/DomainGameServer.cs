@@ -20,7 +20,7 @@ public enum StopPhase
     Delivering = 4
 }
 
-public record TrackedProcess(int ProcessId, DateTime StartedAt);
+public record TrackedProcess(int ProcessId, DateTime StartedAt, string BootId = null, long? StartTicks = null);
 
 public class DomainGameServer : MongoObject
 {

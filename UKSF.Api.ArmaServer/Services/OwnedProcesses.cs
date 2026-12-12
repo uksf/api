@@ -15,7 +15,7 @@ internal enum OwnedProcessState
 
 internal readonly record struct OwnedProcessProbe(OwnedProcessState State, Process Process);
 
-public static class OwnedProcesses
+public static partial class OwnedProcesses
 {
     internal static readonly AsyncLocal<Func<Process, DateTime?>> StartTimeReader = new();
 
@@ -44,45 +44,53 @@ public static class OwnedProcesses
         }
     }
 
-    public static TrackedProcess Track(this IProcessUtilities processUtilities, int processId) =>
-        StartTimeOf(processUtilities.FindProcessById(processId)) is { } startedAt ? new TrackedProcess(processId, startedAt) : null;
+    public static TrackedProcess Track(this IProcessUtilities processUtilities, int processId)
+    {
+        var process = processUtilities.FindProcessById(processId);
+        if (StartTimeOf(process) is not { } startedAt)
+        {
+            return null;
+        }
 
-    internal static OwnedProcessProbe Probe(this IProcessUtilities processUtilities, TrackedProcess tracked)
+        if (!OperatingSystem.IsLinux())
+        {
+            return new TrackedProcess(processId, startedAt);
+        }
+
+        var probe = LinuxProcessStartTime.Probe(process.Id);
+        return probe.Kind == ProcRead.Ok && probe.Identity is { } live
+            ? new TrackedProcess(processId, startedAt, live.BootId, live.StartTicks)
+            : new TrackedProcess(processId, startedAt);
+    }
+
+    public static Process TryOpen(this IProcessUtilities processUtilities, TrackedProcess tracked)
     {
         if (tracked is null)
         {
-            return new OwnedProcessProbe(OwnedProcessState.Gone, null);
+            return null;
         }
 
         var process = processUtilities.FindProcessById(tracked.ProcessId);
         if (process is null)
         {
-            return new OwnedProcessProbe(OwnedProcessState.Gone, null);
+            return null;
         }
 
         try
         {
             if (process.HasExited)
             {
-                return new OwnedProcessProbe(OwnedProcessState.Gone, null);
+                return null;
             }
         }
         catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
         {
-            return new OwnedProcessProbe(OwnedProcessState.Unknown, null);
+            return null;
         }
 
         var started = StartTimeOf(process);
-        if (started is null)
-        {
-            return new OwnedProcessProbe(OwnedProcessState.Unknown, null);
-        }
-
-        return started == tracked.StartedAt ? new OwnedProcessProbe(OwnedProcessState.Matches, process) : new OwnedProcessProbe(OwnedProcessState.Gone, null);
+        return started is null || started != tracked.StartedAt ? null : process;
     }
-
-    public static Process TryOpen(this IProcessUtilities processUtilities, TrackedProcess tracked) =>
-        processUtilities.Probe(tracked) is { State: OwnedProcessState.Matches, Process: { } process } ? process : null;
 
     public static bool TryKill(this IProcessUtilities processUtilities, TrackedProcess tracked)
     {

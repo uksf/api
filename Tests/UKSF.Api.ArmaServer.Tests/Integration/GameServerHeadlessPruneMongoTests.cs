@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
@@ -16,123 +17,102 @@ namespace UKSF.Api.ArmaServer.Tests.Integration;
 
 public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
 {
-    [Fact]
-    public async Task Monitor_PrunesDeadHeadlessClientsAndKeepsLiveOnes()
-    {
-        var process = Process.GetCurrentProcess();
-        var started = OwnedProcesses.StartTimeOf(process)!.Value;
-        var live = new TrackedProcess(process.Id, started);
-        var dead = new TrackedProcess(424242, started);
-        var context = CreateContext();
-        var server = new DomainGameServer
-        {
-            Name = "Alpha",
-            ApiPort = 2512,
-            ProcessId = process.Id,
-            ProcessStartedAt = started,
-            HeadlessClients = [live, dead],
-            Status = new GameServerStatus { Launching = true }
-        };
-        await context.Add(server);
-        var processes = new Mock<IProcessUtilities>();
-        processes.Setup(x => x.FindProcessById(process.Id)).Returns(process);
-        var manager = CreateManager(context, processes.Object, Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
-
-        manager.EnsureMonitorRunning();
-        DomainGameServer stored = null;
-        var deadline = DateTime.UtcNow.AddSeconds(5);
-        while (DateTime.UtcNow < deadline)
-        {
-            stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
-            if (stored.HeadlessClients.Count == 1)
-            {
-                break;
-            }
-
-            await Task.Delay(50);
-        }
-
-        stored.HeadlessClients.Should().Equal(live);
-        await Stored.UpdateOneAsync(x => x.Id == server.Id, Builders<DomainGameServer>.Update.Set(x => x.ProcessId, (int?)null));
-        await Task.Delay(2500);
-    }
+    private static readonly DateTime Started = new(2026, 12, 1, 7, 15, 0, DateTimeKind.Utc);
 
     [Fact]
-    public async Task Monitor_PrunesHeadlessClientWhenThePidWasReused()
-    {
-        var process = Process.GetCurrentProcess();
-        var started = OwnedProcesses.StartTimeOf(process)!.Value;
-        var reused = new TrackedProcess(process.Id, started.AddMinutes(-10));
-        var context = CreateContext();
-        var server = Server(process.Id, started, [reused], 2513);
-        await context.Add(server);
-        var processes = new Mock<IProcessUtilities>();
-        processes.Setup(x => x.FindProcessById(process.Id)).Returns(process);
-        var manager = CreateManager(context, processes.Object, Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
-
-        manager.EnsureMonitorRunning();
-        var stored = await WaitUntil(server.Id, clients => clients.Count == 0);
-
-        stored.HeadlessClients.Should().BeEmpty();
-        await StopMonitor(server.Id);
-    }
-
-    [Fact]
-    public async Task Monitor_KeepsHeadlessClientWhenStartTimeCannotBeRead()
+    public async Task Monitor_PrunesConfirmedDeadClientAndKeepsUnreadableOne()
     {
         var serverProcess = Process.GetCurrentProcess();
-        var serverStarted = OwnedProcesses.ReadStartTime(serverProcess)!.Value;
-        using var headlessProcess = OtherLiveProcess();
-        var recorded = OwnedProcesses.ReadStartTime(headlessProcess)!.Value;
-        var headless = new TrackedProcess(headlessProcess.Id, recorded);
+        var unknown = new TrackedProcess(4242, Started);
+        var dead = new TrackedProcess(4243, Started);
         var context = CreateContext();
-        var server = Server(serverProcess.Id, serverStarted, [headless], 2514);
+        var server = Server(serverProcess.Id, OwnedProcesses.StartTimeOf(serverProcess)!.Value, [unknown, dead], 2512);
         await context.Add(server);
-        var processes = new Mock<IProcessUtilities>();
-        processes.Setup(x => x.FindProcessById(serverProcess.Id)).Returns(serverProcess);
-        processes.Setup(x => x.FindProcessById(headlessProcess.Id)).Returns(headlessProcess);
-        OwnedProcesses.StartTimeReader.Value = process => process.Id == headlessProcess.Id ? null : OwnedProcesses.ReadStartTime(process);
+        var processes = LiveServer(serverProcess);
+        OwnedProcesses.SightingReader.Value = pid =>
+            pid == dead.ProcessId ? new ProcessSighting(ProcessSight.Absent) : new ProcessSighting(ProcessSight.Unreadable);
         var manager = CreateManager(context, processes.Object, Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
 
         try
         {
             manager.EnsureMonitorRunning();
-            var stored = await WaitUntil(server.Id, clients => clients.Count == 0, TimeSpan.FromSeconds(5));
+            var stored = await WaitUntil(server.Id, clients => clients.Count == 1 && clients[0].ProcessId == unknown.ProcessId);
 
-            stored.HeadlessClients.Should().Equal(headless);
+            stored.HeadlessClients.Should().Equal(unknown);
+            stored.ProcessId.Should().Be(serverProcess.Id);
         }
         finally
         {
-            OwnedProcesses.StartTimeReader.Value = null;
             await StopMonitor(server.Id);
+            OwnedProcesses.SightingReader.Value = null;
         }
     }
 
-    private static Process OtherLiveProcess()
+    [Fact]
+    public async Task Monitor_PrunesReusedClientAndKeepsMatchingOne()
     {
-        Process chosen = null;
-        foreach (var candidate in Process.GetProcesses())
+        var serverProcess = Process.GetCurrentProcess();
+        var serverStarted = OwnedProcesses.StartTimeOf(serverProcess)!.Value;
+        var reused = new TrackedProcess(4242, Started, "boot-a", 100);
+        var matching = new TrackedProcess(4243, Started, "boot-a", 200);
+        var context = CreateContext();
+        var server = Server(serverProcess.Id, serverStarted, [reused, matching], 2513);
+        await context.Add(server);
+        var processes = LiveServer(serverProcess);
+        OwnedProcesses.SightingReader.Value = pid => pid switch
         {
-            if (chosen is not null || candidate.Id == Environment.ProcessId)
-            {
-                candidate.Dispose();
-                continue;
-            }
+            4242 => new ProcessSighting(ProcessSight.Present, Started, "boot-a", 999),
+            4243 => new ProcessSighting(ProcessSight.Present, Started, "boot-a", 200),
+            _    => new ProcessSighting(ProcessSight.Unreadable)
+        };
+        var manager = CreateManager(context, processes.Object, Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
 
-            try
+        try
+        {
+            manager.EnsureMonitorRunning();
+            var stored = await WaitUntil(server.Id, clients => clients.Count == 1 && clients[0].ProcessId == matching.ProcessId);
+
+            stored.HeadlessClients.Should().Equal(matching);
+            stored.ProcessId.Should().Be(serverProcess.Id);
+            stored.ProcessStartedAt.Should().Be(serverStarted);
+        }
+        finally
+        {
+            await StopMonitor(server.Id);
+            OwnedProcesses.SightingReader.Value = null;
+        }
+    }
+
+    [Fact]
+    public async Task OldHeadlessRowWithoutIdentity_StillReads()
+    {
+        var id = ObjectId.GenerateNewId();
+        await Database.GetCollection<BsonDocument>("gameServers")
+        .InsertOneAsync(
+            new BsonDocument
             {
-                if (!candidate.HasExited && OwnedProcesses.ReadStartTime(candidate) is not null)
+                { "_id", id },
+                { "name", "Old" },
                 {
-                    chosen = candidate;
-                    continue;
+                    "headlessClients", new BsonArray { new BsonDocument { { "processId", 7 }, { "startedAt", Started } } }
                 }
             }
-            catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        );
 
-            candidate.Dispose();
-        }
+        var read = await Stored.Find(x => x.Id == id.ToString()).SingleAsync();
 
-        return chosen ?? throw new InvalidOperationException("No other live process");
+        read.HeadlessClients.Should().ContainSingle();
+        read.HeadlessClients[0].ProcessId.Should().Be(7);
+        read.HeadlessClients[0].StartedAt.Should().Be(Started);
+        read.HeadlessClients[0].BootId.Should().BeNull();
+        read.HeadlessClients[0].StartTicks.Should().BeNull();
+    }
+
+    private static Mock<IProcessUtilities> LiveServer(Process serverProcess)
+    {
+        var processes = new Mock<IProcessUtilities>();
+        processes.Setup(x => x.FindProcessById(serverProcess.Id)).Returns(serverProcess);
+        return processes;
     }
 
     private static DomainGameServer Server(int processId, DateTime started, List<TrackedProcess> headlessClients, int apiPort) =>
@@ -146,13 +126,12 @@ public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
             Status = new GameServerStatus { Launching = true }
         };
 
-    private async Task<DomainGameServer> WaitUntil(string id, Func<List<TrackedProcess>, bool> done, TimeSpan? limit = null)
+    private async Task<DomainGameServer> WaitUntil(string id, Func<List<TrackedProcess>, bool> done)
     {
-        var deadline = DateTime.UtcNow.Add(limit ?? TimeSpan.FromSeconds(5));
-        DomainGameServer stored = null;
+        var deadline = DateTime.UtcNow.AddSeconds(8);
         while (DateTime.UtcNow < deadline)
         {
-            stored = await Stored.Find(x => x.Id == id).SingleAsync();
+            var stored = await Stored.Find(x => x.Id == id).SingleAsync();
             if (done(stored.HeadlessClients))
             {
                 return stored;
@@ -161,7 +140,8 @@ public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
             await Task.Delay(50);
         }
 
-        return stored;
+        var last = await Stored.Find(x => x.Id == id).SingleAsync();
+        throw new TimeoutException($"prune write did not complete: [{string.Join(", ", last.HeadlessClients.Select(client => client.ProcessId))}]");
     }
 
     private async Task StopMonitor(string id)
