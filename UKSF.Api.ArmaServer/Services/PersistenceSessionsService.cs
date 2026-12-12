@@ -45,14 +45,12 @@ public class PersistenceSlotConflictException(string message) : Exception(messag
 
 public class PersistenceSessionsService(IPersistenceSessionsContext context, IUksfLogger logger) : IPersistenceSessionsService
 {
-    private static readonly TimeSpan ForeignSlotWindow = TimeSpan.FromMinutes(10);
-
     public DomainPersistenceSession Load(string key)
     {
         return context.GetSingle(x => x.Key == key);
     }
 
-    public async Task<bool> SaveAsync(
+    public Task<bool> SaveAsync(
         string key,
         DomainPersistenceSession session,
         string sessionId = "",
@@ -66,15 +64,17 @@ public class PersistenceSessionsService(IPersistenceSessionsContext context, IUk
         session.SaveEnqueuedAt = enqueuedAt;
         session.LegacyBodySha256 = legacyBodySha256;
         session.ServerPort = serverPort;
-        RefuseForeignSlot(key, serverPort);
+        return Write(async () =>
+            {
+                var applied = await context.SaveIfNewer(session, sessionId);
+                if (!applied)
+                {
+                    logger.LogInfo($"persistence_save for key '{key}' enqueued at {enqueuedAt:O} is not newer than the stored save; ignored");
+                }
 
-        var applied = await context.SaveIfNewer(session, sessionId);
-        if (!applied)
-        {
-            logger.LogInfo($"persistence_save for key '{key}' enqueued at {enqueuedAt:O} is not newer than the stored save; ignored");
-        }
-
-        return applied;
+                return applied;
+            }
+        );
     }
 
     public async Task<bool> HandleSaveAsync(
@@ -101,33 +101,23 @@ public class PersistenceSessionsService(IPersistenceSessionsContext context, IUk
     )
     {
         var session = SessionFrom(key, sessionData);
-        RefuseForeignSlot(key, serverPort);
         session.Key = key;
         session.SavedAt = DateTime.UtcNow;
         session.SaveEnqueuedAt = enqueuedAt;
-        return context.CommitReceipt(session, sessionId, saveId, sha256, serverPort);
+        return Write(() => context.CommitReceipt(session, sessionId, saveId, sha256, serverPort));
     }
 
-    private void RefuseForeignSlot(string key, int serverPort)
+    private async Task<T> Write<T>(Func<Task<T>> write)
     {
-        if (serverPort == 0)
+        try
         {
-            return;
+            return await write();
         }
-
-        var stored = Load(key);
-        if (stored is null || stored.ServerPort == 0 || stored.ServerPort == serverPort)
+        catch (PersistenceSlotConflictException exception)
         {
-            return;
+            logger.LogWarning(exception.Message);
+            throw;
         }
-
-        if (stored.SavedAt <= DateTime.UtcNow.Subtract(ForeignSlotWindow))
-        {
-            return;
-        }
-
-        logger.LogWarning($"persistence_save refused for key '{key}': stored port {stored.ServerPort}, request port {serverPort}");
-        throw new PersistenceSlotConflictException($"persistence_save for key '{key}' is owned by port {stored.ServerPort}");
     }
 
     private static DomainPersistenceSession SessionFrom(string key, object sessionData)

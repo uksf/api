@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using MongoDB.Driver;
 using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.Core.Context.Base;
@@ -24,9 +23,10 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
 
         var key = session.Key;
         var enqueuedAt = session.SaveEnqueuedAt;
-        Expression<Func<DomainPersistenceSession, bool>> filter = enqueuedAt is null
-            ? x => x.Key == key && (x.SaveId == null || x.SaveId == "")
-            : x => x.Key == key && (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt);
+        FilterDefinition<DomainPersistenceSession> write = enqueuedAt is null
+            ? Builders<DomainPersistenceSession>.Filter.Where(x => x.Key == key && (x.SaveId == null || x.SaveId == ""))
+            : Builders<DomainPersistenceSession>.Filter.Where(x => x.Key == key && (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt));
+        var filter = PersistenceSlotGuard.Allowing(write, session.ServerPort);
 
         var update = Builders<DomainPersistenceSession>.Update.Set(x => x.Objects, session.Objects)
                                                        .Set(x => x.DeletedObjects, session.DeletedObjects)
@@ -51,14 +51,23 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
             update = update.AddToSet(x => x.MissionSessionIds, sessionId);
         }
 
+        var collection = database.GetCollection<DomainPersistenceSession>(Collection);
         try
         {
-            await Upsert(filter, update);
+            await collection.UpdateOneAsync(filter, update, new UpdateOptions { IsUpsert = true });
             return true;
         }
         catch (MongoWriteException exception) when (exception.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            return await FindAndUpdate(filter, update);
+            var replaced = await collection.FindOneAndUpdateAsync(filter, update);
+            if (replaced is not null)
+            {
+                return true;
+            }
+
+            var stored = await collection.Find(x => x.Key == key).FirstOrDefaultAsync();
+            PersistenceSlotGuard.RefuseIfForeign(stored, key, session.ServerPort);
+            return false;
         }
     }
 

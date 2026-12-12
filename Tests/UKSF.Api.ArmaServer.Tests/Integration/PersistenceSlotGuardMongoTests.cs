@@ -39,7 +39,12 @@ public sealed class PersistenceSlotGuardMongoTests : IDisposable
     public PersistenceSlotGuardMongoTests()
     {
         _database = new MongoClient(_runner.ConnectionString).GetDatabase($"persistence-slot-{ObjectId.GenerateNewId()}");
-        var service = new PersistenceSessionsService(new PersistenceSessionsContext(new MongoCollectionFactory(_database), _database), _logger.Object);
+        _controller = ControllerFor(_database);
+    }
+
+    private GameServerEventsController ControllerFor(IMongoDatabase database)
+    {
+        var service = new PersistenceSessionsService(new PersistenceSessionsContext(new MongoCollectionFactory(database), database), _logger.Object);
         var handler = new GameServerEventHandler(
             Mock.Of<IGameServerProcessManager>(),
             Mock.Of<IGameServersContext>(),
@@ -51,7 +56,7 @@ public sealed class PersistenceSlotGuardMongoTests : IDisposable
             Mock.Of<INpcBrokerService>(),
             Mock.Of<IMissionSessionCaptureService>()
         );
-        _controller = new GameServerEventsController(handler, Mock.Of<IServiceScopeFactory>(), _logger.Object);
+        return new GameServerEventsController(handler, Mock.Of<IServiceScopeFactory>(), _logger.Object);
     }
 
     public void Dispose() => _runner.Dispose();
@@ -99,7 +104,41 @@ public sealed class PersistenceSlotGuardMongoTests : IDisposable
         Stored().DeletedObjects.Should().Equal("crate_ammo_again");
     }
 
-    private async Task<IActionResult> Post(string protocol, string marker, DateTime enqueuedAt, int port)
+    [Theory]
+    [InlineData("2")]
+    [InlineData("3")]
+    public async Task ConcurrentPorts_SecondWriteAfterFirstCommit_KeepsTheWinnerAndRefusesTheLoser(string protocol)
+    {
+        await _database.GetCollection<DomainPersistenceSession>("persistenceSessions")
+                       .InsertOneAsync(
+                           new DomainPersistenceSession
+                           {
+                               Key = Key,
+                               DeletedObjects = ["crate_ammo_expired"],
+                               SavedAt = DateTime.UtcNow.AddMinutes(-11),
+                               SaveEnqueuedAt = T0,
+                               ServerPort = Home
+                           }
+                       );
+        var gate = new PersistenceWriteGate();
+        var controller = ControllerFor(gate.Wrap(_database));
+
+        gate.Slot = 1;
+        var home = Post(protocol, "crate_ammo_home", T0.AddMinutes(12), Home, controller);
+        gate.Slot = 2;
+        var other = Post(protocol, "crate_ammo_other", T0.AddMinutes(13), Other, controller);
+        var winner = await home;
+        gate.ReleaseSecond();
+        var loser = await other;
+
+        Status(winner).Should().Be(200);
+        loser.Should().BeOfType<ConflictResult>();
+        Stored().DeletedObjects.Should().Equal("crate_ammo_home");
+        _logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains(Key) && message.Contains("2302") && message.Contains("2303"))), Times.Once);
+        _logger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
+    }
+
+    private async Task<IActionResult> Post(string protocol, string marker, DateTime enqueuedAt, int port, GameServerEventsController controller = null)
     {
         var body = Body(marker);
         var bytes = Encoding.UTF8.GetBytes(body);
@@ -114,8 +153,9 @@ public sealed class PersistenceSlotGuardMongoTests : IDisposable
             httpContext.Request.Headers["X-Save-Sha256"] = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         }
 
-        _controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
-        return await _controller.ReceiveEvent();
+        var target = controller ?? _controller;
+        target.ControllerContext = new ControllerContext { HttpContext = httpContext };
+        return await target.ReceiveEvent();
     }
 
     private static string Body(string marker) =>

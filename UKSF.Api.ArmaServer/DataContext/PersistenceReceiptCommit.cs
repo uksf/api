@@ -48,6 +48,7 @@ internal static class PersistenceReceiptCommit
     )
     {
         var stored = await Read(collection, session.Key);
+        PersistenceSlotGuard.RefuseIfForeign(stored, session.Key, serverPort);
         var classified = Classify(stored, saveId, sha256);
         if (classified is not null)
         {
@@ -55,10 +56,11 @@ internal static class PersistenceReceiptCommit
         }
 
         var enqueuedAt = session.SaveEnqueuedAt;
-        var filter = Builders<DomainPersistenceSession>.Filter.Where(x => x.Key == session.Key &&
-                                                                          x.SaveId != saveId &&
-                                                                          (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt)
+        var write = Builders<DomainPersistenceSession>.Filter.Where(x => x.Key == session.Key &&
+                                                                         x.SaveId != saveId &&
+                                                                         (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt)
         );
+        var filter = PersistenceSlotGuard.Allowing(write, serverPort);
         var update = Builders<DomainPersistenceSession>.Update.Set(x => x.Objects, session.Objects)
                                                        .Set(x => x.DeletedObjects, session.DeletedObjects)
                                                        .Set(x => x.Players, session.Players)
@@ -87,6 +89,7 @@ internal static class PersistenceReceiptCommit
         }
 
         var current = await Read(collection, session.Key);
+        PersistenceSlotGuard.RefuseIfForeign(current, session.Key, serverPort);
         return Classify(current, saveId, sha256) ?? SaveCommitResult.Of(SaveCommitStatus.Superseded, saveId, sha256);
     }
 
