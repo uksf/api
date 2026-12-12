@@ -268,14 +268,7 @@ public class DevRunService : IDevRunService
             return;
         }
 
-        var launched = headlessClients.Select(x => _processUtilities.LaunchManagedProcess(
-                                                  x.Executable,
-                                                  x.Arguments,
-                                                  ProcessPriorityClass.Normal,
-                                                  UKSF.Api.ArmaServer.Telemetry.TelemetryLaunchSession.EnvironmentFor(x.Executable)
-                                              )
-                                      )
-                                      .ToList();
+        var launched = headlessClients.Select(x => DevRunProcess.Launch(_processUtilities, x.Executable, x.Arguments)).ToList();
         _activePids.AddOrUpdate(runId, launched, (_, existing) => [.. existing, .. launched]);
         await RecordProcessesAsync(recordId, launched);
     }
@@ -286,22 +279,5 @@ public class DevRunService : IDevRunService
         return _context.Update(recordId, Builders<DomainDevRun>.Update.PushEach(x => x.Processes, tracked));
     }
 
-    private void KillProcesses(IEnumerable<int> pids)
-    {
-        foreach (var pid in pids)
-        {
-            try
-            {
-                var process = _processUtilities.FindProcessById(pid);
-                if (process is { HasExited: false })
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex);
-            }
-        }
-    }
+    private void KillProcesses(IEnumerable<int> pids) => DevRunProcess.Kill(pids, _processUtilities, _logger);
 }
