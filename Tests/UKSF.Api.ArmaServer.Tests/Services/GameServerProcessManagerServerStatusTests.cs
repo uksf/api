@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -63,7 +64,8 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
         server.Status.HeadlessClientCount.Should().Be(1);
         server.Status.MaxPlayers.Should().Be("40");
         server.Status.StartedAt.Should().NotBeNull();
-        _mockContext.Verify(x => x.Replace(server), Times.Once);
+        _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
+        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Once);
     }
 

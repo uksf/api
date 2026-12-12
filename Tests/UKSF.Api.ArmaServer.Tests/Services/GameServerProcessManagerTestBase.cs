@@ -2,13 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net.Http;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
-using UKSF.Api.ArmaServer.Telemetry;
-using UKSF.Api.ArmaServer.Tests.Controllers;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Signalr.Clients;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
@@ -46,6 +47,7 @@ public abstract class GameServerProcessManagerTestBase
                     .Returns<string>(id => _servers.FirstOrDefault(server => server.Id == id) ??
                                            _mockContext.Object.Get()?.FirstOrDefault(server => server.Id == id)
                     );
+        _mockContext.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>())).Returns(Task.CompletedTask);
 
         _sut = new GameServerProcessManager(
             _mockContext.Object,

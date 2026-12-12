@@ -1,3 +1,4 @@
+using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
@@ -14,7 +15,8 @@ public class ActionCleanupRunningServers(
     IVariablesService variablesService,
     IClock clock,
     IUksfLogger logger,
-    IGameServerProcessManager processManager
+    IGameServerProcessManager processManager,
+    IGameServersContext gameServersContext
 ) : SelfCreatingScheduledAction(schedulerService, variablesService), IActionCleanupRunningServers
 {
     private const string ActionName = nameof(ActionCleanupRunningServers);
@@ -32,17 +34,16 @@ public class ActionCleanupRunningServers(
             return;
         }
 
-        var serverStatuses = await processManager.GetAllServerStatusesAsync();
-        if (serverStatuses.Any(x => x.Status.StopPhase != StopPhase.None))
+        await processManager.GetAllServerStatusesAsync();
+        var current = gameServersContext.Get().ToList();
+        if (current.Any(x => x.Status.StopPhase != StopPhase.None))
         {
             logger.LogInfo("Skipping running server cleanup while a server is stopping");
             return;
         }
 
-        var runningServers = serverStatuses.Where(x => x.Status.Running).ToList();
-        var populatedServers = runningServers.Where(x => x.Status.Players.Count > 0);
-
-        if (populatedServers.Any())
+        var runningServers = current.Where(x => x.Status.Running).ToList();
+        if (runningServers.Any(x => x.Status.Players.Count > 0))
         {
             return;
         }
@@ -56,9 +57,15 @@ public class ActionCleanupRunningServers(
         var killedCount = 0;
         foreach (var runningServer in runningServers)
         {
+            var fresh = gameServersContext.GetSingle(runningServer.Id);
+            if (fresh is null || !fresh.Status.Running || fresh.Status.Players.Count > 0 || fresh.Status.StopPhase != StopPhase.None)
+            {
+                continue;
+            }
+
             try
             {
-                await processManager.KillServerAsync(runningServer);
+                await processManager.KillServerAsync(fresh);
                 killedCount++;
             }
             catch (Exception exception)

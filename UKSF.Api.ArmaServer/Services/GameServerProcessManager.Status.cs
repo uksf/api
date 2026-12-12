@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net.Http.Headers;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Parsing;
 using static UKSF.Api.ArmaServer.Converters.PersistenceConversionHelpers;
@@ -91,9 +90,9 @@ public partial class GameServerProcessManager
                 }
 
                 var status = StatusCache.GetOrAdd(gameServer.Id, _ => gameServer.Status ?? new GameServerStatus());
-                ApplyStatusFields(status, data);
+                var observed = ApplyStatusFields(status, data);
 
-                if (!(data.TryGetValue("players", out var playersRaw) && playersRaw is List<object>))
+                if (!observed.Contains("players"))
                 {
                     logger.LogWarning($"server_status 'players' missing or not a list. Keys: {string.Join(", ", data.Keys)}");
                 }
@@ -103,27 +102,41 @@ public partial class GameServerProcessManager
                     float.TryParse(uptimeRaw?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var startUptime))
                 {
                     status.StartedAt = DateTime.UtcNow.AddSeconds(-startUptime);
+                    observed.Add("startedAt");
                 }
 
                 status.Running = true;
                 status.Launching = false;
                 status.MaxPlayers = gameServerHelpers.GetMaxPlayerCountFromConfig(gameServer);
                 status.LastEventReceived = DateTime.UtcNow;
+                observed.Add("lastEventReceived");
                 status.CurrentMissionSessionId = gameServer.Status.CurrentMissionSessionId;
 
                 gameServer.Status = status;
-                await gameServersContext.Replace(gameServer);
-                await PushServerUpdateAsync(gameServer);
+                await gameServersContext.Update(gameServer.Id, GameServerStatusObservation.Build(status, observed));
+                await PushServerUpdateAsync(gameServersContext.GetSingle(gameServer.Id) ?? gameServer);
             }
         );
 
-    private void ApplyStatusFields(GameServerStatus status, IReadOnlyDictionary<string, object> data)
+    private HashSet<string> ApplyStatusFields(GameServerStatus status, IReadOnlyDictionary<string, object> data)
     {
-        if (data.TryGetValue("map", out var map)) status.Map = map?.ToString();
-        if (data.TryGetValue("mission", out var mission)) status.Mission = mission?.ToString();
+        var observed = new HashSet<string>(StringComparer.Ordinal);
+        if (data.TryGetValue("map", out var map))
+        {
+            status.Map = map?.ToString();
+            observed.Add("map");
+        }
+
+        if (data.TryGetValue("mission", out var mission))
+        {
+            status.Mission = mission?.ToString();
+            observed.Add("mission");
+        }
+
         if (data.TryGetValue("players", out var players) && players is List<object> playersList)
         {
             status.Players = playersList.OfType<string>().ToList();
+            observed.Add("players");
         }
 
         if (data.TryGetValue("uptime", out var uptime) &&
@@ -131,38 +144,29 @@ public partial class GameServerProcessManager
         {
             status.Uptime = uptimeValue;
             status.ParsedUptime = gameServerHelpers.StripMilliseconds(TimeSpan.FromSeconds(uptimeValue)).ToString();
+            observed.Add("uptime");
         }
 
         if (data.TryGetValue("entityCount", out var entityCount) && int.TryParse(entityCount?.ToString(), out var entityCountValue))
+        {
             status.EntityCount = entityCountValue;
-        if (data.TryGetValue("aiCount", out var aiCount) && int.TryParse(aiCount?.ToString(), out var aiCountValue)) status.AiCount = aiCountValue;
+            observed.Add("entityCount");
+        }
+
+        if (data.TryGetValue("aiCount", out var aiCount) && int.TryParse(aiCount?.ToString(), out var aiCountValue))
+        {
+            status.AiCount = aiCountValue;
+            observed.Add("aiCount");
+        }
+
         if (data.TryGetValue("headlessClientCount", out var headlessClientCount) &&
-            int.TryParse(headlessClientCount?.ToString(), out var headlessClientCountValue)) status.HeadlessClientCount = headlessClientCountValue;
-    }
-
-    private void ApplyPolledStatus(DomainGameServer gameServer, string sqfBody)
-    {
-        if (string.IsNullOrWhiteSpace(sqfBody))
+            int.TryParse(headlessClientCount?.ToString(), out var headlessClientCountValue))
         {
-            return;
+            status.HeadlessClientCount = headlessClientCountValue;
+            observed.Add("headlessClientCount");
         }
 
-        Dictionary<string, object> polled;
-        try
-        {
-            polled = ToDict(SqfNotationParser.ParseAndNormalize(sqfBody));
-        }
-        catch (FormatException exception)
-        {
-            logger.LogWarning($"Failed to parse polled server status SQF for '{gameServer.Name}': {exception.Message}");
-            return;
-        }
-
-        ApplyStatusFields(gameServer.Status, polled);
-
-        gameServer.Status.MaxPlayers = gameServerHelpers.GetMaxPlayerCountFromConfig(gameServer);
-        gameServer.Status.Running = true;
-        gameServer.Status.Launching = false;
+        return observed;
     }
 
     private async Task UpdateServerStatus(DomainGameServer gameServer)
@@ -173,66 +177,29 @@ public partial class GameServerProcessManager
             return;
         }
 
-        gameServer.HeadlessClients = gameServer.HeadlessClients.Where(headlessClient => TryOpenOwnedProcess(headlessClient) is not null).ToList();
-        gameServer.Status.Launching = true;
+        await PruneDeadHeadlessClients(gameServer);
+        var body = await ReadStatusPoll(gameServer);
+        if (body is null)
+        {
+            return;
+        }
 
-        using var client = httpClientFactory.CreateClient();
-        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/plain"));
-        client.Timeout = TimeSpan.FromSeconds(5);
+        Dictionary<string, object> polled;
         try
         {
-            var response = await client.GetAsync($"http://127.0.0.1:{gameServer.ApiPort}/server");
-            if (!response.IsSuccessStatusCode)
-            {
-                var statusCode = (int)response.StatusCode;
-                if (statusCode is 502 or 504)
-                {
-                    gameServer.Status.Running = false;
-                }
-                else if (statusCode == 503) { }
-                else
-                {
-                    var body = await response.Content.ReadAsStringAsync();
-                    logger.LogWarning($"Status endpoint returned {statusCode} for '{gameServer.Name}': {body}");
-                }
-            }
-            else
-            {
-                var content = await response.Content.ReadAsStringAsync();
-                ApplyPolledStatus(gameServer, content);
-            }
+            polled = ToDict(SqfNotationParser.ParseAndNormalize(body));
         }
-        catch (HttpRequestException)
+        catch (FormatException exception)
         {
-            gameServer.Status.Running = false;
-        }
-        catch (TaskCanceledException)
-        {
-            gameServer.Status.Running = false;
-        }
-        catch (Exception exception)
-        {
-            logger.LogError($"Unexpected error getting game server status for '{gameServer.Name}'", exception);
-            gameServer.Status.Running = false;
+            logger.LogWarning($"Failed to parse polled server status SQF for '{gameServer.Name}': {exception.Message}");
+            return;
         }
 
-        if (StatusCache.TryGetValue(gameServer.Id, out var cachedStatus) && cachedStatus.LastEventReceived > DateTime.UtcNow.AddSeconds(-30))
-        {
-            gameServer.Status.Map = cachedStatus.Map;
-            gameServer.Status.Mission = cachedStatus.Mission;
-            gameServer.Status.Players = cachedStatus.Players;
-            gameServer.Status.Uptime = cachedStatus.Uptime;
-            gameServer.Status.ParsedUptime = cachedStatus.ParsedUptime;
-            gameServer.Status.StartedAt = cachedStatus.StartedAt;
-            gameServer.Status.EntityCount = cachedStatus.EntityCount;
-            gameServer.Status.AiCount = cachedStatus.AiCount;
-            gameServer.Status.HeadlessClientCount = cachedStatus.HeadlessClientCount;
-            gameServer.Status.MaxPlayers = cachedStatus.MaxPlayers;
-            gameServer.Status.Running = cachedStatus.Running;
-            gameServer.Status.Launching = cachedStatus.Launching;
-            gameServer.Status.LastEventReceived = cachedStatus.LastEventReceived;
-        }
-
-        await gameServersContext.Replace(gameServer);
+        var observed = ApplyStatusFields(gameServer.Status, polled);
+        gameServer.Status.MaxPlayers = gameServerHelpers.GetMaxPlayerCountFromConfig(gameServer);
+        gameServer.Status.Running = true;
+        gameServer.Status.Launching = false;
+        OverlayRecentHeartbeat(gameServer, observed);
+        await gameServersContext.Update(gameServer.Id, GameServerStatusObservation.Build(gameServer.Status, observed));
     }
 }

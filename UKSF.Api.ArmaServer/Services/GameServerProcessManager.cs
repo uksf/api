@@ -197,30 +197,36 @@ public partial class GameServerProcessManager(
 
     private async Task StopCurrentServerAsync(DomainGameServer server)
     {
-        if (StopPhaseWatchdog.Rank(server.Status.StopPhase) > 0 && !ShutdownUnacknowledged(server.Status))
+        var current = gameServersContext.GetSingle(server.Id);
+        if (current is null)
         {
-            logger.LogWarning($"Ignoring stop for '{server.Name}': it is already stopping in phase {server.Status.StopPhase}");
             return;
         }
 
-        if (!server.Status.Running || !StopPhaseWatchdog.MissionLoaded(server.Status))
+        if (StopPhaseWatchdog.Rank(current.Status.StopPhase) > 0 && !ShutdownUnacknowledged(current.Status))
         {
-            await KillServerCoreAsync(server);
-            await PushServerUpdateAsync(server);
+            logger.LogWarning($"Ignoring stop for '{current.Name}': it is already stopping in phase {current.Status.StopPhase}");
             return;
         }
 
-        if (server.Status.StopPhase == StopPhase.None)
+        if (!current.Status.Running || !StopPhaseWatchdog.MissionLoaded(current.Status))
         {
-            server.Status.StopPhase = StopPhase.Ending;
-            server.Status.StopRequestedAt = DateTime.UtcNow;
-            server.Status.StopPhaseEnteredAt = null;
-            server.Status.KillAllowedAt = StopPhaseWatchdog.KillOfferAt(server.Status);
-            await gameServersContext.Replace(server);
+            await KillServerCoreAsync(current);
+            await PushServerUpdateAsync(current);
+            return;
         }
 
-        await SendShutdownCommandAsync(server);
-        await PushServerUpdateAsync(server);
+        if (current.Status.StopPhase == StopPhase.None)
+        {
+            current.Status.StopPhase = StopPhase.Ending;
+            current.Status.StopRequestedAt = DateTime.UtcNow;
+            current.Status.StopPhaseEnteredAt = null;
+            current.Status.KillAllowedAt = StopPhaseWatchdog.KillOfferAt(current.Status);
+            await gameServersContext.Replace(current);
+        }
+
+        await SendShutdownCommandAsync(current);
+        await PushServerUpdateAsync(current);
     }
 
     private static bool ShutdownUnacknowledged(GameServerStatus status) => status.StopPhase == StopPhase.Ending && status.StopPhaseEnteredAt is null;

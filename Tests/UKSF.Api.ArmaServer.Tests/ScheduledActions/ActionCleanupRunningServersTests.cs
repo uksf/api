@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Moq;
+using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.ScheduledActions;
 using UKSF.Api.ArmaServer.Services;
@@ -14,17 +17,22 @@ namespace UKSF.Api.ArmaServer.Tests.ScheduledActions;
 public class ActionCleanupRunningServersTests
 {
     private readonly Mock<IGameServerProcessManager> _processManager = new();
+    private readonly Mock<IGameServersContext> _servers = new();
+    private readonly List<DomainGameServer> _rows = [];
     private readonly ActionCleanupRunningServers _action;
 
     public ActionCleanupRunningServersTests()
     {
         _processManager.Setup(x => x.GetInstanceCount()).Returns(1);
+        _servers.Setup(x => x.Get()).Returns(() => _rows);
+        _servers.Setup(x => x.GetSingle(It.IsAny<string>())).Returns<string>(id => _rows.FirstOrDefault(server => server.Id == id));
         _action = new ActionCleanupRunningServers(
             Mock.Of<ISchedulerService>(),
             Mock.Of<IVariablesService>(),
             Mock.Of<IClock>(),
             Mock.Of<IUksfLogger>(),
-            _processManager.Object
+            _processManager.Object,
+            _servers.Object
         );
     }
 
@@ -47,6 +55,8 @@ public class ActionCleanupRunningServersTests
             }
         };
         _processManager.Setup(x => x.GetAllServerStatusesAsync()).ReturnsAsync([idle, stopping]);
+        _rows.Add(idle);
+        _rows.Add(stopping);
 
         await _action.Run();
 
@@ -59,6 +69,7 @@ public class ActionCleanupRunningServersTests
     {
         var idle = new DomainGameServer { Id = "idle", Status = new GameServerStatus { Running = true } };
         _processManager.Setup(x => x.GetAllServerStatusesAsync()).ReturnsAsync([idle]);
+        _rows.Add(idle);
 
         await _action.Run();
 

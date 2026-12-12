@@ -49,7 +49,7 @@ public static class ApiArmaServerExtensions
 
         private IServiceCollection AddContexts()
         {
-            return services.AddCachedContext<IGameServersContext, GameServersContext>()
+            return services.AddContext<IGameServersContext, GameServersContext>()
                            .AddContext<IMissionSessionsContext, MissionSessionsContext>()
                            .AddContext<IMissionStatsEventsSamplerContext, MissionStatsEventsSamplerContext>()
                            .AddContext<IMissionStatsEventsCombatContext, MissionStatsEventsCombatContext>()
