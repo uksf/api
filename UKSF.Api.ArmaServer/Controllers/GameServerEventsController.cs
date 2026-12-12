@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.ArmaServer.Parsing;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
@@ -74,6 +77,11 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
             Data = data
         };
 
+        if (type == "persistence_save" && Request.Headers["X-Uksf-Protocol"] == "3")
+        {
+            return await ReceiveSaveReceipt(body, gameServerEvent);
+        }
+
         if (GameServerEventHandler.IsAcknowledged(type))
         {
             try
@@ -110,8 +118,48 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
         return Accepted();
     }
 
+    private async Task<IActionResult> ReceiveSaveReceipt(string body, GameServerEvent gameServerEvent)
+    {
+        var saveId = Request.Headers["X-Save-Id"].ToString();
+        var claimed = Request.Headers["X-Save-Sha256"].ToString();
+        if (!ValidSaveId(saveId) || claimed.Length != 64)
+        {
+            return Undeliverable("persistence_save receipt requires X-Save-Id and X-Save-Sha256");
+        }
+
+        var actual = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(body))).ToLowerInvariant();
+        var claimedBytes = Encoding.ASCII.GetBytes(claimed.ToLowerInvariant());
+        var actualBytes = Encoding.ASCII.GetBytes(actual);
+        if (claimedBytes.Length != actualBytes.Length || !CryptographicOperations.FixedTimeEquals(claimedBytes, actualBytes))
+        {
+            return Undeliverable("persistence_save body hash does not match X-Save-Sha256");
+        }
+
+        try
+        {
+            var result = await eventHandler.HandleSaveReceiptAsync(gameServerEvent, saveId, actual);
+            if (result.Status is SaveCommitStatus.Committed or SaveCommitStatus.Duplicate or SaveCommitStatus.Superseded)
+            {
+                return Ok(new SaveReceipt(result.Status, result.SaveId, result.Sha256));
+            }
+
+            return Conflict();
+        }
+        catch (PersistenceSaveRejectedException exception)
+        {
+            return Undeliverable(exception.Message);
+        }
+        catch (Exception)
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+    }
+
+    private static bool ValidSaveId(string saveId) => saveId.Length is > 0 and <= 128 && saveId.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
     private IActionResult Undeliverable(string reason)
     {
-        return Request.Headers["X-Uksf-Protocol"] == "2" ? UnprocessableEntity(reason) : Ok();
+        var protocol = Request.Headers["X-Uksf-Protocol"].ToString();
+        return protocol is "2" or "3" ? UnprocessableEntity(reason) : Ok();
     }
 }

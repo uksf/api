@@ -1,0 +1,99 @@
+using MongoDB.Driver;
+using UKSF.Api.ArmaServer.Models.Persistence;
+
+namespace UKSF.Api.ArmaServer.DataContext;
+
+internal static class PersistenceReceiptCommit
+{
+    internal static readonly WriteConcern JournaledPrimary = WriteConcern.W1.With(journal: true);
+
+    public static async Task<SaveCommitResult> Commit(
+        IMongoCollection<DomainPersistenceSession> collection,
+        DomainPersistenceSession session,
+        string sessionId,
+        string saveId,
+        string sha256,
+        int serverPort
+    )
+    {
+        session.SaveId = saveId;
+        session.BodySha256 = sha256;
+        session.ServerPort = serverPort;
+        if (!string.IsNullOrEmpty(sessionId))
+        {
+            session.MissionSessionIds = [sessionId];
+        }
+
+        try
+        {
+            await collection.InsertOneAsync(session);
+            return SaveCommitResult.Of(SaveCommitStatus.Committed, saveId, sha256);
+        }
+        catch (MongoWriteException exception) when (exception.WriteError.Category == ServerErrorCategory.DuplicateKey)
+        {
+            return await ResolveExisting(collection, session, sessionId, saveId, sha256, serverPort);
+        }
+    }
+
+    private static async Task<SaveCommitResult> ResolveExisting(
+        IMongoCollection<DomainPersistenceSession> collection,
+        DomainPersistenceSession session,
+        string sessionId,
+        string saveId,
+        string sha256,
+        int serverPort
+    )
+    {
+        var stored = await collection.Find(x => x.Key == session.Key).FirstOrDefaultAsync();
+        if (stored is null)
+        {
+            return SaveCommitResult.Of(SaveCommitStatus.Superseded, saveId, sha256);
+        }
+
+        if (stored.SaveId == saveId)
+        {
+            return stored.BodySha256 == sha256 && stored.ServerPort == serverPort
+                ? SaveCommitResult.Of(SaveCommitStatus.Duplicate, saveId, sha256)
+                : SaveCommitResult.Of(SaveCommitStatus.Conflict, saveId, sha256);
+        }
+
+        var enqueuedAt = session.SaveEnqueuedAt;
+        var filter = Builders<DomainPersistenceSession>.Filter.Where(x => x.Key == session.Key &&
+                                                                          x.SaveId != saveId &&
+                                                                          (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt)
+        );
+        var update = Builders<DomainPersistenceSession>.Update.Set(x => x.Objects, session.Objects)
+                                                       .Set(x => x.DeletedObjects, session.DeletedObjects)
+                                                       .Set(x => x.Players, session.Players)
+                                                       .Set(x => x.Markers, session.Markers)
+                                                       .Set(x => x.ArmaDateTime, session.ArmaDateTime)
+                                                       .Set(x => x.CustomData, session.CustomData)
+                                                       .Set(x => x.SavedAt, session.SavedAt)
+                                                       .Set(x => x.SaveEnqueuedAt, enqueuedAt)
+                                                       .Set(x => x.SaveId, saveId)
+                                                       .Set(x => x.BodySha256, sha256)
+                                                       .Set(x => x.ServerPort, serverPort);
+        if (!string.IsNullOrEmpty(sessionId))
+        {
+            update = update.AddToSet(x => x.MissionSessionIds, sessionId);
+        }
+
+        var replaced = await collection.FindOneAndUpdateAsync(
+            filter,
+            update,
+            new FindOneAndUpdateOptions<DomainPersistenceSession> { ReturnDocument = ReturnDocument.After }
+        );
+        if (replaced is not null)
+        {
+            return SaveCommitResult.Of(SaveCommitStatus.Committed, saveId, sha256);
+        }
+
+        var current = await collection.Find(x => x.Key == session.Key).FirstOrDefaultAsync();
+        if (current?.SaveId == saveId && current.BodySha256 != sha256)
+        {
+            return SaveCommitResult.Of(SaveCommitStatus.Conflict, saveId, sha256);
+        }
+
+        return SaveCommitResult.Of(SaveCommitStatus.Superseded, saveId, sha256);
+    }
+}

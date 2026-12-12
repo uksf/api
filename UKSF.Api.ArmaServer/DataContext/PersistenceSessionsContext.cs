@@ -8,6 +8,7 @@ namespace UKSF.Api.ArmaServer.DataContext;
 public interface IPersistenceSessionsContext : IMongoContext<DomainPersistenceSession>
 {
     Task<bool> SaveIfNewer(DomainPersistenceSession session, string sessionId);
+    Task<SaveCommitResult> CommitReceipt(DomainPersistenceSession session, string sessionId, string saveId, string sha256, int serverPort);
 }
 
 public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionFactory, IMongoDatabase database)
@@ -24,8 +25,8 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
         var key = session.Key;
         var enqueuedAt = session.SaveEnqueuedAt;
         Expression<Func<DomainPersistenceSession, bool>> filter = enqueuedAt is null
-            ? x => x.Key == key
-            : x => x.Key == key && (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt);
+            ? x => x.Key == key && (x.SaveId == null || x.SaveId == "")
+            : x => x.Key == key && (x.SaveId == null || x.SaveId == "") && (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt);
 
         var update = Builders<DomainPersistenceSession>.Update.Set(x => x.Objects, session.Objects)
                                                        .Set(x => x.DeletedObjects, session.DeletedObjects)
@@ -53,6 +54,13 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
         {
             return await FindAndUpdate(filter, update);
         }
+    }
+
+    public async Task<SaveCommitResult> CommitReceipt(DomainPersistenceSession session, string sessionId, string saveId, string sha256, int serverPort)
+    {
+        await EnsureUniqueKeyIndex();
+        var collection = database.GetCollection<DomainPersistenceSession>(Collection).WithWriteConcern(PersistenceReceiptCommit.JournaledPrimary);
+        return await PersistenceReceiptCommit.Commit(collection, session, sessionId, saveId, sha256, serverPort);
     }
 
     private async Task EnsureUniqueKeyIndex()

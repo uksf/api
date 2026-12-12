@@ -37,4 +37,13 @@ public class DomainPersistenceSession : MongoObject
 
     [JsonPropertyName("missionSessionIds")]
     public List<string> MissionSessionIds { get; set; } = [];
+
+    [JsonPropertyName("saveId")]
+    public string SaveId { get; set; }
+
+    [JsonPropertyName("bodySha256")]
+    public string BodySha256 { get; set; }
+
+    [JsonPropertyName("serverPort")]
+    public int ServerPort { get; set; }
 }

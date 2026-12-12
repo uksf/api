@@ -5,6 +5,7 @@ using MongoDB.Driver;
 using UKSF.Api.ArmaServer.Consumers;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.ArmaServer.Npc.Observability;
 using UKSF.Api.ArmaServer.Npc.Services;
 using UKSF.Api.Core;
@@ -15,6 +16,7 @@ namespace UKSF.Api.ArmaServer.Services;
 public interface IGameServerEventHandler
 {
     Task HandleEventAsync(GameServerEvent gameServerEvent);
+    Task<SaveCommitResult> HandleSaveReceiptAsync(GameServerEvent gameServerEvent, string saveId, string sha256);
 }
 
 public partial class GameServerEventHandler(

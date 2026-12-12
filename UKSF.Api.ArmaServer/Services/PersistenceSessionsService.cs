@@ -11,6 +11,16 @@ public interface IPersistenceSessionsService
     DomainPersistenceSession Load(string key);
     Task<bool> SaveAsync(string key, DomainPersistenceSession session, string sessionId = "", DateTime? enqueuedAt = null);
     Task HandleSaveAsync(string key, string sessionId, object sessionData, DateTime? enqueuedAt = null);
+
+    Task<SaveCommitResult> HandleReceiptSaveAsync(
+        string key,
+        string sessionId,
+        object sessionData,
+        DateTime enqueuedAt,
+        string saveId,
+        string sha256,
+        int serverPort
+    );
 }
 
 public class PersistenceSaveRejectedException(string message, Exception innerException = null) : Exception(message, innerException);
@@ -37,7 +47,30 @@ public class PersistenceSessionsService(IPersistenceSessionsContext context, IUk
         return applied;
     }
 
-    public async Task HandleSaveAsync(string key, string sessionId, object sessionData, DateTime? enqueuedAt = null)
+    public Task HandleSaveAsync(string key, string sessionId, object sessionData, DateTime? enqueuedAt = null)
+    {
+        var session = SessionFrom(key, sessionData);
+        return SaveAsync(key, session, sessionId, enqueuedAt);
+    }
+
+    public Task<SaveCommitResult> HandleReceiptSaveAsync(
+        string key,
+        string sessionId,
+        object sessionData,
+        DateTime enqueuedAt,
+        string saveId,
+        string sha256,
+        int serverPort
+    )
+    {
+        var session = SessionFrom(key, sessionData);
+        session.Key = key;
+        session.SavedAt = DateTime.UtcNow;
+        session.SaveEnqueuedAt = enqueuedAt;
+        return context.CommitReceipt(session, sessionId, saveId, sha256, serverPort);
+    }
+
+    private static DomainPersistenceSession SessionFrom(string key, object sessionData)
     {
         if (sessionData is not Dictionary<string, object> and not List<object>)
         {
@@ -46,7 +79,6 @@ public class PersistenceSessionsService(IPersistenceSessionsContext context, IUk
             );
         }
 
-        DomainPersistenceSession session;
         try
         {
             var rawDict = ToDict(sessionData);
@@ -56,13 +88,11 @@ public class PersistenceSessionsService(IPersistenceSessionsContext context, IUk
             }
 
             PersistenceSaveValidator.Validate(key, rawDict);
-            session = PersistenceConverter.FromHashmap(rawDict);
+            return PersistenceConverter.FromHashmap(rawDict);
         }
         catch (Exception exception) when (exception is not PersistenceSaveRejectedException)
         {
             throw new PersistenceSaveRejectedException($"Failed to deserialize persistence session for key '{key}'", exception);
         }
-
-        await SaveAsync(key, session, sessionId, enqueuedAt);
     }
 }
