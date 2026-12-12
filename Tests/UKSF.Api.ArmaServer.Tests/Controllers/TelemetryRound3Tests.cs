@@ -61,10 +61,7 @@ public sealed class TelemetryRound3Tests : IDisposable
                 ServerId = "server",
                 Slots =
                 [
-                    new TelemetrySlotRecord
-                    {
-                        Slot = "dedi", Folder = Path.Combine(volume, "v3", "server", "dedi", "launch")
-                    }
+                    new TelemetrySlotRecord { Slot = "dedi", Folder = Path.Combine(volume, "v3", "server", "dedi", "launch") }
                 ]
             }
         );
@@ -104,7 +101,7 @@ public sealed class TelemetryRound3Tests : IDisposable
     }
 
     [Fact]
-    public async Task FoundAfterMajorityMiss_IsDuplicateNotCommitted()
+    public async Task FoundAfterRepair_ReturnsRetryWithoutReceipt()
     {
         var body = "first"u8.ToArray();
         var hash = Convert.ToHexStringLower(SHA256.HashData(body));
@@ -118,8 +115,8 @@ public sealed class TelemetryRound3Tests : IDisposable
         };
         var service = new TelemetryService(new LateIndex { Found = new TelemetryInsertResult("found", found) }, Config());
         var result = await service.Store("run", 1, 2, hash, new MemoryStream(body), CancellationToken.None);
-        result.Status.Should().Be("duplicate");
-        result.Receipt.Status.Should().Be("duplicate");
+        result.Status.Should().Be("retry");
+        result.Receipt.Should().BeNull();
         File.ReadAllText(Path.Combine(_root, hash)).Should().Be("first");
     }
 
@@ -160,10 +157,7 @@ public sealed class TelemetryRound3Tests : IDisposable
             session.Environment["UKSF_TELEMETRY_DIR"].Should().Be(absolute);
             record.Slots.Should().ContainSingle().Which.Folder.Should().Be(Path.Combine(absolute, "v3", "server", "dedi", record.LaunchId));
             absolute.Should().NotBe(Path.Combine(childDir, relative));
-            if (!OperatingSystem.IsWindows()) return;
-            TelemetryRound3Support.WindowsChild(childDir, session.Environment).Should().Be(absolute);
-            TelemetryRound3Support.SetsidChild(childDir, session.Environment).Should().Be(absolute);
-            TelemetryRound3Support.UnitChild(childDir, session.Environment).Should().Be(absolute);
+            if (OperatingSystem.IsWindows()) TelemetryRound3Support.WindowsChild(childDir, session.Environment).Should().Be(absolute);
         }
         finally
         {

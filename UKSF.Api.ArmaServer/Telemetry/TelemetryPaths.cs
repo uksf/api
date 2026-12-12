@@ -5,6 +5,8 @@ namespace UKSF.Api.ArmaServer.Telemetry;
 
 internal static class TelemetryPaths
 {
+    private static readonly char[] Separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
+
     public static string TempName() => $".{Guid.NewGuid():N}.tmp";
 
     public static string SpoolRoot(string executable)
@@ -56,7 +58,7 @@ internal static class TelemetryPaths
         if (string.IsNullOrEmpty(root)) return full;
         if (IsVolumeRoot(full, comparison)) return VolumeForm(root);
 
-        var parts = full[root.Length..].Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        var parts = full[root.Length..].Split(Separators, StringSplitOptions.RemoveEmptyEntries);
         var current = VolumeForm(root);
         var index = 0;
         for (; index < parts.Length; index++)
@@ -74,7 +76,7 @@ internal static class TelemetryPaths
     {
         var root = Path.GetPathRoot(full);
         if (string.IsNullOrEmpty(root)) return full;
-        var parts = full[root.Length..].Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        var parts = full[root.Length..].Split(Separators, StringSplitOptions.RemoveEmptyEntries);
         var current = root == "/" ? "/" : root.TrimEnd(Path.DirectorySeparatorChar);
         var index = 0;
         for (; index < parts.Length; index++)

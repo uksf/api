@@ -16,19 +16,24 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
     private readonly Func<string> _missionsRoot;
     private readonly Func<string> _apiUrl;
     private readonly Action<string> _warn;
+    private readonly Telemetry.TelemetryLaunchStore _launches;
+    private readonly Action<string> _validateSpool;
 
     public SyntheticServerLauncher(
         IProcessUtilities processUtilities,
         IVariablesService variablesService,
         IGameServerHelpers gameServerHelpers,
-        IUksfLogger logger
+        IUksfLogger logger,
+        Telemetry.TelemetryService telemetry
     ) : this(
         processUtilities,
         () => variablesService.GetVariable("SERVER_PATH_PROFILES").AsString(),
         () => variablesService.GetVariable("SERVER_PATH_CONFIGS").AsString(),
         () => variablesService.GetVariable("MISSIONS_PATH").AsString(),
         () => gameServerHelpers.ApiUrl,
-        logger.LogWarning
+        logger.LogWarning,
+        telemetry.Launches,
+        telemetry.ValidateSpool
     ) { }
 
     internal SyntheticServerLauncher(
@@ -37,7 +42,16 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         string configsRoot,
         string missionsRoot,
         string apiUrl = "http://localhost:5500"
-    ) : this(processUtilities, () => profilesRoot, () => configsRoot, () => missionsRoot, () => apiUrl, null) { }
+    ) : this(
+        processUtilities,
+        () => profilesRoot,
+        () => configsRoot,
+        () => missionsRoot,
+        () => apiUrl,
+        null,
+        new Telemetry.TelemetryLaunchStore(Path.Combine(profilesRoot, "telemetry-state")),
+        null
+    ) { }
 
     private SyntheticServerLauncher(
         IProcessUtilities processUtilities,
@@ -45,7 +59,9 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         Func<string> configsRoot,
         Func<string> missionsRoot,
         Func<string> apiUrl,
-        Action<string> warn
+        Action<string> warn,
+        Telemetry.TelemetryLaunchStore launches,
+        Action<string> validateSpool
     )
     {
         _processUtilities = processUtilities;
@@ -54,6 +70,8 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         _missionsRoot = missionsRoot;
         _apiUrl = apiUrl;
         _warn = warn;
+        _launches = launches;
+        _validateSpool = validateSpool;
     }
 
     public SyntheticLaunchResult Launch(SyntheticLaunchSpec spec)
@@ -96,16 +114,13 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
                    $" -apiUrl=\"{_apiUrl()}\"" +
                    " -bandwidthAlg=2 -hugepages -filePatching -limitFPS=200";
 
-        var pid = _processUtilities.LaunchManagedProcess(
-            spec.ServerExecutablePath,
-            args,
-            ProcessPriorityClass.Normal,
-            Telemetry.TelemetryLaunchSession.EnvironmentFor(spec.ServerExecutablePath)
-        );
+        var session = Telemetry.TelemetryLaunchSession.Open(spec.ProfileName, spec.ServerExecutablePath, spec.HeadlessClients, _launches, _validateSpool);
+        args = session.Decorate(args, "dedi");
+        var pid = _processUtilities.LaunchManagedProcess(spec.ServerExecutablePath, args, ProcessPriorityClass.Normal, session.Environment);
         var headlessClients = Enumerable.Range(1, spec.HeadlessClients)
                                         .Select(index => new ProcessLaunch(
                                                     spec.ServerExecutablePath,
-                                                    HeadlessClientArguments(spec, profilePath, modList, index)
+                                                    session.Decorate(HeadlessClientArguments(spec, profilePath, modList, index), $"hc-{index - 1}")
                                                 )
                                         )
                                         .ToList();

@@ -122,9 +122,9 @@ public sealed class TelemetryService
                 if (existing is not null && existing.Sha256 != hash) return ("conflict", null);
                 if (existing is null && await _index.GetLocal(runId, producerId, segNo) is not null) return ("retry", null);
                 var filePath = Path.Combine(_root, hash);
+                var existed = File.Exists(filePath);
                 var repaired = false;
-                var created = false;
-                if (File.Exists(filePath))
+                if (existed)
                 {
                     string storedHash;
                     await using (var stored = File.OpenRead(filePath))
@@ -140,11 +140,16 @@ public sealed class TelemetryService
                 {
                     File.Move(tempPath, filePath, false);
                     repaired = true;
-                    created = true;
                 }
 
-                TelemetryDiskSync.SyncDirectories(_root);
-                if (existing is not null) return repaired ? ("retry", null) : ("duplicate", Receipt(existing, "duplicate"));
+                (string Status, TelemetryReceipt Receipt) Finish((string Status, TelemetryReceipt Receipt) result, bool dropCreated = false)
+                {
+                    if (dropCreated && File.Exists(filePath)) File.Delete(filePath);
+                    TelemetryDiskSync.SyncDirectories(_root);
+                    return result;
+                }
+
+                if (existing is not null) return Finish(repaired ? ("retry", null) : ("duplicate", Receipt(existing, "duplicate")));
                 var inserted = await _index.Insert(
                     new TelemetryEntry
                     {
@@ -156,20 +161,15 @@ public sealed class TelemetryService
                         ReceivedAt = DateTime.UtcNow
                     }
                 );
-                if (inserted?.Entry is null || inserted.Outcome is not ("inserted" or "found")) return ("retry", null);
+                if (inserted?.Entry is null || inserted.Outcome is not ("inserted" or "found")) return Finish(("retry", null));
                 if (inserted.Outcome != "inserted")
                 {
-                    if (inserted.Entry.Sha256 != hash)
-                    {
-                        if (created && File.Exists(filePath)) File.Delete(filePath);
-                        return ("conflict", null);
-                    }
-
-                    return ("duplicate", Receipt(inserted.Entry, "duplicate"));
+                    if (inserted.Entry.Sha256 != hash) return Finish(("conflict", null), !existed);
+                    return Finish(repaired ? ("retry", null) : ("duplicate", Receipt(inserted.Entry, "duplicate")));
                 }
 
-                if (inserted.Entry.Sha256 != hash) return ("conflict", null);
-                return ("committed", Receipt(inserted.Entry, "committed"));
+                if (inserted.Entry.Sha256 != hash) return Finish(("conflict", null), !existed);
+                return Finish(("committed", Receipt(inserted.Entry, "committed")));
             }
             finally
             {

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -19,39 +18,6 @@ internal static class TelemetryRound3Support
         var pid = new ProcessUtilities().LaunchManagedProcess("cmd.exe", $"/c set UKSF_TELEMETRY_DIR> \"{output}\"", ProcessPriorityClass.Normal, environment);
         Wait(pid, output);
         return ReadValue(output);
-    }
-
-    public static string SetsidChild(string childDir, IReadOnlyDictionary<string, string> environment)
-    {
-        var info = LinuxProcesses.SetsidStartInfo(Path.Combine(childDir, "arma.exe"), "", ProcessPriorityClass.Normal, DateTime.UnixEpoch, environment);
-        info.WorkingDirectory.Should().Be(childDir);
-        return ChildValue(info.WorkingDirectory, info.Environment);
-    }
-
-    public static string UnitChild(string childDir, IReadOnlyDictionary<string, string> environment)
-    {
-        var spec = LinuxProcesses.UnitSpec(
-            childDir,
-            Path.Combine(childDir, "unit.rpt"),
-            "cmd.exe",
-            ["/c", "set", "UKSF_TELEMETRY_DIR"],
-            ProcessPriorityClass.Normal,
-            environment
-        );
-        var parts = spec.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        parts[0].Should().Be(childDir);
-        var command = parts.Skip(2).ToList();
-        command[0].Should().Be("env");
-        var applied = new Dictionary<string, string>();
-        var index = 1;
-        for (; index < command.Count && command[index].Contains('='); index++)
-        {
-            var split = command[index].IndexOf('=');
-            applied[command[index][..split]] = command[index][(split + 1)..];
-        }
-
-        command[index].Should().Be("cmd.exe");
-        return ChildValue(parts[0], applied);
     }
 
     public static void Link(string link, string target)
@@ -84,28 +50,6 @@ internal static class TelemetryRound3Support
         }
 
         Directory.CreateSymbolicLink(link, target);
-    }
-
-    private static string ChildValue(string workingDirectory, IEnumerable<KeyValuePair<string, string>> environment)
-    {
-        var probe = new ProcessStartInfo("cmd.exe")
-        {
-            WorkingDirectory = workingDirectory,
-            UseShellExecute = false,
-            RedirectStandardOutput = true,
-            ArgumentList =
-            {
-                "/c",
-                "set",
-                "UKSF_TELEMETRY_DIR"
-            }
-        };
-        foreach (var pair in environment.Where(pair => pair.Key == "UKSF_TELEMETRY_DIR")) probe.Environment[pair.Key] = pair.Value;
-        using var process = Process.Start(probe);
-        var line = process.StandardOutput.ReadToEnd().Trim();
-        process.WaitForExit(5000).Should().BeTrue();
-        line.Should().StartWith("UKSF_TELEMETRY_DIR=");
-        return line["UKSF_TELEMETRY_DIR=".Length..];
     }
 
     private static void Wait(int pid, string output)

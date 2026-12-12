@@ -8,7 +8,9 @@ public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
                                                                          .WithReadConcern(ReadConcern.Majority)
                                                                          .WithWriteConcern(WriteConcern.WMajority);
 
-    private readonly IMongoCollection<TelemetryEntry> _local = database.GetCollection<TelemetryEntry>("telemetrySegments").WithReadConcern(ReadConcern.Local);
+    private readonly IMongoCollection<TelemetryEntry> _local = database.GetCollection<TelemetryEntry>("telemetrySegments")
+                                                                       .WithReadConcern(ReadConcern.Local)
+                                                                       .WithReadPreference(ReadPreference.Primary);
 
     private readonly IMongoCollection<TelemetryToken> _tokens = database.GetCollection<TelemetryToken>("telemetryTokens");
     private readonly SemaphoreSlim _indexLock = new(1, 1);
