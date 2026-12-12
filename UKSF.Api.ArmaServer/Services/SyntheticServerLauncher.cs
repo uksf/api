@@ -114,7 +114,8 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
                    $" -apiUrl=\"{_apiUrl()}\"" +
                    " -bandwidthAlg=2 -hugepages -filePatching -limitFPS=200";
 
-        var session = Telemetry.TelemetryLaunchSession.Open(spec.ProfileName, spec.ServerExecutablePath, spec.HeadlessClients, _launches, _validateSpool);
+        var serverId = string.IsNullOrWhiteSpace(spec.TelemetryServerId) ? spec.ProfileName : spec.TelemetryServerId;
+        var session = Telemetry.TelemetryLaunchSession.Open(serverId, spec.ServerExecutablePath, spec.HeadlessClients, _launches, _validateSpool);
         args = session.Decorate(args, "dedi");
         var pid = _processUtilities.LaunchManagedProcess(spec.ServerExecutablePath, args, ProcessPriorityClass.Normal, session.Environment);
         var headlessClients = Enumerable.Range(1, spec.HeadlessClients)

@@ -9,6 +9,7 @@ public class DevRunLauncher(ISyntheticServerLauncher syntheticLauncher, IVariabl
 {
     private const int GamePort = 3304;
     private const int ApiPort = SyntheticApiPorts.DevRun;
+    internal static string SlotServerId => "dev-" + GamePort;
     public const string MissionRunningLogLine = "uksf_dev: mission running, launching headless clients";
 
     public SyntheticLaunchResult Launch(string runId, string sqf, IReadOnlyList<string> mods, string worldName = null, int headlessClients = 0)
@@ -48,7 +49,8 @@ public class DevRunLauncher(ISyntheticServerLauncher syntheticLauncher, IVariabl
             DescriptionExt: DescriptionExt,
             FunctionFiles: new Dictionary<string, string> { ["fn_runUserSqf.sqf"] = BuildWrapperSqf(runId, sqf, headlessClients) },
             MissionFiles: missionFiles,
-            HeadlessClients: headlessClients
+            HeadlessClients: headlessClients,
+            TelemetryServerId: SlotServerId
         );
 
         return syntheticLauncher.Launch(spec);

@@ -142,10 +142,13 @@ public sealed class TelemetryService
                     repaired = true;
                 }
 
+                TelemetryDiskSync.Sync(_root);
+
                 (string Status, TelemetryReceipt Receipt) Finish((string Status, TelemetryReceipt Receipt) result, bool dropCreated = false)
                 {
-                    if (dropCreated && File.Exists(filePath)) File.Delete(filePath);
-                    TelemetryDiskSync.SyncDirectories(_root);
+                    if (!dropCreated || !File.Exists(filePath)) return result;
+                    File.Delete(filePath);
+                    TelemetryDiskSync.Sync(_root);
                     return result;
                 }
 
