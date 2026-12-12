@@ -5,6 +5,7 @@ namespace UKSF.Api.ArmaServer.Telemetry;
 public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
 {
     private readonly IMongoCollection<TelemetryEntry> _entries = database.GetCollection<TelemetryEntry>("telemetrySegments")
+                                                                         .WithReadConcern(ReadConcern.Majority)
                                                                          .WithWriteConcern(WriteConcern.WMajority);
 
     private readonly IMongoCollection<TelemetryToken> _tokens = database.GetCollection<TelemetryToken>("telemetryTokens");

@@ -42,7 +42,14 @@ public sealed class TelemetryController(TelemetryService service) : ControllerBa
         {
             "badHash"  => BadRequest(),
             "conflict" => Conflict(new { error = "identityConflict" }),
+            "retry"    => Unavailable(),
             _          => Ok(result.Receipt)
         };
+    }
+
+    private IActionResult Unavailable()
+    {
+        Response.Headers["Retry-After"] = "1";
+        return StatusCode(503);
     }
 }

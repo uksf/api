@@ -60,7 +60,8 @@ public sealed class TelemetryLaunchSession
         if (!Safe(serverId)) throw new InvalidOperationException("Invalid telemetry server identity");
         var directory = Path.GetDirectoryName(executable);
         var exeDir = Path.GetFullPath(string.IsNullOrEmpty(directory) ? "." : directory);
-        service.ValidateSpool(Path.Combine(exeDir, "uksf_telemetry"));
+        var spool = TelemetryPaths.SpoolRoot(executable);
+        service.ValidateSpool(spool);
         var record = new TelemetryLaunchRecord
         {
             ServerId = serverId,
@@ -68,7 +69,7 @@ public sealed class TelemetryLaunchSession
             ExeDirectory = exeDir
         };
         foreach (var slot in new[] { "dedi" }.Concat(Enumerable.Range(0, headlessClients).Select(index => $"hc-{index}")))
-            record.Slots.Add(new TelemetrySlotRecord { Slot = slot, Folder = Path.Combine(exeDir, "uksf_telemetry", "v3", serverId, slot, record.LaunchId) });
+            record.Slots.Add(new TelemetrySlotRecord { Slot = slot, Folder = Path.Combine(spool, "v3", serverId, slot, record.LaunchId) });
         service.Launches.Save(record);
         return new TelemetryLaunchSession(record, service.Launches);
     }

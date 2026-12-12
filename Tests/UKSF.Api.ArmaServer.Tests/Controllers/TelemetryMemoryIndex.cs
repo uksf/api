@@ -34,3 +34,14 @@ internal sealed class TelemetryMemoryIndex : ITelemetryIndex
     public Task<bool> ValidToken(string hash, string runId, int producerId, DateTime now) =>
         Task.FromResult(_tokens.TryGetValue(hash, out var token) && token.RunId == runId && token.ProducerId == producerId && token.ExpiresAt > now);
 }
+
+internal sealed class UnconfirmedIndex : ITelemetryIndex
+{
+    public Task<TelemetryEntry> Get(string runId, int producerId, int segNo) => Task.FromResult<TelemetryEntry>(null);
+
+    public Task<TelemetryEntry> Insert(TelemetryEntry entry) => Task.FromResult<TelemetryEntry>(null);
+
+    public Task SaveToken(TelemetryToken token) => Task.CompletedTask;
+
+    public Task<bool> ValidToken(string hash, string runId, int producerId, DateTime now) => Task.FromResult(false);
+}

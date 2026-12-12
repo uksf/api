@@ -15,6 +15,7 @@ using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Controllers;
 
+[Collection("telemetry-spool")]
 public class TelemetryControllerTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "telemetry-tests", Guid.NewGuid().ToString("N"));
@@ -62,20 +63,45 @@ public class TelemetryControllerTests : IDisposable
     }
 
     [Fact]
-    public async Task MissingOrCorruptObject_RequiresBodyAndIsRewritten()
+    public async Task MissingOrCorruptObject_RepairsWithoutReceiptThenNextPutIsDuplicate()
     {
         var controller = Controller();
         Body(controller, "first");
         await controller.PutSegment("run", 1, 2);
-        File.Delete(Path.Combine(_root, Hash("first")));
+        var path = Path.Combine(_root, Hash("first"));
+        File.Delete(path);
         Body(controller, "", Hash("first"));
         (await controller.PutSegment("run", 1, 2)).Should().BeOfType<BadRequestResult>();
-        File.Exists(Path.Combine(_root, Hash("first"))).Should().BeFalse();
+        File.Exists(path).Should().BeFalse();
+        Body(controller, "first");
+        var missing = await controller.PutSegment("run", 1, 2);
+        ((StatusCodeResult)missing).StatusCode.Should().Be(503);
+        controller.Response.Headers.RetryAfter.ToString().Should().Be("1");
+        missing.Should().NotBeOfType<OkObjectResult>();
+        File.ReadAllText(path).Should().Be("first");
         Body(controller, "first");
         ((TelemetryReceipt)((OkObjectResult)await controller.PutSegment("run", 1, 2)).Value).Status.Should().Be("duplicate");
-        File.WriteAllText(Path.Combine(_root, Hash("first")), "corrupt");
+        File.WriteAllText(path, "corrupt");
+        Body(controller, "first");
+        var corrupt = await controller.PutSegment("run", 1, 2);
+        ((StatusCodeResult)corrupt).StatusCode.Should().Be(503);
+        controller.Response.Headers.RetryAfter.ToString().Should().Be("1");
+        File.ReadAllText(path).Should().Be("first");
         Body(controller, "first");
         ((TelemetryReceipt)((OkObjectResult)await controller.PutSegment("run", 1, 2)).Value).Status.Should().Be("duplicate");
+    }
+
+    [Fact]
+    public async Task UnconfirmedIndexRow_ReturnsNoReceipt()
+    {
+        var controller = new TelemetryController(new TelemetryService(new UnconfirmedIndex(), Config()));
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        controller.HttpContext.Connection.RemoteIpAddress = IPAddress.Loopback;
+        Body(controller, "first");
+        var result = await controller.PutSegment("run", 1, 2);
+        ((StatusCodeResult)result).StatusCode.Should().Be(503);
+        controller.Response.Headers.RetryAfter.ToString().Should().Be("1");
+        result.Should().NotBeOfType<OkObjectResult>();
         File.ReadAllText(Path.Combine(_root, Hash("first"))).Should().Be("first");
     }
 

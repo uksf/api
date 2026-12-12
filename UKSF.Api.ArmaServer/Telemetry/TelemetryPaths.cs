@@ -1,0 +1,117 @@
+namespace UKSF.Api.ArmaServer.Telemetry;
+
+internal static class TelemetryPaths
+{
+    public static string TempName() => $".{Guid.NewGuid():N}.tmp";
+
+    public static string SpoolRoot(string executable)
+    {
+        var configured = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
+        if (!string.IsNullOrEmpty(configured)) return Path.GetFullPath(configured);
+        var directory = Path.GetDirectoryName(executable);
+        var exeDir = Path.GetFullPath(string.IsNullOrEmpty(directory) ? "." : directory);
+        return Path.Combine(exeDir, "uksf_telemetry");
+    }
+
+    public static string SpoolOf(string folder)
+    {
+        if (string.IsNullOrEmpty(folder)) return null;
+        var normalized = folder.Replace(Path.AltDirectorySeparatorChar, Path.DirectorySeparatorChar);
+        var marker = $"{Path.DirectorySeparatorChar}v3{Path.DirectorySeparatorChar}";
+        var index = normalized.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        return index <= 0 ? null : normalized[..index];
+    }
+
+    public static bool IsStoreTemp(string name)
+    {
+        if (name is not { Length: 37 } || name[0] != '.' || !name.EndsWith(".tmp", StringComparison.Ordinal)) return false;
+        for (var i = 1; i < 33; i++)
+            if (!char.IsAsciiHexDigit(name[i]))
+                return false;
+        return true;
+    }
+
+    public static bool Overlap(string first, string second)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var a = Resolve(first);
+        var b = Resolve(second);
+        return Contains(a, b, comparison) || Contains(b, a, comparison);
+    }
+
+    private static string Resolve(string path)
+    {
+        var full = Normalize(Path.GetFullPath(path));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var root = Path.GetPathRoot(full);
+        if (string.IsNullOrEmpty(root)) return full;
+        if (IsVolumeRoot(full, comparison)) return VolumeForm(root);
+
+        var parts = full[root.Length..].Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        var current = VolumeForm(root);
+        var index = 0;
+        for (; index < parts.Length; index++)
+        {
+            var candidate = Path.Combine(current, parts[index]);
+            if (!Exists(candidate)) break;
+            current = FinalTarget(candidate);
+        }
+
+        for (; index < parts.Length; index++) current = Path.Combine(current, parts[index]);
+        return current;
+    }
+
+    private static bool Exists(string path) => Directory.Exists(path) || File.Exists(path);
+
+    private static string FinalTarget(string path)
+    {
+        FileSystemInfo info = Directory.Exists(path) ? new DirectoryInfo(path) : new FileInfo(path);
+        string target = null;
+        try
+        {
+            target = info.ResolveLinkTarget(true)?.FullName ?? info.LinkTarget;
+        }
+        catch (IOException)
+        {
+            target = info.LinkTarget;
+        }
+
+        if (string.IsNullOrEmpty(target)) return Trim(Normalize(Path.GetFullPath(path)));
+        if (!Path.IsPathRooted(target)) target = Path.Combine(Path.GetDirectoryName(path) ?? "", target);
+        var full = Normalize(Path.GetFullPath(target));
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var root = Path.GetPathRoot(full);
+        if (!string.IsNullOrEmpty(root) && IsVolumeRoot(full, comparison)) return VolumeForm(root);
+        return Trim(full);
+    }
+
+    private static bool Contains(string parent, string child, StringComparison comparison)
+    {
+        parent = Form(parent, comparison);
+        child = Form(child, comparison);
+        if (parent.Equals(child, comparison)) return true;
+        var prefix = IsVolumeRoot(parent, comparison) ? VolumeForm(parent) : parent + Path.DirectorySeparatorChar;
+        return child.StartsWith(prefix, comparison);
+    }
+
+    private static string Form(string path, StringComparison comparison) => IsVolumeRoot(path, comparison) ? VolumeForm(path) : Trim(path);
+
+    private static bool IsVolumeRoot(string path, StringComparison comparison)
+    {
+        var root = Path.GetPathRoot(path);
+        if (string.IsNullOrEmpty(root)) return false;
+        return path.Equals(root, comparison) || path.Equals(Trim(root), comparison);
+    }
+
+    private static string VolumeForm(string root) =>
+        root.EndsWith(Path.DirectorySeparatorChar) || root.EndsWith(Path.AltDirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
+
+    private static string Trim(string path) => Path.TrimEndingDirectorySeparator(path);
+
+    private static string Normalize(string path)
+    {
+        if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) return @"\\" + path[8..];
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path[4..];
+        return path;
+    }
+}

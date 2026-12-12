@@ -22,6 +22,7 @@ using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
+[Collection("telemetry-spool")]
 public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerTestBase
 {
     [Fact]

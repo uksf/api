@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using UKSF.Api.ArmaServer.Services;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
@@ -18,22 +19,46 @@ public sealed class TelemetryService
         Launches = new TelemetryLaunchStore(configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));
         var spool = configuration["Telemetry:SpoolRoot"];
         if (!string.IsNullOrWhiteSpace(spool)) ValidateSpool(spool);
-        foreach (var launch in Launches.All()) ValidateSpool(Path.Combine(launch.ExeDirectory, "uksf_telemetry"));
+        var configured = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
+        if (!string.IsNullOrEmpty(configured)) ValidateSpool(Path.GetFullPath(configured));
+        foreach (var launch in Launches.All()) ValidateRecorded(launch);
     }
 
     public void ValidateSpool(string spool)
     {
-        if (Overlap(_root, spool)) throw new InvalidOperationException("Telemetry archive overlaps the spool root");
+        if (TelemetryPaths.Overlap(_root, spool)) throw new InvalidOperationException("Telemetry archive overlaps the spool root");
     }
 
-    private static bool Overlap(string first, string second)
+    public void ValidateInstallations(IEnumerable<string> serverRoots)
     {
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var a = Path.TrimEndingDirectorySeparator(Path.GetFullPath(first));
-        var b = Path.TrimEndingDirectorySeparator(Path.GetFullPath(second));
-        return a.Equals(b, comparison) ||
-               a.StartsWith(b + Path.DirectorySeparatorChar, comparison) ||
-               b.StartsWith(a + Path.DirectorySeparatorChar, comparison);
+        var configured = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
+        if (!string.IsNullOrEmpty(configured)) ValidateSpool(Path.GetFullPath(configured));
+        if (serverRoots is null) return;
+        foreach (var serverRoot in serverRoots)
+        {
+            if (string.IsNullOrWhiteSpace(serverRoot)) continue;
+            ValidateSpool(TelemetryPaths.SpoolRoot(ArmaServerExecutable.PathIn(serverRoot.Trim())));
+        }
+    }
+
+    public void DeleteAbandonedTemps()
+    {
+        if (!Directory.Exists(_root)) return;
+        foreach (var path in Directory.EnumerateFiles(_root))
+            if (TelemetryPaths.IsStoreTemp(Path.GetFileName(path)))
+                File.Delete(path);
+    }
+
+    private void ValidateRecorded(TelemetryLaunchRecord launch)
+    {
+        foreach (var slot in launch.Slots ?? [])
+        {
+            var recorded = TelemetryPaths.SpoolOf(slot.Folder);
+            if (recorded is not null) ValidateSpool(recorded);
+        }
+
+        if (!string.IsNullOrEmpty(launch.ExeDirectory))
+            ValidateSpool(TelemetryPaths.SpoolRoot(Path.Combine(launch.ExeDirectory, ArmaServerExecutable.FileName)));
     }
 
     public async Task<string> IssueToken(string runId, int producerId)
@@ -68,7 +93,7 @@ public sealed class TelemetryService
     {
         if (expectedHash is not { Length: 64 } || expectedHash.Any(c => !char.IsAsciiHexDigitLower(c))) return ("badHash", null);
         Directory.CreateDirectory(_root);
-        var tempPath = Path.Combine(_root, $".{Guid.NewGuid():N}.tmp");
+        var tempPath = Path.Combine(_root, TelemetryPaths.TempName());
         try
         {
             long bytes = 0;
@@ -96,17 +121,27 @@ public sealed class TelemetryService
                 var existing = await _index.Get(runId, producerId, segNo);
                 if (existing is not null && existing.Sha256 != hash) return ("conflict", null);
                 var filePath = Path.Combine(_root, hash);
+                var repaired = false;
                 if (File.Exists(filePath))
                 {
                     string storedHash;
                     await using (var stored = File.OpenRead(filePath))
                         storedHash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stored, cancellationToken));
-                    if (storedHash != hash) File.Delete(filePath);
+                    if (storedHash != hash)
+                    {
+                        File.Delete(filePath);
+                        repaired = true;
+                    }
                 }
 
-                if (!File.Exists(filePath)) File.Move(tempPath, filePath, false);
+                if (!File.Exists(filePath))
+                {
+                    File.Move(tempPath, filePath, false);
+                    repaired = true;
+                }
+
                 TelemetryDiskSync.SyncDirectories(_root);
-                if (existing is not null) return ("duplicate", Receipt(existing, "duplicate"));
+                if (existing is not null) return repaired ? ("retry", null) : ("duplicate", Receipt(existing, "duplicate"));
                 var entry = await _index.Insert(
                     new TelemetryEntry
                     {
@@ -118,6 +153,7 @@ public sealed class TelemetryService
                         ReceivedAt = DateTime.UtcNow
                     }
                 );
+                if (entry is null) return ("retry", null);
                 if (entry.Sha256 != hash) return ("conflict", null);
                 return ("committed", Receipt(entry, "committed"));
             }
