@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -89,7 +90,15 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
         await context.Add(server);
         var processes = new Mock<IProcessUtilities>();
         processes.Setup(x => x.FindProcessById(process.Id)).Returns(process);
-        var manager = CreateManager(context, processes.Object, Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
+        var http = new Mock<IHttpClientFactory>();
+        http.Setup(x => x.CreateClient(It.IsAny<string>()))
+            .Returns(() => new HttpClient(
+                         new PollHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[[\"players\",[]]]") })
+                         ),
+                         disposeHandler: false
+                     )
+            );
+        var manager = CreateManager(context, processes.Object, http.Object, skipStatusPoll: false);
         var cleanup = CreateCleanup(manager, context);
 
         await cleanup.Run();
