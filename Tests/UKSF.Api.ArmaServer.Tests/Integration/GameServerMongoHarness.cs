@@ -12,9 +12,11 @@ using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.ScheduledActions;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Signalr.Clients;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Processes;
@@ -56,6 +58,7 @@ public abstract class GameServerMongoHarness : IDisposable
     {
         var client = new Mock<IServersClient>();
         client.Setup(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>())).Returns(Task.CompletedTask);
+        client.Setup(x => x.ReceiveInstanceCount(It.IsAny<int>())).Returns(Task.CompletedTask);
         var clients = new Mock<IHubClients<IServersClient>>();
         clients.Setup(x => x.All).Returns(client.Object);
         var hub = new Mock<IHubContext<ServersHub, IServersClient>>();
