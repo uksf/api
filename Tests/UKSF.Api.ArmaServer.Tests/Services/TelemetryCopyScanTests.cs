@@ -27,10 +27,13 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
             Path.Combine(support.Home, "arma3server_x64.exe"),
             body,
             true,
-            (root, args) => producer = TelemetryFixSupport.Producer(root, args)
+            (root, args) =>
+            {
+                producer = TelemetryFixSupport.Producer(root, args);
+                Deny(producer);
+            }
         );
         var folder = TelemetryFixSupport.LaunchFolder(passed, support.LastArgs);
-        Deny(producer);
         OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Absent);
         try
         {
