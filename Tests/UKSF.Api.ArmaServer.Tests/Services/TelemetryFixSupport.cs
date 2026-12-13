@@ -44,7 +44,7 @@ internal sealed class TelemetryFixSupport : IDisposable
     public static readonly DateTime Started = new(2026, 12, 1, 7, 15, 0, DateTimeKind.Utc);
     private readonly string _previous = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
     private readonly TelemetryFixParts _parts;
-    public string Home { get; } = Path.Combine(Path.GetTempPath(), "telemetry-f3-" + Guid.NewGuid().ToString("N"));
+    public string Home { get; }
     public string Store => Path.Combine(Home, "store");
     public string State => Path.Combine(Home, "state");
     public string Spool { get; }
@@ -53,9 +53,10 @@ internal sealed class TelemetryFixSupport : IDisposable
     public TelemetryService Service { get; }
     public GameServerProcessManager Manager { get; }
 
-    public TelemetryFixSupport(TelemetryFixParts parts, string configSpool, string envSpool, ITelemetryIndex index = null)
+    public TelemetryFixSupport(TelemetryFixParts parts, string configSpool, string envSpool, ITelemetryIndex index = null, string home = null)
     {
         _parts = parts;
+        Home = home ?? Path.Combine(Path.GetTempPath(), "telemetry-f3-" + Guid.NewGuid().ToString("N"));
         Spool = configSpool;
         Directory.CreateDirectory(Home);
         Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", envSpool);
