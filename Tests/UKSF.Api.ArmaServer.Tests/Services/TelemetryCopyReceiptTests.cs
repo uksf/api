@@ -180,7 +180,8 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
                                               ["Telemetry:SpoolRoot"] = Spool
                                           }
                                       )
-                                      .Build()
+                                      .Build(),
+            TelemetryFixSupport.CopyClock
         );
 
     private void Note(TelemetryService service, string launch, int pid) =>

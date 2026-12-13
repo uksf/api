@@ -11,6 +11,7 @@ public sealed class TelemetryService
     private readonly IConfiguration _configuration;
     private readonly ITelemetryIndex _index;
     private readonly string _root;
+    private readonly List<string> _spools = [];
     public TelemetryLaunchStore Launches { get; }
     internal TimeProvider Clock { get; }
 
@@ -22,7 +23,11 @@ public sealed class TelemetryService
         _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
         Launches = new TelemetryLaunchStore(configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));
         var chosen = TelemetryRoot.Chosen(configuration);
-        if (chosen is not null) ValidateSpool(chosen);
+        if (chosen is not null)
+        {
+            NoteSpool(chosen);
+            ValidateSpool(chosen);
+        }
     }
 
     public string ResolveSpool(string executable) => TelemetryRoot.Resolve(_configuration, executable);
@@ -38,8 +43,28 @@ public sealed class TelemetryService
         foreach (var serverRoot in serverRoots)
         {
             if (string.IsNullOrWhiteSpace(serverRoot)) continue;
-            ValidateSpool(ResolveSpool(ArmaServerExecutable.PathIn(serverRoot.Trim())));
+            var spool = ResolveSpool(ArmaServerExecutable.PathIn(serverRoot.Trim()));
+            NoteSpool(spool);
+            ValidateSpool(spool);
         }
+    }
+
+    internal void NoteSpool(string spool)
+    {
+        if (string.IsNullOrWhiteSpace(spool)) return;
+        var full = Path.GetFullPath(spool);
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (_spools.Exists(known => string.Equals(known, full, comparison))) return;
+        _spools.Add(full);
+    }
+
+    internal bool OverlapsProtected(string path)
+    {
+        if (TelemetryPaths.Overlap(_root, path)) return true;
+        foreach (var spool in _spools)
+            if (TelemetryPaths.Overlap(spool, path))
+                return true;
+        return false;
     }
 
     public void DeleteAbandonedTemps()

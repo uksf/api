@@ -42,6 +42,7 @@ internal sealed class TelemetryFixParts
 internal sealed class TelemetryFixSupport : IDisposable
 {
     public static readonly DateTime Started = new(2026, 12, 1, 7, 15, 0, DateTimeKind.Utc);
+    internal static TimeProvider CopyClock { get; } = new CopyClockProvider();
     private readonly string _previous = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
     private readonly TelemetryFixParts _parts;
     public string Home { get; }
@@ -69,7 +70,11 @@ internal sealed class TelemetryFixSupport : IDisposable
         Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", envSpool);
         var values = new Dictionary<string, string> { ["Telemetry:StorageRoot"] = Store, ["Telemetry:StateRoot"] = State };
         if (configSpool is not null) values["Telemetry:SpoolRoot"] = configSpool;
-        Service = new TelemetryService(index ?? new TelemetryMemoryIndex(), new ConfigurationBuilder().AddInMemoryCollection(values).Build(), clock);
+        Service = new TelemetryService(
+            index ?? new TelemetryMemoryIndex(),
+            new ConfigurationBuilder().AddInMemoryCollection(values).Build(),
+            clock ?? CopyClock
+        );
         parts.Context.Setup(x => x.Get()).Returns(() => parts.Servers);
         parts.Context.Setup(x => x.Replace(It.IsAny<DomainGameServer>())).Returns(Task.CompletedTask);
         parts.Logger.Setup(x => x.LogWarning(It.IsAny<string>())).Callback<string>(Logs.Add);
@@ -160,6 +165,11 @@ internal sealed class TelemetryFixSupport : IDisposable
     {
         var escaped = text.Replace("\\", "\\\\");
         return Directory.Exists(State) && Directory.GetFiles(State, "*.json").Any(path => File.ReadAllText(path).Contains(escaped, StringComparison.Ordinal));
+    }
+
+    private sealed class CopyClockProvider : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => new(Started.AddDays(1), TimeSpan.Zero);
     }
 
     public void Dispose()

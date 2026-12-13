@@ -116,9 +116,14 @@ internal static class TelemetryPendingCopy
                 return;
             }
         }
-        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+        catch (OperationCanceledException)
         {
-            Refuse(warn, "unreadable " + source);
+            throw;
+        }
+        catch (Exception exception)
+        {
+            if (exception is UnauthorizedAccessException or IOException) Refuse(warn, "unreadable " + source);
+            else warn?.Invoke(exception);
             TelemetryQuarantine.MoveIfAged(service, record, spool, source, warn);
             return;
         }

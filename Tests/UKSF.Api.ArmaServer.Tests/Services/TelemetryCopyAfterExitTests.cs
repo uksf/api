@@ -220,7 +220,8 @@ public sealed class TelemetryCopyAfterExitTests : GameServerProcessManagerTestBa
                                                   ["Telemetry:SpoolRoot"] = host.Spool
                                               }
                                           )
-                                          .Build()
+                                          .Build(),
+                TelemetryFixSupport.CopyClock
             );
             Ambient.Value = host;
             return host.Service;

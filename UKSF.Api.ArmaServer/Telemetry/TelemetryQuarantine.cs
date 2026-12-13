@@ -11,10 +11,12 @@ internal static class TelemetryQuarantine
             var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(resolved));
             if (parent is null) throw new IOException("Spool root has no parent");
             var quarantine = Path.Combine(parent, "telemetry-quarantine");
-            if (TelemetryPaths.Overlap(quarantine, spool)) throw new IOException("Quarantine overlaps the spool root: " + quarantine);
+            service.NoteSpool(spool);
+            RefuseOverlap(service, quarantine);
             Directory.CreateDirectory(quarantine);
-            if (TelemetryPaths.Overlap(quarantine, spool)) throw new IOException("Quarantine overlaps the spool root: " + quarantine);
+            RefuseOverlap(service, quarantine);
             var destination = Path.Combine(quarantine, record.ServerId + "-" + record.Slot + "-" + record.LaunchId + "-" + Guid.NewGuid().ToString("N"));
+            RefuseOverlap(service, destination);
             Directory.Move(source, destination);
             record.Copied = true;
             service.Launches.Save(record);
@@ -24,5 +26,10 @@ internal static class TelemetryQuarantine
         {
             warn?.Invoke(new IOException("Failed to quarantine telemetry launch " + record.LaunchId, exception));
         }
+    }
+
+    private static void RefuseOverlap(TelemetryService service, string path)
+    {
+        if (service.OverlapsProtected(path)) throw new IOException("Quarantine overlaps a protected root: " + path);
     }
 }

@@ -34,7 +34,8 @@ public class TelemetryCopyTests : IDisposable
                                               ["Telemetry:SpoolRoot"] = _spool
                                           }
                                       )
-                                      .Build()
+                                      .Build(),
+            UKSF.Api.ArmaServer.Tests.Services.TelemetryFixSupport.CopyClock
         );
 
     [Fact]
