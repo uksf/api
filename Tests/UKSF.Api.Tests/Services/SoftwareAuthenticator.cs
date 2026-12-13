@@ -68,10 +68,10 @@ public sealed class SoftwareAuthenticator(string rpId, string origin)
         );
     }
 
-    public string Assert(string optionsJson, Func<byte[], byte[]> tamperSignature = null)
+    public string Assert(string optionsJson, Func<byte[], byte[]> tamperSignature = null, string assertionOrigin = null)
     {
         var options = JsonNode.Parse(optionsJson)!;
-        var clientData = ClientData("webauthn.get", options["challenge"]!.GetValue<string>());
+        var clientData = ClientData("webauthn.get", options["challenge"]!.GetValue<string>(), assertionOrigin);
         _counter++;
         var authenticatorData = AuthenticatorData(0x05);
         var signature = _key.SignData(
@@ -109,14 +109,14 @@ public sealed class SoftwareAuthenticator(string rpId, string origin)
         return SHA256.HashData(Encoding.UTF8.GetBytes(rpId)).Append(flags).Concat(counter).ToArray();
     }
 
-    private byte[] ClientData(string type, string challenge)
+    private byte[] ClientData(string type, string challenge, string clientOrigin = null)
     {
         return JsonSerializer.SerializeToUtf8Bytes(
             new
             {
                 type,
                 challenge,
-                origin,
+                origin = clientOrigin ?? origin,
                 crossOrigin = false
             }
         );
