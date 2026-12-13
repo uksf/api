@@ -48,6 +48,24 @@ public sealed class TelemetryCleanupStateTests : TelemetryAgedTestBase
         warnings.Should().Contain(x => x.Message.Contains("holding another spool", StringComparison.Ordinal));
     }
 
+    [Theory]
+    [InlineData("{\"ServerId\":\"s2\",\"SpoolRo")]
+    [InlineData("null")]
+    public async Task UnusableLaunchRecord_RefusesDeletion(string body)
+    {
+        using var support = Open(new MovableClock(Now));
+        var (record, folder, _) = TelemetryAgedLaunchTests.Plant(support, "dedi", Now.UtcDateTime.AddDays(-4), true);
+        var canary = TelemetryCleanupBoundaryTests.Canary(Path.Combine(folder, "other-spool"));
+        File.WriteAllText(Path.Combine(support.State, "broken.json"), body);
+        var warnings = new List<Exception>();
+
+        await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
+
+        File.ReadAllText(canary).Should().Be("live");
+        support.Service.Launches.All().Single(x => x.LaunchId == record.LaunchId).Copied.Should().BeFalse();
+        warnings.Should().Contain(x => x.Message.Contains("launch state incomplete", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task OldSpoolThatEnclosesTheCurrentSpool_DoesNotBlockCleanup()
     {

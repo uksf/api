@@ -69,10 +69,10 @@ public sealed class TelemetryLaunchStore(string stateRoot)
                 try
                 {
                     var record = JsonSerializer.Deserialize<TelemetryLaunchRecord>(File.ReadAllText(path));
-                    if (record is not null) records.Add(record);
+                    if (record is null) complete = false;
+                    else records.Add(record);
                 }
-                catch (JsonException) { }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
                 {
                     complete = false;
                 }

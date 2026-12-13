@@ -96,7 +96,7 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
     }
 
     [Fact]
-    public async Task BadRecordBesideGood_DoesNotStopTheGoodRecord()
+    public async Task BadRecordBesideGood_ArchivesTheGoodRecordButKeepsItsFolder()
     {
         var body = Body("good");
         var service = Service(new TelemetryMemoryIndex());
@@ -107,7 +107,8 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
         await Copy(service);
 
         ReadStored(body).Should().Be(body);
-        Reload(service, "good-launch").Copied.Should().BeTrue();
+        Reload(service, "good-launch").Ingested.Should().BeTrue();
+        Reload(service, "good-launch").Copied.Should().BeFalse();
         File.ReadAllText(Path.Combine(State, "broken.json")).Should().Be("{");
     }
 
