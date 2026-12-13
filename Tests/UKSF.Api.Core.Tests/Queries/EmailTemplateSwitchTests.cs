@@ -94,6 +94,9 @@ public class EmailTemplateSwitchTests
         var confirm = await RenderNew("AccountConfirmation", new Dictionary<string, string> { { "code", "6758a3f1c2e94b0d1a7f3e52" } });
 
         reset.Should().Contain("Reset your password");
+        reset.Should().Contain(".card { background:#1a1814 !important; border-color:rgba(255,240,210,.08) !important; }");
+        reset.Should().Contain("@media screen and (max-width: 480px)");
+        reset.Should().Contain(".content { padding:28px 20px 28px !important; }");
         reset.Should().Contain("We received a request to reset the password");
         reset.Should().Contain("Choose a new password");
         reset.Should().Contain("href=\"https://uk-sf.co.uk/login?reset=6758a3f1c2e94b0d1a7f3e52\"");
