@@ -69,6 +69,22 @@ public class PasskeyServiceTests
     }
 
     [Fact]
+    public void Registration_options_use_configured_rp_id()
+    {
+        var context = new Mock<IPasskeyContext>();
+        context.Setup(x => x.Get(It.IsAny<Func<DomainPasskey, bool>>())).Returns(new List<DomainPasskey>());
+        var service = new PasskeyService(
+            context.Object,
+            new PasskeyFlowStore(TimeProvider.System),
+            new AppSettings { WebUrl = "https://dev.uk-sf.co.uk", Passkeys = new AppSettings.PasskeysConfig { RpId = "uk-sf.co.uk" } }
+        );
+
+        var options = JsonDocument.Parse(ToJson(service.CreateRegistrationOptions(_accountId, "test@test.com", "Test User"))).RootElement;
+
+        options.GetProperty("options").GetProperty("rp").GetProperty("id").GetString().Should().Be("uk-sf.co.uk");
+    }
+
+    [Fact]
     public async Task Registers_then_signs_in_with_a_passkey()
     {
         var passkey = await Register();

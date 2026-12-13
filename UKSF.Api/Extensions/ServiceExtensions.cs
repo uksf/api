@@ -71,6 +71,7 @@ public static class ServiceExtensions
         private IServiceCollection AddServices()
         {
             return services.AddSingleton<IBotDetectionService, BotDetectionService>()
+                           .AddSingleton(new ConnectOriginStore(TimeProvider.System))
                            .AddSingleton(new PasskeyFlowStore(TimeProvider.System))
                            .AddSingleton<IPasskeyService, PasskeyService>()
                            .AddSingleton<IAnalyticsRateLimiter, AnalyticsRateLimiter>()
