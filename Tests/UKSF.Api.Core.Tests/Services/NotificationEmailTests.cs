@@ -32,7 +32,14 @@ public class NotificationEmailTests
         var notification = new DomainNotification
         {
             Kind = NotificationKind.Recruitment,
-            Detail = "You have been assigned as an Applicant and promoted to Candidate because you were entered into the recruitment process",
+            Change = new NotificationChange
+            {
+                Role = "Applicant",
+                RoleAction = NotificationChange.Assigned,
+                Rank = "Candidate",
+                RankAction = NotificationChange.Promoted,
+                Reason = "you were entered into the recruitment process"
+            },
             Message =
                 "You have been assigned as an Applicant and promoted to Candidate because you were entered into the recruitment process. Please change your TeamSpeak and Arma name to Cdt.Mercer.T",
             Quote = "Change your TeamSpeak and Arma name to Cdt.Mercer.T"

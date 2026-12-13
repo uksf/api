@@ -20,25 +20,30 @@ public partial class CommandRequestCompletionService
                         {
                             Owner = request.Recipient,
                             Message = "You have been unassigned from all chain of command positions in all units",
-                            Detail = "You have been unassigned from all chain of command positions in all units",
                             Icon = Icons.Demotion,
-                            Kind = NotificationKind.AssignmentChanged
+                            Kind = NotificationKind.AssignmentChanged,
+                            Change = new NotificationChange { PositionAction = NotificationChange.Cleared }
                         }
                     );
                 }
                 else
                 {
                     var position = await assignmentService.UnassignUnitChainOfCommandPosition(request.Recipient, request.Value);
-                    var message =
-                        $"You have been unassigned as {AvsAn.Query(position).Article} {position} in {unitsService.GetChainString(unitsContext.GetSingle(request.Value))}";
+                    var unit = unitsService.GetChainString(unitsContext.GetSingle(request.Value));
+                    var message = $"You have been unassigned as {AvsAn.Query(position).Article} {position} in {unit}";
                     notificationsService.Add(
                         new DomainNotification
                         {
                             Owner = request.Recipient,
                             Message = message,
-                            Detail = message,
                             Icon = Icons.Demotion,
-                            Kind = NotificationKind.AssignmentChanged
+                            Kind = NotificationKind.AssignmentChanged,
+                            Change = new NotificationChange
+                            {
+                                Position = position,
+                                PositionAction = NotificationChange.Unassigned,
+                                Unit = unit
+                            }
                         }
                     );
                 }
@@ -46,16 +51,21 @@ public partial class CommandRequestCompletionService
             else
             {
                 await assignmentService.AssignUnitChainOfCommandPosition(request.Recipient, request.Value, request.SecondaryValue);
-                var message =
-                    $"You have been assigned as {AvsAn.Query(request.SecondaryValue).Article} {request.SecondaryValue} in {unitsService.GetChainString(unitsContext.GetSingle(request.Value))}";
+                var unit = unitsService.GetChainString(unitsContext.GetSingle(request.Value));
+                var message = $"You have been assigned as {AvsAn.Query(request.SecondaryValue).Article} {request.SecondaryValue} in {unit}";
                 notificationsService.Add(
                     new DomainNotification
                     {
                         Owner = request.Recipient,
                         Message = message,
-                        Detail = message,
                         Icon = Icons.Promotion,
-                        Kind = NotificationKind.AssignmentChanged
+                        Kind = NotificationKind.AssignmentChanged,
+                        Change = new NotificationChange
+                        {
+                            Position = request.SecondaryValue,
+                            PositionAction = NotificationChange.Assigned,
+                            Unit = unit
+                        }
                     }
                 );
             }

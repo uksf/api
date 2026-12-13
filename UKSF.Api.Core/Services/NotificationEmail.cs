@@ -1,4 +1,6 @@
 using System.Net;
+using System.Text;
+using AvsAnLib;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 
@@ -69,13 +71,116 @@ public static class NotificationEmail
                 $"Your review on {detail} for {subject} was overridden by {actor}",
             NotificationKind.ReviewNoLongerNeeded when subject != null && notification.Detail == "LOA" =>
                 $"Your review for {subject}’s LOA is no longer needed because they deleted their LOA",
-            NotificationKind.Membership when subject != null && actor != null => $"{subject}’s membership was reinstated by {actor}",
-            NotificationKind.Application => ApplicationSentence(actor, subject, notification.Detail),
-            NotificationKind.AssignmentChanged or NotificationKind.Recruitment or NotificationKind.MedicAttachment or NotificationKind.Test => detail,
-            _ => null
+            NotificationKind.Membership when subject != null && actor != null  => $"{subject}’s membership was reinstated by {actor}",
+            NotificationKind.Application                                       => ApplicationSentence(actor, subject, notification.Detail),
+            NotificationKind.AssignmentChanged or NotificationKind.Recruitment => AssignmentSentence(notification.Change),
+            NotificationKind.MedicAttachment                                   => MedicSentence(actor, notification.Change),
+            NotificationKind.Test                                              => detail,
+            _                                                                  => null
         };
         return sentence ?? Encode(notification.Message ?? "");
     }
+
+    private static string AssignmentSentence(NotificationChange change)
+    {
+        if (change == null)
+        {
+            return null;
+        }
+
+        if (change.PositionAction == NotificationChange.Cleared)
+        {
+            return "You have been unassigned from all chain of command positions in all units";
+        }
+
+        if (change.PositionAction is NotificationChange.Assigned or NotificationChange.Unassigned && change.Position != null && change.Unit != null)
+        {
+            var verb = change.PositionAction == NotificationChange.Assigned ? "assigned" : "unassigned";
+            return $"You have been {verb} as {Article(change.Position)} {Encode(change.Position)} in {Encode(change.Unit)}";
+        }
+
+        var sentence = new StringBuilder();
+        var started = false;
+        if (change.UnitAction == NotificationChange.Transferred && change.Unit != null)
+        {
+            sentence.Append($"You have been transferred to {Encode(change.Unit)}");
+            started = true;
+        }
+        else if (change.UnitAction == NotificationChange.Removed && change.Unit != null)
+        {
+            sentence.Append($"You have been removed from {Encode(change.Unit)}");
+            started = true;
+        }
+
+        if (change.RoleAction == NotificationChange.Assigned && change.Role != null)
+        {
+            sentence.Append(
+                started ? $" as {Article(change.Role)} {Encode(change.Role)}" : $"You have been assigned as {Article(change.Role)} {Encode(change.Role)}"
+            );
+            started = true;
+        }
+        else if (change.RoleAction == NotificationChange.Unassigned && change.Role != null)
+        {
+            sentence.Append(
+                started
+                    ? $" and unassigned as {Article(change.Role)} {Encode(change.Role)}"
+                    : $"You have been unassigned as {Article(change.Role)} {Encode(change.Role)}"
+            );
+            started = true;
+        }
+        else if (change.RoleAction == NotificationChange.Cleared)
+        {
+            sentence.Append(started ? " and unassigned from your role" : "You have been unassigned from your role");
+            started = true;
+        }
+
+        if (change.RankAction == NotificationChange.Promoted && change.Rank != null)
+        {
+            sentence.Append(started ? $" and promoted to {Encode(change.Rank)}" : $"You have been promoted to {Encode(change.Rank)}");
+            started = true;
+        }
+        else if (change.RankAction == NotificationChange.Demoted && change.Rank != null)
+        {
+            sentence.Append(started ? $" and demoted to {Encode(change.Rank)}" : $"You have been demoted to {Encode(change.Rank)}");
+            started = true;
+        }
+        else if (change.RankAction == NotificationChange.Removed && change.Rank != null)
+        {
+            sentence.Append(started ? $" and demoted from {Encode(change.Rank)}" : $"You have been demoted from {Encode(change.Rank)}");
+            started = true;
+        }
+
+        if (!started)
+        {
+            return null;
+        }
+
+        if (!string.IsNullOrEmpty(change.Reason))
+        {
+            sentence.Append($" because {Encode(change.Reason)}");
+        }
+
+        return sentence.ToString();
+    }
+
+    private static string MedicSentence(string actor, NotificationChange change)
+    {
+        if (change?.MedicAction == NotificationChange.Attached && change.Troop != null)
+        {
+            return $"You have been attached as a medic to {Encode(change.Troop)}";
+        }
+
+        if (change?.MedicAction == NotificationChange.Removed && change.Troop != null && change.Trigger != null)
+        {
+            return actor == null
+                ? $"Your medic attachment to {Encode(change.Troop)} was removed ({Encode(change.Trigger)})"
+                : $"{actor}'s medic attachment to {Encode(change.Troop)} was removed ({Encode(change.Trigger)})";
+        }
+
+        return null;
+    }
+
+    private static string Article(string value) => Encode(AvsAn.Query(value).Article);
 
     private static string ApplicationSentence(string actor, string subject, string detail)
     {

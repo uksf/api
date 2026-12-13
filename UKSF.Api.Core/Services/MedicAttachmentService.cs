@@ -33,8 +33,8 @@ public class MedicAttachmentService(
         await accountContext.Update(accountId, x => x.AttachedTroop, null);
         logger.LogAudit($"Medic attachment for {actor} to {troopName} removed ({trigger})");
 
-        Notify(account.Id, $"Your medic attachment to {troopName} was removed ({trigger})");
-        NotifyCommanders(account, troop, $"{actor}'s medic attachment to {troopName} was removed ({trigger})", actor);
+        Notify(account.Id, $"Your medic attachment to {troopName} was removed ({trigger})", troopName, trigger);
+        NotifyCommanders(account, troop, $"{actor}'s medic attachment to {troopName} was removed ({trigger})", actor, troopName, trigger);
         return true;
     }
 
@@ -57,18 +57,18 @@ public class MedicAttachmentService(
         return reviewers;
     }
 
-    private void NotifyCommanders(DomainAccount account, DomainUnit troop, string message, string actor)
+    private void NotifyCommanders(DomainAccount account, DomainUnit troop, string message, string actor, string troopName, string trigger)
     {
         var sfmUnit = unitsContext.GetSingle(x => x.Name == account.UnitAssignment);
         foreach (var commanderId in new[] { sfmUnit?.ChainOfCommand?.First, troop?.ChainOfCommand?.First }
                                     .Where(x => !string.IsNullOrEmpty(x) && x != account.Id)
                                     .Distinct())
         {
-            Notify(commanderId, message, actor);
+            Notify(commanderId, message, troopName, trigger, actor);
         }
     }
 
-    private void Notify(string owner, string message, string actor = null)
+    private void Notify(string owner, string message, string troop, string trigger, string actor = null)
     {
         notificationsService.Add(
             new DomainNotification
@@ -76,10 +76,15 @@ public class MedicAttachmentService(
                 Owner = owner,
                 Icon = Icons.MedicAttachment,
                 Message = message,
-                Detail = message,
                 Link = "/units",
                 Kind = NotificationKind.MedicAttachment,
-                Actor = actor
+                Actor = actor,
+                Change = new NotificationChange
+                {
+                    Troop = troop,
+                    MedicAction = NotificationChange.Removed,
+                    Trigger = trigger
+                }
             }
         );
     }

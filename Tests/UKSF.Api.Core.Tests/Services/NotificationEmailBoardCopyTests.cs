@@ -31,22 +31,7 @@ public class NotificationEmailBoardCopyTests
         "LOA",
         "Your review for <b class=\"nm\">Bob</b>’s LOA is no longer needed because they deleted their LOA"
     )]
-    [InlineData(
-        NotificationKind.AssignmentChanged,
-        null,
-        null,
-        "You have been transferred to Air Troop as a Rifleman",
-        "You have been transferred to Air Troop as a Rifleman"
-    )]
-    [InlineData(NotificationKind.Recruitment, null, null, "You have been assigned as an Applicant", "You have been assigned as an Applicant")]
     [InlineData(NotificationKind.Application, "Alice", "Bob", "accepted", "<b class=\"nm\">Bob</b>’s application was accepted by <b class=\"nm\">Alice</b>")]
-    [InlineData(
-        NotificationKind.MedicAttachment,
-        null,
-        null,
-        "You have been attached as a medic to Air Troop",
-        "You have been attached as a medic to Air Troop"
-    )]
     [InlineData(NotificationKind.Membership, "Alice", "Bob", null, "<b class=\"nm\">Bob</b>’s membership was reinstated by <b class=\"nm\">Alice</b>")]
     [InlineData(NotificationKind.Test, null, null, "This comment is a test", "This comment is a test")]
     public void Structured_sentence_uses_board_copy(NotificationKind kind, string actor, string subject, string detail, string expected)

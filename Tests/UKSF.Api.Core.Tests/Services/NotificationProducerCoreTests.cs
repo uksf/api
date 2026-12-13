@@ -44,9 +44,61 @@ public class NotificationProducerCoreTests
         var result = await subject.UpdateUnitRankAndRole("member1", rankString: "Corporal");
 
         result.Kind.Should().Be(NotificationKind.AssignmentChanged);
-        result.Detail.Should().Be("You have been promoted to Corporal");
+        result.Detail.Should().BeNull();
+        result.Change.Rank.Should().Be("Corporal");
+        result.Change.RankAction.Should().Be(NotificationChange.Promoted);
         result.Quote.Should().Be("Change your TeamSpeak and Arma name to Cpl.J.Doe");
         result.Message.Should().Be("You have been promoted to Corporal. Please change your TeamSpeak and Arma name to Cpl.J.Doe");
+        NotificationEmail.Sentence(result).Should().Be("You have been promoted to Corporal");
+    }
+
+    [Fact]
+    public async Task Recruitment_fills_role_rank_and_reason_and_keeps_the_message()
+    {
+        var accounts = new Mock<IAccountContext>();
+        accounts.Setup(x => x.GetSingle("member1"))
+        .Returns(
+            new DomainAccount
+            {
+                Id = "member1",
+                Firstname = "Tom",
+                Lastname = "Mercer"
+            }
+        );
+        var names = new Mock<IDisplayNameService>();
+        names.Setup(x => x.GetDisplayName("member1")).Returns("Cdt.Mercer.T");
+        var subject = new AssignmentService(
+            accounts.Object,
+            new Mock<IUnitsContext>().Object,
+            new Mock<IServiceRecordService>().Object,
+            new Mock<IRanksService>().Object,
+            new Mock<IUnitsService>().Object,
+            new Mock<IChainOfCommandService>().Object,
+            names.Object,
+            new Mock<IEventBus>().Object
+        );
+
+        var result = await subject.UpdateUnitRankAndRole(
+            "member1",
+            role: "Applicant",
+            rankString: "Candidate",
+            reason: "you were entered into the recruitment process"
+        );
+        result.Kind = NotificationKind.Recruitment;
+
+        result.Detail.Should().BeNull();
+        result.Change.Role.Should().Be("Applicant");
+        result.Change.RoleAction.Should().Be(NotificationChange.Assigned);
+        result.Change.Rank.Should().Be("Candidate");
+        result.Change.RankAction.Should().Be(NotificationChange.Promoted);
+        result.Change.Reason.Should().Be("you were entered into the recruitment process");
+        result.Message.Should()
+              .Be(
+                  "You have been assigned as an Applicant and promoted to Candidate because you were entered into the recruitment process. Please change your TeamSpeak and Arma name to Cdt.Mercer.T"
+              );
+        NotificationEmail.Sentence(result)
+                         .Should()
+                         .Be("You have been assigned as an Applicant and promoted to Candidate because you were entered into the recruitment process");
     }
 
     [Fact]
@@ -103,12 +155,19 @@ public class NotificationProducerCoreTests
 
         self.Kind.Should().Be(NotificationKind.MedicAttachment);
         self.Actor.Should().BeNull();
-        self.Detail.Should().Be("Your medic attachment to Air Troop was removed (left the unit)");
+        self.Detail.Should().BeNull();
+        self.Change.Troop.Should().Be("Air Troop");
+        self.Change.MedicAction.Should().Be(NotificationChange.Removed);
+        self.Change.Trigger.Should().Be("left the unit");
         self.Message.Should().Be("Your medic attachment to Air Troop was removed (left the unit)");
+        NotificationEmail.Sentence(self).Should().Be("Your medic attachment to Air Troop was removed (left the unit)");
         commander.Kind.Should().Be(NotificationKind.MedicAttachment);
         commander.Actor.Should().Be("Cpl.Mercer.T");
-        commander.Detail.Should().Be("Cpl.Mercer.T's medic attachment to Air Troop was removed (left the unit)");
+        commander.Detail.Should().BeNull();
+        commander.Change.Troop.Should().Be("Air Troop");
+        commander.Change.Trigger.Should().Be("left the unit");
         commander.Message.Should().Be("Cpl.Mercer.T's medic attachment to Air Troop was removed (left the unit)");
+        NotificationEmail.Sentence(commander).Should().Be("<b class=\"nm\">Cpl.Mercer.T</b>'s medic attachment to Air Troop was removed (left the unit)");
     }
 
     [Fact]

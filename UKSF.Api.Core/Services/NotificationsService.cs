@@ -87,6 +87,7 @@ public class NotificationsService(
             notification.Subject = objectIdConversionService.ConvertObjectIds(notification.Subject);
             notification.Detail = objectIdConversionService.ConvertObjectIds(notification.Detail);
             notification.Quote = objectIdConversionService.ConvertObjectIds(notification.Quote);
+            ConvertChange(notification.Change);
             var account = accountContext.GetSingle(notification.Owner);
             if (account is null || account.MembershipState == MembershipState.Discharged)
             {
@@ -106,6 +107,22 @@ public class NotificationsService(
         {
             logger.LogError(exception);
         }
+    }
+
+    private void ConvertChange(NotificationChange change)
+    {
+        if (change == null)
+        {
+            return;
+        }
+
+        change.Unit = objectIdConversionService.ConvertObjectIds(change.Unit);
+        change.Role = objectIdConversionService.ConvertObjectIds(change.Role);
+        change.Rank = objectIdConversionService.ConvertObjectIds(change.Rank);
+        change.Reason = objectIdConversionService.ConvertObjectIds(change.Reason);
+        change.Position = objectIdConversionService.ConvertObjectIds(change.Position);
+        change.Troop = objectIdConversionService.ConvertObjectIds(change.Troop);
+        change.Trigger = objectIdConversionService.ConvertObjectIds(change.Trigger);
     }
 
     private async Task SendEmailNotification(DomainAccount account, Dictionary<string, string> substitutions)

@@ -106,15 +106,16 @@ public partial class CommandRequestCompletionService(
         {
             var unit = unitsContext.GetSingle(request.Value);
             await assignmentService.UnassignUnit(request.Recipient, unit.Id);
-            var message = $"You have been removed from {unitsService.GetChainString(unit)}";
+            var chain = unitsService.GetChainString(unit);
+            var message = $"You have been removed from {chain}";
             notificationsService.Add(
                 new DomainNotification
                 {
                     Owner = request.Recipient,
                     Message = message,
-                    Detail = message,
                     Icon = Icons.Demotion,
-                    Kind = NotificationKind.AssignmentChanged
+                    Kind = NotificationKind.AssignmentChanged,
+                    Change = new NotificationChange { Unit = chain, UnitAction = NotificationChange.Removed }
                 }
             );
         }
@@ -167,7 +168,8 @@ public partial class CommandRequestCompletionService(
             else
             {
                 var troop = unitsContext.GetSingle(request.Value);
-                var message = $"You have been attached as a medic to {troop?.Name ?? "a troop"}";
+                var troopName = troop?.Name ?? "a troop";
+                var message = $"You have been attached as a medic to {troopName}";
                 await accountContext.Update(request.Recipient, x => x.AttachedTroop, request.Value);
                 notificationsService.Add(
                     new DomainNotification
@@ -175,9 +177,9 @@ public partial class CommandRequestCompletionService(
                         Owner = request.Recipient,
                         Icon = Icons.MedicAttachment,
                         Message = message,
-                        Detail = message,
                         Link = "/units",
-                        Kind = NotificationKind.MedicAttachment
+                        Kind = NotificationKind.MedicAttachment,
+                        Change = new NotificationChange { Troop = troopName, MedicAction = NotificationChange.Attached }
                     }
                 );
             }

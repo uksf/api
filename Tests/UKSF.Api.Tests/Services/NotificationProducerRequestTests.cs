@@ -157,7 +157,10 @@ public class NotificationProducerRequestTests
 
         sent.Single().Kind.Should().Be(NotificationKind.AssignmentChanged);
         sent.Single().Message.Should().Be("You have been removed from Air Troop, Sabre Squadron, UKSF");
-        sent.Single().Detail.Should().Be("You have been removed from Air Troop, Sabre Squadron, UKSF");
+        sent.Single().Detail.Should().BeNull();
+        sent.Single().Change.Unit.Should().Be("Air Troop, Sabre Squadron, UKSF");
+        sent.Single().Change.UnitAction.Should().Be(NotificationChange.Removed);
+        NotificationEmail.Sentence(sent.Single()).Should().Be("You have been removed from Air Troop, Sabre Squadron, UKSF");
         unitsService.Verify(x => x.GetChainString(unit), Times.Once);
 
         sent.Clear();
@@ -168,8 +171,11 @@ public class NotificationProducerRequestTests
 
         sent.Single().Kind.Should().Be(NotificationKind.MedicAttachment);
         sent.Single().Message.Should().Be("You have been attached as a medic to Air Troop");
-        sent.Single().Detail.Should().Be("You have been attached as a medic to Air Troop");
+        sent.Single().Detail.Should().BeNull();
+        sent.Single().Change.Troop.Should().Be("Air Troop");
+        sent.Single().Change.MedicAction.Should().Be(NotificationChange.Attached);
         sent.Single().Link.Should().Be("/units");
+        NotificationEmail.Sentence(sent.Single()).Should().Be("You have been attached as a medic to Air Troop");
 
         sent.Clear();
         request.Type = CommandRequestType.ChainOfCommandPosition;
@@ -179,6 +185,8 @@ public class NotificationProducerRequestTests
 
         sent.Single().Kind.Should().Be(NotificationKind.AssignmentChanged);
         sent.Single().Message.Should().Be("You have been unassigned from all chain of command positions in all units");
+        sent.Single().Change.PositionAction.Should().Be(NotificationChange.Cleared);
+        NotificationEmail.Sentence(sent.Single()).Should().Be("You have been unassigned from all chain of command positions in all units");
     }
 
     [Fact]
