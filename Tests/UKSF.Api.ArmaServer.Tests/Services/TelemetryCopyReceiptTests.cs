@@ -109,7 +109,14 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
         ReadStored(body).Should().Be(body);
         Reload(service, "good-launch").Ingested.Should().BeTrue();
         Reload(service, "good-launch").Copied.Should().BeFalse();
-        File.ReadAllText(Path.Combine(State, "broken.json")).Should().Be("{");
+        Directory.Exists(Path.Combine(Spool, "s1", "dedi", "good-launch")).Should().BeTrue();
+
+        File.Delete(Path.Combine(State, "broken.json"));
+        await Copy(service);
+
+        Reload(service, "good-launch").Copied.Should().BeTrue();
+        Directory.Exists(Path.Combine(Spool, "s1", "dedi", "good-launch")).Should().BeFalse();
+        ReadStored(body).Should().Be(body);
     }
 
     [Fact]

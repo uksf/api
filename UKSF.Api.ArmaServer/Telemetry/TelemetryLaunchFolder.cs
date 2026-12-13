@@ -67,6 +67,8 @@ internal static class TelemetryLaunchFolder
             if (!TelemetryPaths.LexicalUnder(root, target)) return "outside the spool";
             if (Linked(root, target)) return "behind a link";
             if (TelemetryPaths.Overlap(service.Archive, target)) return "overlapping the archive";
+            var unusable = service.Launches.FirstUnusable();
+            if (unusable is not null) return "launch state incomplete at " + unusable;
             var spools = service.KnownSpools();
             if (spools is null) return "launch state incomplete";
             if (spools.Any(other => TelemetryPaths.Within(target, other))) return "holding another spool";

@@ -42,7 +42,7 @@ public sealed class TelemetryLaunchStore(string stateRoot)
     public bool HasPending()
     {
         var listing = Read();
-        if (!listing.Complete) return true;
+        if (listing.Unusable is not null) return true;
         foreach (var record in listing.Records)
             if (!record.Copied)
                 return true;
@@ -54,35 +54,37 @@ public sealed class TelemetryLaunchStore(string stateRoot)
     public IReadOnlyList<TelemetryLaunchRecord> AllOrNull()
     {
         var listing = Read();
-        return listing.Complete ? listing.Records : null;
+        return listing.Unusable is null ? listing.Records : null;
     }
 
-    private (List<TelemetryLaunchRecord> Records, bool Complete) Read()
+    public string FirstUnusable() => Read().Unusable;
+
+    private (List<TelemetryLaunchRecord> Records, string Unusable) Read()
     {
         try
         {
-            if (!Listable(out var missing)) return missing ? ([], true) : ([], false);
+            if (!Listable(out var missing)) return missing ? ([], null) : ([], stateRoot);
             var records = new List<TelemetryLaunchRecord>();
-            var complete = true;
+            string unusable = null;
             foreach (var path in Directory.GetFiles(stateRoot, "*.json"))
             {
                 try
                 {
                     var record = JsonSerializer.Deserialize<TelemetryLaunchRecord>(File.ReadAllText(path));
-                    if (record is null) complete = false;
+                    if (record is null) unusable ??= path;
                     else records.Add(record);
                 }
                 catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
                 {
-                    complete = false;
+                    unusable ??= path;
                 }
             }
 
-            return (records, complete);
+            return (records, unusable);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return ([], false);
+            return ([], stateRoot);
         }
     }
 

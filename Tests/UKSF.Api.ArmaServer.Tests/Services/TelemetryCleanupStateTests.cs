@@ -63,7 +63,8 @@ public sealed class TelemetryCleanupStateTests : TelemetryAgedTestBase
 
         File.ReadAllText(canary).Should().Be("live");
         support.Service.Launches.All().Single(x => x.LaunchId == record.LaunchId).Copied.Should().BeFalse();
-        warnings.Should().Contain(x => x.Message.Contains("launch state incomplete", StringComparison.Ordinal));
+        warnings.Should()
+                .Contain(x => x.Message.Contains("launch state incomplete at " + Path.Combine(support.State, "broken.json"), StringComparison.Ordinal));
     }
 
     [Fact]
