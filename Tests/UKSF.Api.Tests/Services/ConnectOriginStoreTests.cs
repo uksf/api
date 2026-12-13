@@ -39,6 +39,15 @@ public class ConnectOriginStoreTests
     }
 
     [Fact]
+    public void BlankWebUrlFallsBackToRedirectUrl()
+    {
+        var settings = new AppSettings { WebUrl = "", RedirectUrl = "http://localhost:4200" };
+        var store = new ConnectOriginStore(TimeProvider.System);
+
+        store.Take(new DefaultHttpContext(), settings, "discord", "unknown-token").Should().Be("http://localhost:4200");
+    }
+
+    [Fact]
     public void TransactionRequiresItsBrowserCookie()
     {
         var store = new ConnectOriginStore(TimeProvider.System);

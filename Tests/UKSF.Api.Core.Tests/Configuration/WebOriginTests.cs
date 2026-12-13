@@ -95,8 +95,18 @@ public class WebOriginTests
     public void IdnHomograph_IsNotTheAsciiHost()
     {
         WebOrigin.TryCanonicalise("https://new.uk-sf.c\u043e.uk", out var origin).Should().BeTrue();
-        origin.Should().Be("https://new.uk-sf.c\u043e.uk");
+        origin.Should().Be("https://new.uk-sf.xn--c-1tb.uk");
         origin.Should().NotBe("https://new.uk-sf.co.uk");
+    }
+
+    [Fact]
+    public void UnicodeHost_IsPunycode()
+    {
+        WebOrigin.TryCanonicalise("https://b\u00fccher.example", out var unicode).Should().BeTrue();
+        WebOrigin.TryCanonicalise("https://xn--bcher-kva.example", out var punycode).Should().BeTrue();
+
+        unicode.Should().Be("https://xn--bcher-kva.example");
+        punycode.Should().Be(unicode);
     }
 
     [Fact]

@@ -78,6 +78,11 @@ public class ConnectOriginStore(TimeProvider clock, int capacity = 10_000)
 
     private static string Fallback(AppSettings settings)
     {
+        if (string.IsNullOrWhiteSpace(settings.WebUrl))
+        {
+            return settings.RedirectUrl;
+        }
+
         if (!WebOrigin.TryCanonicalise(settings.WebUrl, out var origin))
         {
             throw new InvalidOperationException($"Invalid web origin '{settings.WebUrl}'.");
