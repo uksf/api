@@ -8,6 +8,7 @@ public class AppSettings
     public string ApiUrl { get; set; }
     public string RedirectUrl { get; set; }
     public string RedirectApiUrl { get; set; }
+    public FundingConfig Funding { get; set; }
     public ConnectionStringsConfig ConnectionStrings { get; set; }
     public SecretsConfig Secrets { get; set; }
 
@@ -31,6 +32,26 @@ public class AppSettings
         }
 
         return localFrontends.Concat(new[] { WebUrl, ApiUrl }.Where(url => !string.IsNullOrWhiteSpace(url)).Select(url => url.TrimEnd('/'))).ToArray();
+    }
+
+    public class FundingConfig
+    {
+        public const int DefaultMonthlyTargetPence = 10000;
+
+        public int MonthlyTargetPence { get; set; }
+        public string Receiver { get; set; }
+        public bool Sandbox { get; set; }
+        public string DonateUrl { get; set; }
+
+        public int TargetPence()
+        {
+            return MonthlyTargetPence > 0 ? MonthlyTargetPence : DefaultMonthlyTargetPence;
+        }
+
+        public bool HasReceiver()
+        {
+            return !string.IsNullOrWhiteSpace(Receiver);
+        }
     }
 
     public class ConnectionStringsConfig

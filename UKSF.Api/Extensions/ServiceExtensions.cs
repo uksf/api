@@ -54,7 +54,8 @@ public static class ServiceExtensions
                            .AddCachedContext<IDischargeContext, DischargeContext>()
                            .AddCachedContext<ILoaContext, LoaContext>()
                            .AddCachedContext<ICommentThreadContext, CommentThreadContext>()
-                           .AddContext<IBoardContext, BoardContext>();
+                           .AddContext<IBoardContext, BoardContext>()
+                           .AddContext<IFundingTransactionContext, FundingTransactionContext>();
         }
 
         private IServiceCollection AddEventHandlers()
@@ -83,6 +84,8 @@ public static class ServiceExtensions
                            .AddTransient<IPermissionsService, PermissionsService>()
                            .AddTransient<ICommentThreadService, CommentThreadService>()
                            .AddTransient<IBoardService, BoardService>()
+                           .AddSingleton<IPaypalIpnVerifier>(_ => new PaypalIpnVerifier(new SocketsHttpHandler()))
+                           .AddSingleton<IFundingService, FundingService>()
                            .AddTransient<IApplicationFunnelService, ApplicationFunnelService>()
                            .AddScoped<IDocumentFolderService, DocumentFolderService>()
                            .AddScoped<IDocumentService, DocumentService>()

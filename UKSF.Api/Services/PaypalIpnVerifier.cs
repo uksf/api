@@ -1,0 +1,40 @@
+using System.Net.Http.Headers;
+using System.Text;
+
+namespace UKSF.Api.Services;
+
+public interface IPaypalIpnVerifier
+{
+    Task<bool> IsVerified(string rawBody, bool sandbox);
+}
+
+public class PaypalIpnVerifier : IPaypalIpnVerifier
+{
+    public const string LiveUrl = "https://ipnpb.paypal.com/cgi-bin/webscr";
+    public const string SandboxUrl = "https://ipnpb.sandbox.paypal.com/cgi-bin/webscr";
+
+    private readonly HttpClient _client;
+
+    public PaypalIpnVerifier(HttpMessageHandler handler)
+    {
+        _client = new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(15) };
+    }
+
+    public async Task<bool> IsVerified(string rawBody, bool sandbox)
+    {
+        var payload = Encoding.Latin1.GetBytes("cmd=_notify-validate&" + rawBody);
+        using var content = new ByteArrayContent(payload);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/x-www-form-urlencoded");
+        using var request = new HttpRequestMessage(HttpMethod.Post, sandbox ? SandboxUrl : LiveUrl) { Content = content };
+        request.Headers.TryAddWithoutValidation("User-Agent", "UKSF-IPN");
+
+        using var response = await _client.SendAsync(request);
+        if (!response.IsSuccessStatusCode)
+        {
+            return false;
+        }
+
+        var text = (await response.Content.ReadAsStringAsync()).Trim();
+        return text == "VERIFIED";
+    }
+}
