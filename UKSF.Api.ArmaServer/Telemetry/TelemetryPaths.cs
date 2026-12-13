@@ -56,7 +56,7 @@ internal static class TelemetryPaths
         return full.Equals(parent, comparison) || LexicalUnder(root, path);
     }
 
-    private static string Resolve(string path)
+    internal static string Resolve(string path)
     {
         var full = Normalize(Path.GetFullPath(path));
         if (OperatingSystem.IsLinux()) return ResolvePhysical(full);

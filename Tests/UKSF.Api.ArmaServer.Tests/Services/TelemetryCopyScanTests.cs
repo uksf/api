@@ -19,7 +19,8 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
     {
         var spool = Path.Combine(Path.GetTempPath(), "prod-deny-" + Path.GetRandomFileName());
         using var support = Open(spool);
-        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Present, TelemetryFixSupport.Started, "boot-s1", 10);
+        var sight = new ProcessSighting(ProcessSight.Present, TelemetryFixSupport.Started, "boot-s1", 10);
+        OwnedProcesses.SightingReader.Value = _ => sight;
         var body = TelemetryFixSupport.Body("prod-deny");
         string producer = null;
         var passed = await support.Launch(
@@ -34,7 +35,7 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
             }
         );
         var folder = TelemetryFixSupport.LaunchFolder(passed, support.LastArgs);
-        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Absent);
+        sight = new ProcessSighting(ProcessSight.Absent);
         try
         {
             await new GameServerProcessManagerStartup(_mockContext.Object, support.Manager).StartAsync(CancellationToken.None);
@@ -51,6 +52,7 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
 
         await Wait(() => support.Archived(body), TimeSpan.FromSeconds(45));
 
+        support.Archived(body).Should().BeTrue(string.Join(" | ", support.Logs));
         support.ReadArchive(body).Should().Be(body);
         support.Service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeTrue();
         Directory.Exists(folder).Should().BeFalse();
@@ -227,7 +229,7 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
     {
         if (OperatingSystem.IsWindows())
         {
-            Run("icacls", $"\"{path}\" /grant *S-1-1-0:(OI)(CI)(F)");
+            Run("icacls", $"\"{path}\" /remove:d *S-1-1-0 /T");
             return;
         }
 

@@ -12,10 +12,12 @@ public sealed class TelemetryService
     private readonly ITelemetryIndex _index;
     private readonly string _root;
     public TelemetryLaunchStore Launches { get; }
+    internal TimeProvider Clock { get; }
 
-    public TelemetryService(ITelemetryIndex index, IConfiguration configuration)
+    public TelemetryService(ITelemetryIndex index, IConfiguration configuration, TimeProvider clock = null)
     {
         _index = index;
+        Clock = clock ?? TimeProvider.System;
         _configuration = configuration;
         _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
         Launches = new TelemetryLaunchStore(configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));

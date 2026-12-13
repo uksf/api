@@ -104,16 +104,22 @@ internal static class TelemetryPendingCopy
         if (access == FolderAccess.Unreadable)
         {
             Refuse(warn, "unreadable " + source);
+            TelemetryQuarantine.MoveIfAged(service, record, spool, source, warn);
             return;
         }
 
         try
         {
-            if (!await IngestLaunch(service, spool, source, warn, cancellationToken)) return;
+            if (!await IngestLaunch(service, spool, source, warn, cancellationToken))
+            {
+                TelemetryQuarantine.MoveIfAged(service, record, spool, source, warn);
+                return;
+            }
         }
         catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
         {
             Refuse(warn, "unreadable " + source);
+            TelemetryQuarantine.MoveIfAged(service, record, spool, source, warn);
             return;
         }
 

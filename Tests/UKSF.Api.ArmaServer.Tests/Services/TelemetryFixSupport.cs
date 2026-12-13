@@ -53,7 +53,14 @@ internal sealed class TelemetryFixSupport : IDisposable
     public TelemetryService Service { get; }
     public GameServerProcessManager Manager { get; }
 
-    public TelemetryFixSupport(TelemetryFixParts parts, string configSpool, string envSpool, ITelemetryIndex index = null, string home = null)
+    public TelemetryFixSupport(
+        TelemetryFixParts parts,
+        string configSpool,
+        string envSpool,
+        ITelemetryIndex index = null,
+        string home = null,
+        TimeProvider clock = null
+    )
     {
         _parts = parts;
         Home = home ?? Path.Combine(Path.GetTempPath(), "telemetry-f3-" + Guid.NewGuid().ToString("N"));
@@ -62,7 +69,7 @@ internal sealed class TelemetryFixSupport : IDisposable
         Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", envSpool);
         var values = new Dictionary<string, string> { ["Telemetry:StorageRoot"] = Store, ["Telemetry:StateRoot"] = State };
         if (configSpool is not null) values["Telemetry:SpoolRoot"] = configSpool;
-        Service = new TelemetryService(index ?? new TelemetryMemoryIndex(), new ConfigurationBuilder().AddInMemoryCollection(values).Build());
+        Service = new TelemetryService(index ?? new TelemetryMemoryIndex(), new ConfigurationBuilder().AddInMemoryCollection(values).Build(), clock);
         parts.Context.Setup(x => x.Get()).Returns(() => parts.Servers);
         parts.Context.Setup(x => x.Replace(It.IsAny<DomainGameServer>())).Returns(Task.CompletedTask);
         parts.Logger.Setup(x => x.LogWarning(It.IsAny<string>())).Callback<string>(Logs.Add);

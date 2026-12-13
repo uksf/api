@@ -189,7 +189,7 @@ public sealed class TelemetryPendingReadTests : GameServerProcessManagerTestBase
     {
         if (OperatingSystem.IsWindows())
         {
-            Run("icacls", $"\"{path}\" /grant *S-1-1-0:(OI)(CI)(F)");
+            Run("icacls", $"\"{path}\" /remove:d *S-1-1-0 /T");
             return;
         }
 
