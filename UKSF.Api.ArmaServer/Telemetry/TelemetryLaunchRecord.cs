@@ -56,6 +56,7 @@ public sealed class TelemetryLaunchStore(string stateRoot)
         {
             if (!Listable(out var missing)) return missing ? ([], true) : ([], false);
             var records = new List<TelemetryLaunchRecord>();
+            var complete = true;
             foreach (var path in Directory.GetFiles(stateRoot, "*.json"))
             {
                 try
@@ -66,11 +67,11 @@ public sealed class TelemetryLaunchStore(string stateRoot)
                 catch (JsonException) { }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
                 {
-                    return (records, false);
+                    complete = false;
                 }
             }
 
-            return (records, true);
+            return (records, complete);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

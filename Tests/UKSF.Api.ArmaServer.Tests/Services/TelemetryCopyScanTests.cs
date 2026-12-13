@@ -56,10 +56,65 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
         Directory.Exists(folder).Should().BeFalse();
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UnrecognizedDirectory_LeavesSegmentAndRecordPending(bool renameRun)
+    {
+        var spool = Path.Combine(Path.GetTempPath(), "scan-unknown-" + Path.GetRandomFileName());
+        using var support = Open(spool);
+        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Absent);
+        var body = TelemetryFixSupport.Body("unknown");
+        var passed = await support.Launch("s1", Path.Combine(support.Home, "arma3server_x64.exe"), body, true);
+        var producer = TelemetryFixSupport.Producer(passed, support.LastArgs);
+        var original = renameRun ? Directory.GetParent(producer)!.FullName : producer;
+        var renamed = original + " backup";
+        Directory.Move(original, renamed);
+        var segment = renameRun ? Path.Combine(renamed, Path.GetFileName(producer), "seg.open") : Path.Combine(renamed, "seg.open");
+
+        await new GameServerProcessManagerStartup(_mockContext.Object, support.Manager).StartAsync(CancellationToken.None);
+        await Task.Delay(500);
+
+        File.Exists(segment).Should().BeTrue();
+        support.Service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeFalse();
+        support.Logs.Should().Contain(message => message.Contains(renamed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public async Task UnrecognizedEntry_LeavesSegmentAndRecordPending(int level)
+    {
+        var spool = Path.Combine(Path.GetTempPath(), "scan-extra-" + Path.GetRandomFileName());
+        using var support = Open(spool);
+        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Absent);
+        var body = TelemetryFixSupport.Body("extra");
+        var passed = await support.Launch("s1", Path.Combine(support.Home, "arma3server_x64.exe"), body, true);
+        var producer = TelemetryFixSupport.Producer(passed, support.LastArgs);
+        var run = Directory.GetParent(producer)!.FullName;
+        var folder = TelemetryFixSupport.LaunchFolder(passed, support.LastArgs);
+        var extra = Path.Combine(
+            level == 0 ? folder :
+            level == 1 ? run : producer,
+            "unexpected"
+        );
+        if (level == 3) Directory.CreateDirectory(extra);
+        else File.WriteAllText(extra, "unrecognized");
+
+        await new GameServerProcessManagerStartup(_mockContext.Object, support.Manager).StartAsync(CancellationToken.None);
+        await Task.Delay(500);
+
+        File.Exists(Path.Combine(producer, "seg.open")).Should().BeTrue();
+        support.Service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeFalse();
+        support.Logs.Should().Contain(message => message.Contains(extra, StringComparison.OrdinalIgnoreCase));
+    }
+
+    [SymbolicLinkFact]
     public async Task LinkedOpen_IsNotReadCopiedOrDeleted() => await RefuseLinkedSegment(false);
 
-    [Fact]
+    [SymbolicLinkFact]
     public async Task LinkedSealed_IsNotReadCopiedOrDeleted() => await RefuseLinkedSegment(true);
 
     private async Task RefuseLinkedSegment(bool sealedFile)
@@ -75,7 +130,6 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
         File.WriteAllBytes(target, payload);
         string link = null;
         string folder = null;
-        var linked = true;
         await support.Launch(
             "s1",
             Path.Combine(support.Home, "arma3server_x64.exe"),
@@ -87,15 +141,9 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
                 var producer = TelemetryFixSupport.Producer(root, args);
                 Directory.CreateDirectory(producer);
                 link = Path.Combine(producer, sealedFile ? "seg.seg.gz" : "seg.open");
-                linked = TryFileLink(link, target);
+                File.CreateSymbolicLink(link, target);
             }
         );
-        if (!linked)
-        {
-            Directory.Delete(outside, true);
-            return;
-        }
-
         var before = File.ReadAllBytes(target);
         OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Absent);
         try
@@ -133,20 +181,6 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
         }
 
         return output.ToArray();
-    }
-
-    private static bool TryFileLink(string link, string target)
-    {
-        try
-        {
-            File.CreateSymbolicLink(link, target);
-            return true;
-        }
-        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
-        {
-            if (!OperatingSystem.IsWindows()) throw;
-            return false;
-        }
     }
 
     private TelemetryFixSupport Open(string spool) => new(Parts(), spool, spool);

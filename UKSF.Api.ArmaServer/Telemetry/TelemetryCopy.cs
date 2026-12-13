@@ -25,7 +25,12 @@ public static class TelemetryCopy
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (Sealed(path))
+                if ((File.GetAttributes(path) & FileAttributes.Directory) != 0 || (!Sealed(path) && !Open(path)))
+                {
+                    report?.Invoke(path, "unrecognized");
+                    complete = false;
+                }
+                else if (Sealed(path))
                 {
                     if (!await IngestSealed(service, path, cancellationToken, report)) complete = false;
                 }
@@ -47,7 +52,7 @@ public static class TelemetryCopy
     private static IEnumerable<string> Files(string folder)
     {
         var options = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 };
-        foreach (var path in Directory.EnumerateFiles(folder, "*", options))
+        foreach (var path in Directory.EnumerateFileSystemEntries(folder, "*", options))
         {
             if (!TelemetryPaths.LexicalUnder(folder, path)) continue;
             if (Link(path)) throw new IOException("link " + path);

@@ -139,7 +139,12 @@ internal static class TelemetryPendingCopy
                 return false;
             }
 
-            if (!Component(Path.GetFileName(runDir))) continue;
+            if (!RecognizedDirectory(runDir, warn))
+            {
+                complete = false;
+                continue;
+            }
+
             var runFull = Path.GetFullPath(runDir);
             if (!TelemetryPaths.LexicalUnder(spool, runFull) || Linked(spool, runFull))
             {
@@ -155,7 +160,12 @@ internal static class TelemetryPendingCopy
                     return false;
                 }
 
-                if (!Component(Path.GetFileName(producerDir))) continue;
+                if (!RecognizedDirectory(producerDir, warn))
+                {
+                    complete = false;
+                    continue;
+                }
+
                 var producerFull = Path.GetFullPath(producerDir);
                 if (!TelemetryPaths.LexicalUnder(spool, producerFull) || Linked(spool, producerFull))
                 {
@@ -173,7 +183,14 @@ internal static class TelemetryPendingCopy
 
     private static EnumerationOptions Seen() => new() { IgnoreInaccessible = false, AttributesToSkip = 0 };
 
-    private static IEnumerable<string> Children(string folder) => Directory.EnumerateDirectories(folder, "*", Seen());
+    private static IEnumerable<string> Children(string folder) => Directory.EnumerateFileSystemEntries(folder, "*", Seen());
+
+    private static bool RecognizedDirectory(string path, Action<Exception> warn)
+    {
+        if (Directory.Exists(path) && Component(Path.GetFileName(path))) return true;
+        Refuse(warn, "unrecognized " + path);
+        return false;
+    }
 
     private static bool Linked(string spool, string folder)
     {

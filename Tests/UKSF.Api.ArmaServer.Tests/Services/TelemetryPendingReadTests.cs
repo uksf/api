@@ -62,6 +62,53 @@ public sealed class TelemetryPendingReadTests : GameServerProcessManagerTestBase
         LaunchCount().Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InaccessibleFirstRecord_DoesNotBlockOtherLaunch(bool locked)
+    {
+        using var support = Open(Path.Combine(Path.GetTempPath(), "state-multi-" + Path.GetRandomFileName()));
+        var first = TelemetryFixSupport.Body("multi-first");
+        var second = TelemetryFixSupport.Body("multi-second").Replace("run-1", "run-2");
+        Note(support, first, "launch1");
+        Note(support, second, "launch2");
+        var record = Directory.GetFiles(support.State, "*.json")[0];
+        var launch = System.Text.Json.JsonSerializer.Deserialize<UKSF.Api.ArmaServer.Telemetry.TelemetryLaunchRecord>(File.ReadAllText(record))!.LaunchId;
+        var inaccessibleBody = launch == "launch1" ? first : second;
+        var accessibleBody = launch == "launch1" ? second : first;
+        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Absent);
+        FileStream handle = null;
+        try
+        {
+            if (locked) handle = new FileStream(record, FileMode.Open, FileAccess.Read, FileShare.None);
+            else DenyFile(record);
+            await new GameServerProcessManagerStartup(_mockContext.Object, support.Manager).StartAsync(CancellationToken.None);
+            await Wait(() => support.Archived(accessibleBody), TimeSpan.FromSeconds(5));
+            support.ReadArchive(accessibleBody).Should().Be(accessibleBody);
+            support.Archived(inaccessibleBody).Should().BeFalse();
+        }
+        finally
+        {
+            handle?.Dispose();
+            if (!locked) AllowFile(record);
+        }
+
+        await Wait(() => support.Archived(inaccessibleBody), TimeSpan.FromSeconds(45));
+        support.ReadArchive(inaccessibleBody).Should().Be(inaccessibleBody);
+    }
+
+    private static void DenyFile(string path)
+    {
+        if (OperatingSystem.IsWindows()) Run("icacls", $"\"{path}\" /deny *S-1-1-0:(R)");
+        else File.SetUnixFileMode(path, UnixFileMode.None);
+    }
+
+    private static void AllowFile(string path)
+    {
+        if (OperatingSystem.IsWindows()) Run("icacls", $"\"{path}\" /remove:d *S-1-1-0");
+        else File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+    }
+
     private int LaunchCount()
     {
         var count = 0;
@@ -79,7 +126,8 @@ public sealed class TelemetryPendingReadTests : GameServerProcessManagerTestBase
 
     private static void Note(TelemetryFixSupport support, string body, string launch)
     {
-        var dir = Path.Combine(support.Spool, "v3", "s1", "dedi", launch, "run-1", "7");
+        var run = body.Contains("run-2") ? "run-2" : "run-1";
+        var dir = Path.Combine(support.Spool, "v3", "s1", "dedi", launch, run, "7");
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "seg.open"), body);
         support.Service.Launches.Save(
