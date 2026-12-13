@@ -15,6 +15,7 @@ public sealed class TelemetryLaunchRecord
     public long? StartTicks { get; set; }
     public string SpoolRoot { get; set; }
     public string Executable { get; set; }
+    public bool Ingested { get; set; }
     public bool Copied { get; set; }
 
     public TrackedProcess Identity => new(ProcessId, StartedAt, BootId, StartTicks);
@@ -49,6 +50,12 @@ public sealed class TelemetryLaunchStore(string stateRoot)
     }
 
     public IReadOnlyList<TelemetryLaunchRecord> All() => Read().Records;
+
+    public IReadOnlyList<TelemetryLaunchRecord> AllOrNull()
+    {
+        var listing = Read();
+        return listing.Complete ? listing.Records : null;
+    }
 
     private (List<TelemetryLaunchRecord> Records, bool Complete) Read()
     {

@@ -67,7 +67,9 @@ internal static class TelemetryLaunchFolder
             if (!TelemetryPaths.LexicalUnder(root, target)) return "outside the spool";
             if (Linked(root, target)) return "behind a link";
             if (TelemetryPaths.Overlap(service.Archive, target)) return "overlapping the archive";
-            if (service.KnownSpools().Any(other => !Same(other, root) && TelemetryPaths.Overlap(other, target))) return "overlapping another spool";
+            var spools = service.KnownSpools();
+            if (spools is null) return "launch state incomplete";
+            if (spools.Any(other => TelemetryPaths.Within(target, other))) return "holding another spool";
             var access = AccessOf(target);
             if (access == FolderAccess.Missing) return null;
             if (access == FolderAccess.Unreadable) return "unreadable";

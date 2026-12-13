@@ -34,7 +34,9 @@ public sealed class TelemetryService
 
     internal IReadOnlyList<string> KnownSpools()
     {
-        lock (_spools) return [.. _spools, .. Launches.All().Select(x => x?.SpoolRoot).Where(x => !string.IsNullOrEmpty(x)).Select(Path.GetFullPath)];
+        var records = Launches.AllOrNull();
+        if (records is null) return null;
+        lock (_spools) return [.. _spools, .. records.Select(x => x?.SpoolRoot).Where(x => !string.IsNullOrEmpty(x)).Select(Path.GetFullPath)];
     }
 
     public void ValidateSpool(string spool)

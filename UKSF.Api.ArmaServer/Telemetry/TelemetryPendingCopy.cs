@@ -123,12 +123,34 @@ internal static class TelemetryPendingCopy
             return;
         }
 
+        if (!record.Ingested && !await Ingest(service, record, spool, source, warn, cancellationToken)) return;
+
+        var refused = Remove(service, spool, source);
+        if (refused is not null)
+        {
+            Refuse(warn, "copied but could not delete " + source + ": " + refused);
+            return;
+        }
+
+        record.Copied = true;
+        service.Launches.Save(record);
+    }
+
+    private static async Task<bool> Ingest(
+        TelemetryService service,
+        TelemetryLaunchRecord record,
+        string spool,
+        string source,
+        Action<Exception> warn,
+        CancellationToken cancellationToken
+    )
+    {
         try
         {
             if (!await IngestLaunch(service, spool, source, warn, cancellationToken))
             {
                 TelemetryAgedLaunch.DeleteIfExpired(service, record, spool, source, warn);
-                return;
+                return false;
             }
         }
         catch (OperationCanceledException)
@@ -140,18 +162,12 @@ internal static class TelemetryPendingCopy
             if (exception is UnauthorizedAccessException or IOException) Refuse(warn, "unreadable " + source);
             else warn?.Invoke(exception);
             TelemetryAgedLaunch.DeleteIfExpired(service, record, spool, source, warn);
-            return;
+            return false;
         }
 
-        var refused = Remove(service, spool, source);
-        if (refused is not null)
-        {
-            Refuse(warn, "copied but could not delete " + source + ": " + refused);
-            return;
-        }
-
-        record.Copied = true;
+        record.Ingested = true;
         service.Launches.Save(record);
+        return true;
     }
 
     private static async Task<bool> IngestLaunch(

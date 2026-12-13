@@ -31,7 +31,7 @@ public sealed class TelemetryCleanupBoundaryTests : TelemetryAgedTestBase
 
         File.ReadAllText(canary).Should().Be("live");
         support.Service.Launches.All().Single(x => x.LaunchId == record.LaunchId).Copied.Should().BeFalse();
-        warnings.Should().Contain(x => x.Message.Contains("overlapping another spool", StringComparison.Ordinal));
+        warnings.Should().Contain(x => x.Message.Contains("holding another spool", StringComparison.Ordinal));
         TelemetryAgedLaunchTests.Deleted(warnings, record).Should().BeEmpty();
     }
 
@@ -42,19 +42,7 @@ public sealed class TelemetryCleanupBoundaryTests : TelemetryAgedTestBase
         var (record, folder, _) = TelemetryAgedLaunchTests.Plant(support, "dedi", Now.UtcDateTime.AddDays(-4), true);
         var nested = Path.Combine(folder, "other-spool");
         var canary = Canary(nested);
-        support.Service.Launches.Save(
-            new TelemetryLaunchRecord
-            {
-                ServerId = "s2",
-                Slot = "dedi",
-                LaunchId = "live-launch",
-                ProcessId = 99,
-                StartedAt = Now.UtcDateTime,
-                BootId = "boot",
-                StartTicks = 11,
-                SpoolRoot = nested
-            }
-        );
+        support.Service.Launches.Save(LiveRecord(nested));
         var warnings = new List<Exception>();
 
         await TelemetryPendingCopy.Run(
@@ -66,7 +54,7 @@ public sealed class TelemetryCleanupBoundaryTests : TelemetryAgedTestBase
 
         File.ReadAllText(canary).Should().Be("live");
         support.Service.Launches.All().Single(x => x.LaunchId == record.LaunchId).Copied.Should().BeFalse();
-        warnings.Should().Contain(x => x.Message.Contains("overlapping another spool", StringComparison.Ordinal));
+        warnings.Should().Contain(x => x.Message.Contains("holding another spool", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -126,7 +114,20 @@ public sealed class TelemetryCleanupBoundaryTests : TelemetryAgedTestBase
         seen.Should().Equal(copy, expiry, expiry, expiry);
     }
 
-    private static string Canary(string spool)
+    internal static TelemetryLaunchRecord LiveRecord(string spool) =>
+        new()
+        {
+            ServerId = "s2",
+            Slot = "dedi",
+            LaunchId = "live-launch",
+            ProcessId = 99,
+            StartedAt = Now.UtcDateTime,
+            BootId = "boot",
+            StartTicks = 11,
+            SpoolRoot = spool
+        };
+
+    internal static string Canary(string spool)
     {
         var producer = Path.Combine(spool, "s2", "dedi", "live-launch", "run-1", "3");
         Directory.CreateDirectory(producer);

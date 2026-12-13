@@ -40,6 +40,12 @@ internal static class TelemetryPaths
         return Contains(a, b, comparison) || Contains(b, a, comparison);
     }
 
+    public static bool Within(string outer, string inner)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return Contains(Resolve(outer), Resolve(inner), comparison);
+    }
+
     internal static bool LexicalUnder(string root, string path)
     {
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
