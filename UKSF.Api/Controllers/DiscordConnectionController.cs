@@ -8,6 +8,7 @@ using UKSF.Api.Core;
 using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Controllers;
 
@@ -23,12 +24,15 @@ public class DiscordConnectionController : ControllerBase
     private readonly string _url;
     private readonly string _urlReturn;
     private readonly IVariablesService _variablesService;
+    private readonly AppSettings _settings;
+    private readonly ConnectOriginStore _origins;
 
     public DiscordConnectionController(
         IConfirmationCodeService confirmationCodeService,
         IVariablesService variablesService,
         IUksfLogger logger,
-        IOptions<AppSettings> options
+        IOptions<AppSettings> options,
+        ConnectOriginStore origins
     )
     {
         _confirmationCodeService = confirmationCodeService;
@@ -36,6 +40,8 @@ public class DiscordConnectionController : ControllerBase
         _logger = logger;
 
         var appSettings = options.Value;
+        _settings = appSettings;
+        _origins = origins;
         _clientId = appSettings.Secrets.Discord.ClientId;
         _clientSecret = appSettings.Secrets.Discord.ClientSecret;
         _botToken = appSettings.Secrets.Discord.BotToken;
@@ -46,33 +52,46 @@ public class DiscordConnectionController : ControllerBase
     [HttpGet]
     public IActionResult Get()
     {
-        return Redirect(
-            $"https://discord.com/api/oauth2/authorize?client_id={_clientId}&redirect_uri={HttpUtility.UrlEncode($"{_url}/discordconnection/success")}&response_type=code&scope=identify%20guilds.join"
-        );
+        return Start("success");
     }
 
     [HttpGet("application")]
     public IActionResult GetFromApplication()
     {
-        return Redirect(
-            $"https://discord.com/api/oauth2/authorize?client_id={_clientId}&redirect_uri={HttpUtility.UrlEncode($"{_url}/discordconnection/success/application")}&response_type=code&scope=identify%20guilds.join"
-        );
+        return Start("success/application");
     }
 
     [HttpGet("success")]
-    public async Task<IActionResult> Success([FromQuery] string code)
+    public async Task<IActionResult> Success([FromQuery] string code, [FromQuery] string state = null)
     {
-        return Redirect($"{_urlReturn}/profile?{await GetUrlParameters(code, $"{_url}/discordconnection/success")}");
+        return Redirect($"{ReturnOrigin(state)}/profile?{await GetUrlParameters(code, $"{_url}/discordconnection/success")}");
     }
 
     [HttpGet("success/application")]
-    public async Task<IActionResult> SuccessFromApplication([FromQuery] string code)
+    public async Task<IActionResult> SuccessFromApplication([FromQuery] string code, [FromQuery] string state = null)
     {
-        return Redirect($"{_urlReturn}/application?{await GetUrlParameters(code, $"{_url}/discordconnection/success/application")}");
+        return Redirect($"{ReturnOrigin(state)}/application?{await GetUrlParameters(code, $"{_url}/discordconnection/success/application")}");
     }
+
+    private IActionResult Start(string path)
+    {
+        var state = Request.Query.ContainsKey("returnOrigin")
+            ? $"&state={_origins.Start(HttpContext, _settings, "discord", Request.Query["returnOrigin"].ToString())}"
+            : "";
+        return Redirect(
+            $"https://discord.com/api/oauth2/authorize?client_id={_clientId}&redirect_uri={HttpUtility.UrlEncode($"{_url}/discordconnection/{path}")}&response_type=code&scope=identify%20guilds.join{state}"
+        );
+    }
+
+    private string ReturnOrigin(string state) => state == null ? _urlReturn : _origins.Take(HttpContext, _settings, "discord", state);
 
     private async Task<string> GetUrlParameters(string code, string redirectUrl)
     {
+        if (string.IsNullOrEmpty(code))
+        {
+            return "discordid=fail";
+        }
+
         using HttpClient client = new();
         var response = await client.PostAsync(
             "https://discord.com/api/oauth2/token",
