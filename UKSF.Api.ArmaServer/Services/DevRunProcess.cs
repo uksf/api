@@ -7,8 +7,8 @@ namespace UKSF.Api.ArmaServer.Services;
 
 internal static class DevRunProcess
 {
-    public static int Launch(IProcessUtilities utilities, string executable, string arguments) =>
-        utilities.LaunchManagedProcess(executable, arguments, ProcessPriorityClass.Normal, TelemetryLaunchSession.EnvironmentFor(executable));
+    public static int Launch(IProcessUtilities utilities, string executable, string arguments, IReadOnlyDictionary<string, string> environment = null) =>
+        utilities.LaunchManagedProcess(executable, arguments, ProcessPriorityClass.Normal, environment ?? TelemetryLaunchSession.EnvironmentFor(executable));
 
     public static void Kill(IEnumerable<int> pids, IProcessUtilities utilities, IUksfLogger logger)
     {

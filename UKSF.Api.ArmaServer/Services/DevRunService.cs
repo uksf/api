@@ -268,7 +268,7 @@ public class DevRunService : IDevRunService
             return;
         }
 
-        var launched = headlessClients.Select(x => DevRunProcess.Launch(_processUtilities, x.Executable, x.Arguments)).ToList();
+        var launched = headlessClients.Select(x => DevRunProcess.Launch(_processUtilities, x.Executable, x.Arguments, x.Environment)).ToList();
         _activePids.AddOrUpdate(runId, launched, (_, existing) => [.. existing, .. launched]);
         await RecordProcessesAsync(recordId, launched);
     }

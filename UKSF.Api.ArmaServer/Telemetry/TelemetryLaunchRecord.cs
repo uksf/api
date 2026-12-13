@@ -38,21 +38,64 @@ public sealed class TelemetryLaunchStore(string stateRoot)
         TelemetryDiskSync.SyncDirectories(stateRoot);
     }
 
-    public IReadOnlyList<TelemetryLaunchRecord> All()
+    public bool HasPending()
     {
-        if (!Directory.Exists(stateRoot)) return [];
-        var records = new List<TelemetryLaunchRecord>();
-        foreach (var path in Directory.GetFiles(stateRoot, "*.json"))
-        {
-            try
-            {
-                var record = JsonSerializer.Deserialize<TelemetryLaunchRecord>(File.ReadAllText(path));
-                if (record is not null) records.Add(record);
-            }
-            catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException) { }
-        }
+        var listing = Read();
+        if (!listing.Complete) return true;
+        foreach (var record in listing.Records)
+            if (!record.Copied)
+                return true;
+        return false;
+    }
 
-        return records;
+    public IReadOnlyList<TelemetryLaunchRecord> All() => Read().Records;
+
+    private (List<TelemetryLaunchRecord> Records, bool Complete) Read()
+    {
+        try
+        {
+            if (!Listable(out var missing)) return missing ? ([], true) : ([], false);
+            var records = new List<TelemetryLaunchRecord>();
+            foreach (var path in Directory.GetFiles(stateRoot, "*.json"))
+            {
+                try
+                {
+                    var record = JsonSerializer.Deserialize<TelemetryLaunchRecord>(File.ReadAllText(path));
+                    if (record is not null) records.Add(record);
+                }
+                catch (JsonException) { }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return (records, false);
+                }
+            }
+
+            return (records, true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return ([], false);
+        }
+    }
+
+    private bool Listable(out bool missing)
+    {
+        missing = false;
+        try
+        {
+            if (Directory.Exists(stateRoot)) return true;
+            _ = new DirectoryInfo(stateRoot).EnumerateFileSystemInfos().FirstOrDefault();
+            return true;
+        }
+        catch (Exception exception) when (exception is DirectoryNotFoundException or FileNotFoundException)
+        {
+            missing = true;
+            return false;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static bool FileId(string value) => value.Length is > 0 and <= 64 && value.All(char.IsAsciiLetterOrDigit);

@@ -46,9 +46,16 @@ public static class TelemetryCopy
 
     private static IEnumerable<string> Files(string folder)
     {
-        var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint };
-        return Directory.EnumerateFiles(folder, "*", options).Where(path => TelemetryPaths.LexicalUnder(folder, path));
+        var options = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 };
+        foreach (var path in Directory.EnumerateFiles(folder, "*", options))
+        {
+            if (!TelemetryPaths.LexicalUnder(folder, path)) continue;
+            if (Link(path)) throw new IOException("link " + path);
+            yield return path;
+        }
     }
+
+    private static bool Link(string path) => File.ResolveLinkTarget(path, false) is not null || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
 
     private static bool Sealed(string path) => path.EndsWith(".seg.gz", StringComparison.OrdinalIgnoreCase);
     private static bool Open(string path) => path.EndsWith(".open", StringComparison.OrdinalIgnoreCase);

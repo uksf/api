@@ -132,7 +132,8 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         var headlessClients = Enumerable.Range(1, spec.HeadlessClients)
                                         .Select(index => new ProcessLaunch(
                                                     spec.ServerExecutablePath,
-                                                    session.Decorate(HeadlessClientArguments(spec, profilePath, modList, index), $"hc-{index - 1}")
+                                                    session.Decorate(HeadlessClientArguments(spec, profilePath, modList, index), $"hc-{index - 1}"),
+                                                    session.Environment
                                                 )
                                         )
                                         .ToList();

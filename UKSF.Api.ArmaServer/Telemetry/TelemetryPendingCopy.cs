@@ -131,7 +131,7 @@ internal static class TelemetryPendingCopy
     )
     {
         var complete = true;
-        foreach (var runDir in Directory.EnumerateDirectories(launchFolder))
+        foreach (var runDir in Children(launchFolder))
         {
             if (Reparse(runDir))
             {
@@ -147,7 +147,7 @@ internal static class TelemetryPendingCopy
                 return false;
             }
 
-            foreach (var producerDir in Directory.EnumerateDirectories(runFull))
+            foreach (var producerDir in Children(runFull))
             {
                 if (Reparse(producerDir))
                 {
@@ -171,14 +171,18 @@ internal static class TelemetryPendingCopy
         return complete;
     }
 
+    private static EnumerationOptions Seen() => new() { IgnoreInaccessible = false, AttributesToSkip = 0 };
+
+    private static IEnumerable<string> Children(string folder) => Directory.EnumerateDirectories(folder, "*", Seen());
+
     private static bool Linked(string spool, string folder)
     {
         var current = Path.GetFullPath(folder);
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(spool));
         while (true)
         {
-            if (Reparse(current)) return true;
             if (Same(current, root)) return false;
+            if (Reparse(current)) return true;
             var parent = Path.GetDirectoryName(current);
             if (string.IsNullOrEmpty(parent) || Same(parent, current)) return false;
             current = parent;

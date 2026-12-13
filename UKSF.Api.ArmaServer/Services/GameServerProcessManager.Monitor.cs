@@ -200,7 +200,7 @@ public partial class GameServerProcessManager
     private bool MonitorNeeded() =>
         gameServersContext.Get().Any(server => server.ProcessId is not null || server.HeadlessClients.Count > 0) || TelemetryCopyPending();
 
-    public bool TelemetryCopyPending() => telemetryService.Launches.All().Any(record => !record.Copied);
+    public bool TelemetryCopyPending() => telemetryService.Launches.HasPending();
 
     private static TimeSpan CalculateTickInterval(List<DomainGameServer> servers)
     {

@@ -19,10 +19,8 @@ public sealed class TelemetryService
         _configuration = configuration;
         _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
         Launches = new TelemetryLaunchStore(configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));
-        var configSpool = configuration["Telemetry:SpoolRoot"];
-        var envSpool = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
-        if (!string.IsNullOrWhiteSpace(configSpool)) ValidateSpool(Path.GetFullPath(configSpool));
-        if (!string.IsNullOrEmpty(envSpool)) ValidateSpool(Path.GetFullPath(envSpool));
+        var chosen = TelemetryRoot.Chosen(configuration);
+        if (chosen is not null) ValidateSpool(chosen);
     }
 
     public string ResolveSpool(string executable) => TelemetryRoot.Resolve(_configuration, executable);
