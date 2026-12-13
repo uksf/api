@@ -38,7 +38,9 @@ public class FundingStartupTests
         var database = new MongoClient(runner.ConnectionString).GetDatabase("funding-indexes");
         var logger = new Mock<IUksfLogger>();
 
-        await new FundingIndexes(database, logger.Object).StartAsync(CancellationToken.None);
+        var fundingIndexes = new FundingIndexes(database, logger.Object, new FundingIndexReadiness());
+        await fundingIndexes.StartAsync(CancellationToken.None);
+        fundingIndexes.Ready.Should().BeTrue();
 
         var collection = database.GetCollection<DomainFundingTransaction>(FundingTransactionContext.CollectionName);
         var indexes = await (await collection.Indexes.ListAsync()).ToListAsync();
@@ -78,7 +80,9 @@ public class FundingStartupTests
     [InlineData(null, true)]
     public async Task AllowedSandboxSettings_Start(string environment, bool sandbox)
     {
-        var guard = new FundingConfigurationGuard(new AppSettings { Environment = environment, Funding = new AppSettings.FundingConfig { Sandbox = sandbox } });
+        var guard = new FundingConfigurationGuard(
+            new AppSettings { Environment = environment, Funding = new AppSettings.FundingConfig { Sandbox = sandbox, PayerKey = "test-payer-key" } }
+        );
 
         var act = () => guard.StartAsync(CancellationToken.None);
 

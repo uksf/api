@@ -51,7 +51,8 @@ public sealed class FundingTestHost : IDisposable
         var factory = new MongoCollectionFactory(_database);
         var bus = new Mock<IEventBus>().Object;
         Context = addThrowsConnection ? new ConnectionFailureContext(factory, bus, _database) : new FundingTransactionContext(factory, bus, _database);
-        new FundingIndexes(_database, Logger.Object).StartAsync(CancellationToken.None).GetAwaiter().GetResult();
+        var indexes = new FundingIndexes(_database, Logger.Object, new FundingIndexReadiness());
+        indexes.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
         Settings = new AppSettings
         {
             Funding = new AppSettings.FundingConfig
@@ -62,7 +63,7 @@ public sealed class FundingTestHost : IDisposable
                 DonateUrl = DonateUrl
             }
         };
-        var service = new FundingService(Context, new PaypalIpnVerifier(Handler, verifierTimeout), Settings, Clock, Logger.Object);
+        var service = new FundingService(Context, new PaypalIpnVerifier(Handler, verifierTimeout), indexes, Settings, Clock, Logger.Object);
         Controller = new FundingController(service, Logger.Object);
     }
 
@@ -127,7 +128,8 @@ public sealed class FundingTestHost : IDisposable
         string parentTxnId = null,
         string receiverEmail = Receiver,
         string receiverId = null,
-        bool omitFee = false
+        bool omitFee = false,
+        bool omitPayer = false
     )
     {
         var fields = new List<(string Key, string Value)>
@@ -143,7 +145,11 @@ public sealed class FundingTestHost : IDisposable
         }
 
         fields.Add(("mc_currency", currency));
-        fields.Add(("payer_id", payerId));
+        if (!omitPayer)
+        {
+            fields.Add(("payer_id", payerId));
+        }
+
         fields.Add(("receiver_email", receiverEmail));
         fields.Add(("payment_date", paymentDate));
         if (parentTxnId is not null)

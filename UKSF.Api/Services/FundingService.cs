@@ -24,14 +24,26 @@ public interface IFundingService
     FundingMonthResponse CurrentMonth();
 }
 
-public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifier verifier, AppSettings settings, IClock clock, IUksfLogger logger)
-    : IFundingService
+public class FundingService(
+    IFundingTransactionContext context,
+    IPaypalIpnVerifier verifier,
+    IFundingIndexes indexes,
+    AppSettings settings,
+    IClock clock,
+    IUksfLogger logger
+) : IFundingService
 {
     public const int MaxBodyBytes = 16 * 1024;
+    public const string ParentPayerMissing = "Funding IPN payer was not found on the parent";
     private static readonly Regex TxnIdPattern = new("^[A-Z0-9]{17}$", RegexOptions.CultureInvariant);
 
     public async Task<FundingIpnOutcome> Receive(string rawBody)
     {
+        if (!await indexes.EnsureAsync())
+        {
+            return FundingIpnOutcome.Transient;
+        }
+
         if (string.IsNullOrEmpty(rawBody) || rawBody.Length > MaxBodyBytes)
         {
             logger.LogWarning(rawBody is { Length: > MaxBodyBytes } ? "Funding IPN rejected: body too large" : "Funding IPN rejected: txn_id was not valid");
@@ -103,6 +115,7 @@ public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifi
         fields.TryGetValue("payer_id", out var payerId);
         fields.TryGetValue("parent_txn_id", out var parentTxnId);
         fields.TryGetValue("payment_date", out var paymentDate);
+        var storedPayerId = await PayerFor(status, payerId, parentTxnId);
         if (!PaypalPaymentDate.TryGetLondonMonth(paymentDate, out var londonMonth, out var paidAt))
         {
             logger.LogWarning($"Funding IPN {txnId} payment_date was not parsed; counted at received time");
@@ -124,7 +137,7 @@ public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifi
                     ParentTxnId = parentTxnId,
                     Status = status,
                     Currency = currency,
-                    PayerId = payerId,
+                    PayerId = storedPayerId,
                     Gross = gross,
                     Fee = fee,
                     LondonMonth = londonMonth,
@@ -193,10 +206,40 @@ public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifi
         return settings.Funding ?? new AppSettings.FundingConfig();
     }
 
+    private async Task<string> PayerFor(string status, string payerId, string parentTxnId)
+    {
+        if (!string.IsNullOrWhiteSpace(payerId))
+        {
+            return FundingPayerHash.Of(FundingPayerHash.Key(settings), payerId);
+        }
+
+        if (!CopiesParentPayer(status) || string.IsNullOrWhiteSpace(parentTxnId))
+        {
+            return null;
+        }
+
+        var parent = context.FindFirst(x => x.TxnId == parentTxnId);
+        if (string.IsNullOrWhiteSpace(parent?.PayerId))
+        {
+            logger.LogWarning(ParentPayerMissing);
+            return null;
+        }
+
+        return parent.PayerId;
+    }
+
     private static bool RefundOrReversal(string status)
     {
         return status is not null &&
                (status.Equals("Refunded", StringComparison.OrdinalIgnoreCase) || status.Equals("Reversed", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool CopiesParentPayer(string status)
+    {
+        return status is not null &&
+               (status.Equals("Refunded", StringComparison.OrdinalIgnoreCase) ||
+                status.Equals("Reversed", StringComparison.OrdinalIgnoreCase) ||
+                status.Equals("Canceled_Reversal", StringComparison.OrdinalIgnoreCase));
     }
 
     private static int PayersWithPositiveNet(IEnumerable<DomainFundingTransaction> counted)

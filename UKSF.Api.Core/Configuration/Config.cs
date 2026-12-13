@@ -42,6 +42,7 @@ public class AppSettings
         public string Receiver { get; set; }
         public bool Sandbox { get; set; }
         public string DonateUrl { get; set; }
+        public string PayerKey { get; set; }
 
         public int TargetPence()
         {
