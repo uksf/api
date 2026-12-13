@@ -70,7 +70,12 @@ public class EmailTemplateSwitchTests
 
         rendered.Should().Contain("New reply");
         rendered.Should().Contain("<b class=\"nm\">Sgt.Holloway.P</b>");
-        rendered.Should().Contain("Welcome aboard");
+        rendered.Should().Contain("“Welcome aboard”");
+        rendered.Should().Contain("<td class=\"qt\" style=\"padding:18px 20px;color:#16120a");
+        rendered.Should().Contain(".qt { color:#f5f0e6 !important; }");
+        rendered.Should().Contain("background:#100e0b !important");
+        rendered.Should().Contain("border-color:rgba(255,240,210,.22) !important");
+        rendered.Should().Contain("color:#3d372c;font-size:17px;line-height:1.55;font-weight:400");
         rendered.Should().Contain($"href=\"{link}\"");
         rendered.Should().Contain($">{link}</a>");
         rendered.Should().NotContain("$");
@@ -102,31 +107,19 @@ public class EmailTemplateSwitchTests
         confirm.Should().Contain("This code expires in 30 minutes");
         confirm.Should().Contain("ignore this email and nothing changes");
         confirm.Should().NotContain("$");
+        confirm.Should().Contain("border:1px solid rgba(22,18,10,.18)");
+        confirm.Should().Contain("background:#100e0b !important");
+        confirm.Should().Contain("border-color:rgba(255,240,210,.22) !important");
+    }
 
-        var samples = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agent-scratch", "email-samples");
-        Directory.CreateDirectory(samples);
-        await File.WriteAllTextAsync(Path.Combine(samples, "reset.html"), reset);
-        await File.WriteAllTextAsync(Path.Combine(samples, "confirm.html"), confirm);
-        await File.WriteAllTextAsync(
-            Path.Combine(samples, "notification-reply.html"),
-            await RenderNew(
-                "Notification",
-                NotificationEmail.Substitutions(
-                    new DomainNotification
-                    {
-                        Kind = NotificationKind.NewReply,
-                        Actor = "Sgt.Holloway.P",
-                        Message = "Sgt.Holloway.P replied to a comment:\n\"Welcome aboard\"",
-                        Quote = "Welcome aboard"
-                    },
-                    "https://uk-sf.co.uk/recruitment/6758a3f1c2e94b0d1a7f3e52"
-                )
-            )
-        );
-        await File.WriteAllTextAsync(
-            Path.Combine(samples, "notification-plain.html"),
-            await RenderNew("Notification", NotificationEmail.Substitutions(new DomainNotification { Message = "A plain notice" }, null))
-        );
+    [Fact]
+    public async Task Rendered_notification_omits_absent_quote_and_action()
+    {
+        var rendered = await RenderNew("Notification", NotificationEmail.Substitutions(new DomainNotification { Message = "Hello" }, null));
+
+        rendered.Should().NotContain("class=\"qt\"");
+        rendered.Should().NotContain("Open on UKSF");
+        rendered.Should().NotContain("href=\"\"");
     }
 
     private static async Task<string> RenderNew(string name, Dictionary<string, string> substitutions)

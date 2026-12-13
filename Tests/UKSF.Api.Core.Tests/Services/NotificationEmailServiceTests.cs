@@ -38,10 +38,10 @@ public class NotificationEmailServiceTests
         conversion.Setup(x => x.ConvertObjectIds(It.IsAny<string>())).Returns<string>(x => x);
         var variables = new Mock<IVariablesService>();
         variables.Setup(x => x.GetFeatureState("NOTIFICATIONS")).Returns(true);
-        SendTemplatedEmailCommandArgs sent = null;
+        var sentCompletion = new TaskCompletionSource<SendTemplatedEmailCommandArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         var email = new Mock<ISendTemplatedEmailCommand>();
         email.Setup(x => x.ExecuteAsync(It.IsAny<SendTemplatedEmailCommandArgs>()))
-             .Callback<SendTemplatedEmailCommandArgs>(a => sent = a)
+             .Callback<SendTemplatedEmailCommandArgs>(a => sentCompletion.TrySetResult(a))
              .Returns(Task.CompletedTask);
         var hub = new Mock<IHubContext<NotificationHub, INotificationsClient>>();
         var subject = new NotificationsService(
@@ -69,13 +69,12 @@ public class NotificationEmailServiceTests
             }
         );
 
-        await Task.Delay(200);
+        var sent = await sentCompletion.Task.WaitAsync(TimeSpan.FromSeconds(5));
         sent.Should().NotBeNull();
         sent.Substitutions.Should().NotContainKey("message");
         sent.Substitutions["title"].Should().Be("Membership");
         sent.Substitutions["sentence"].Should().Contain("<b class=\"nm\">Maj.Ashworth.R</b>");
         sent.Substitutions["sentence"].Should().Contain("<b class=\"nm\">Tom Mercer</b>");
-        sent.Substitutions["link"].Should().Be("https://uk-sf.co.uk/personnel/discharges");
-        sent.Substitutions["actionStyle"].Should().Be("");
+        sent.Substitutions["actionBlock"].Should().Contain("href=\"https://uk-sf.co.uk/personnel/discharges\"");
     }
 }

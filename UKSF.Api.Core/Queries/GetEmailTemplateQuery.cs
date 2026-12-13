@@ -31,7 +31,7 @@ public class GetEmailTemplateQuery : IGetEmailTemplateQuery
     private readonly IFileContext _fileContext;
     private readonly ConcurrentDictionary<string, string> _templateCache = new();
 
-    public GetEmailTemplateQuery(IFileContext fileContext, IOptions<AppSettings> appSettings = null)
+    public GetEmailTemplateQuery(IFileContext fileContext, IOptions<AppSettings> appSettings)
     {
         _fileContext = fileContext;
         _appSettings = appSettings;
@@ -39,7 +39,7 @@ public class GetEmailTemplateQuery : IGetEmailTemplateQuery
 
     public async Task<string> ExecuteAsync(GetEmailTemplateQueryArgs args)
     {
-        var useNew = _appSettings?.Value.Emails?.UseNewTemplates == true;
+        var useNew = _appSettings.Value.Emails?.UseNewTemplates == true;
         var cacheKey = useNew ? $"{args.TemplateName}:new" : args.TemplateName;
         if (!_templateCache.TryGetValue(cacheKey, out var templateContent))
         {

@@ -10,6 +10,7 @@ public class DomainNotification : MongoObject
     public string Icon { get; set; }
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
+    [BsonRepresentation(BsonType.String)]
     public NotificationKind? Kind { get; set; }
 
     public string Link { get; set; }
