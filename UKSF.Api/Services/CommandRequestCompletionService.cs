@@ -106,12 +106,13 @@ public partial class CommandRequestCompletionService(
         {
             var unit = unitsContext.GetSingle(request.Value);
             await assignmentService.UnassignUnit(request.Recipient, unit.Id);
+            var message = $"You have been removed from {unitsService.GetChainString(unit)}";
             notificationsService.Add(
                 new DomainNotification
                 {
                     Owner = request.Recipient,
-                    Message = $"You have been removed from {unitsService.GetChainString(unit)}",
-                    Detail = $"You have been removed from {unitsService.GetChainString(unit)}",
+                    Message = message,
+                    Detail = message,
                     Icon = Icons.Demotion,
                     Kind = NotificationKind.AssignmentChanged
                 }
@@ -166,14 +167,15 @@ public partial class CommandRequestCompletionService(
             else
             {
                 var troop = unitsContext.GetSingle(request.Value);
+                var message = $"You have been attached as a medic to {troop?.Name ?? "a troop"}";
                 await accountContext.Update(request.Recipient, x => x.AttachedTroop, request.Value);
                 notificationsService.Add(
                     new DomainNotification
                     {
                         Owner = request.Recipient,
                         Icon = Icons.MedicAttachment,
-                        Message = $"You have been attached as a medic to {troop?.Name ?? "a troop"}",
-                        Detail = $"You have been attached as a medic to {troop?.Name ?? "a troop"}",
+                        Message = message,
+                        Detail = message,
                         Link = "/units",
                         Kind = NotificationKind.MedicAttachment
                     }

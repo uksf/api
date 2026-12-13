@@ -56,6 +56,7 @@ public class NotificationEmailTests
     [InlineData("Actor")]
     [InlineData("Subject")]
     [InlineData("Quote")]
+    [InlineData("Detail")]
     public void Structured_fields_are_html_encoded(string field)
     {
         const string input = "<script>&\"'";
@@ -69,6 +70,12 @@ public class NotificationEmailTests
         if (field == "Actor") notification.Actor = input;
         if (field == "Subject") notification.Subject = input;
         if (field == "Quote") notification.Quote = input;
+        if (field == "Detail")
+        {
+            notification.Kind = NotificationKind.ReviewNeeded;
+            notification.Detail = input;
+        }
+
         var substitutions = NotificationEmail.Substitutions(notification, null);
         var value = field == "Quote" ? substitutions["quoteBlock"] : substitutions["sentence"];
         value.Should().Contain("&lt;script&gt;&amp;&quot;&#39;");

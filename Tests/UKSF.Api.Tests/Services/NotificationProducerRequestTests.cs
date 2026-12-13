@@ -63,6 +63,7 @@ public class NotificationProducerRequestTests
         sent.Kind.Should().Be(NotificationKind.ReviewOverridden);
         sent.Actor.Should().Be("Maj.Ashworth.R");
         sent.Subject.Should().Be("Pte.Mercer.T");
+        sent.Detail.Should().Be("a promotion request");
         sent.Message.Should().Be("Your review on a promotion request for Pte.Mercer.T was overriden by Maj.Ashworth.R");
     }
 
@@ -102,6 +103,7 @@ public class NotificationProducerRequestTests
 
         sent.Kind.Should().Be(NotificationKind.ReviewNoLongerNeeded);
         sent.Subject.Should().Be("Pte.Mercer.T");
+        sent.Detail.Should().Be("LOA");
         sent.Message.Should().Be("Your review for Pte.Mercer.T's LOA is no longer required as they deleted their LOA");
     }
 
@@ -155,6 +157,8 @@ public class NotificationProducerRequestTests
 
         sent.Single().Kind.Should().Be(NotificationKind.AssignmentChanged);
         sent.Single().Message.Should().Be("You have been removed from Air Troop, Sabre Squadron, UKSF");
+        sent.Single().Detail.Should().Be("You have been removed from Air Troop, Sabre Squadron, UKSF");
+        unitsService.Verify(x => x.GetChainString(unit), Times.Once);
 
         sent.Clear();
         request.Type = CommandRequestType.MedicAttachment;
@@ -164,6 +168,7 @@ public class NotificationProducerRequestTests
 
         sent.Single().Kind.Should().Be(NotificationKind.MedicAttachment);
         sent.Single().Message.Should().Be("You have been attached as a medic to Air Troop");
+        sent.Single().Detail.Should().Be("You have been attached as a medic to Air Troop");
         sent.Single().Link.Should().Be("/units");
 
         sent.Clear();
