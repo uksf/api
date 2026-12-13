@@ -37,7 +37,7 @@ public abstract class GameServerProcessManagerTestBase
     protected readonly List<DomainGameServer> _servers = [];
     protected static readonly DateTime HeadlessClientStart = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    protected GameServerProcessManagerTestBase()
+    protected GameServerProcessManagerTestBase(TelemetryService telemetry = null)
     {
         var mockClients = new Mock<IHubClients<IServersClient>>();
         _mockServersClient = new Mock<IServersClient>();
@@ -61,7 +61,7 @@ public abstract class GameServerProcessManagerTestBase
             _mockOpSessionCaptureService.Object,
             _mockVariablesService.Object,
             _mockLogger.Object,
-            new TelemetryService(new TelemetryMemoryIndex(), new ConfigurationBuilder().Build())
+            telemetry ?? new TelemetryService(new TelemetryMemoryIndex(), new ConfigurationBuilder().Build())
         );
     }
 }

@@ -170,8 +170,8 @@ public partial class GameServerProcessManager(
         var launchArguments = launch.Decorate(gameServerHelpers.FormatGameServerLaunchArguments(server), "dedi");
         server.ProcessId = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal, launch.Environment);
         server.ProcessStartedAt = Track(server.ProcessId.Value)?.StartedAt;
-        launch.Note("dedi", server.ProcessId.Value, server.ProcessStartedAt);
         await gameServersContext.Replace(server);
+        NoteLaunch(launch, "dedi", server.ProcessId.Value, server.ProcessStartedAt);
 
         await Task.Delay(TimeSpan.FromMilliseconds(50));
 
@@ -181,16 +181,28 @@ public partial class GameServerProcessManager(
             launchArguments = launch.Decorate(gameServerHelpers.FormatHeadlessClientLaunchArguments(server, index), slot);
             var headlessPid = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal, launch.Environment);
             var headlessClient = Track(headlessPid);
-            launch.Note(slot, headlessPid, headlessClient?.StartedAt);
             if (headlessClient is not null)
             {
                 server.HeadlessClients.Add(headlessClient);
             }
 
+            await gameServersContext.Replace(server);
+            NoteLaunch(launch, slot, headlessPid, headlessClient?.StartedAt);
             await Task.Delay(TimeSpan.FromMilliseconds(50));
         }
 
-        await gameServersContext.Replace(server);
         await PushServerUpdateAsync(server);
+    }
+
+    private void NoteLaunch(TelemetryLaunchSession launch, string slot, int pid, DateTime? startedAt)
+    {
+        try
+        {
+            launch.Note(slot, pid, startedAt);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError($"Telemetry launch record failed for slot {slot}", exception);
+        }
     }
 }

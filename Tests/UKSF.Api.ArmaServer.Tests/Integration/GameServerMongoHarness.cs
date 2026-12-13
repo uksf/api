@@ -7,6 +7,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using EphemeralMongo;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
@@ -15,6 +16,8 @@ using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.ScheduledActions;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Signalr.Clients;
+using UKSF.Api.ArmaServer.Telemetry;
+using UKSF.Api.ArmaServer.Tests.Controllers;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context.Base;
@@ -81,7 +84,8 @@ public abstract class GameServerMongoHarness : IDisposable
             Mock.Of<IMissionStatsService>(),
             Mock.Of<IMissionSessionCaptureService>(),
             variables.Object,
-            Mock.Of<IUksfLogger>()
+            Mock.Of<IUksfLogger>(),
+            new TelemetryService(new TelemetryMemoryIndex(), new ConfigurationBuilder().Build())
         );
     }
 
