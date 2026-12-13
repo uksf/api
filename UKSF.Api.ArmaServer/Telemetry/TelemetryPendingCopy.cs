@@ -5,6 +5,8 @@ namespace UKSF.Api.ArmaServer.Telemetry;
 
 internal static class TelemetryPendingCopy
 {
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+
     public static async Task Run(
         TelemetryService service,
         Func<TrackedProcess, OwnedProcessState> probe,
@@ -12,22 +14,30 @@ internal static class TelemetryPendingCopy
         CancellationToken cancellationToken
     )
     {
-        if (service?.SpoolRoot is not { Length: > 0 } spool) return;
-        foreach (var record in service.Launches.All())
+        if (service is null) return;
+        await Gate.WaitAsync(cancellationToken);
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
+            foreach (var record in service.Launches.All())
             {
-                await CopyOne(service, spool, record, probe, warn, cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
+                try
+                {
+                    await CopyOne(service, record, probe, warn, cancellationToken);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    warn?.Invoke(exception);
+                }
             }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception exception)
-            {
-                warn?.Invoke(exception);
-            }
+        }
+        finally
+        {
+            Gate.Release();
         }
     }
 
@@ -41,7 +51,6 @@ internal static class TelemetryPendingCopy
 
     private static async Task CopyOne(
         TelemetryService service,
-        string spool,
         TelemetryLaunchRecord record,
         Func<TrackedProcess, OwnedProcessState> probe,
         Action<Exception> warn,
@@ -57,9 +66,16 @@ internal static class TelemetryPendingCopy
 
         if (record.ProcessId <= 0 || record.StartedAt == default) return;
         if (probe(record.Identity) != OwnedProcessState.Gone) return;
-        if (service.ArchiveInside(spool))
+        var current = service.ResolveSpool(record.Executable);
+        if (string.IsNullOrEmpty(record.SpoolRoot) || !Same(record.SpoolRoot, current)) return;
+        var spool = Path.GetFullPath(record.SpoolRoot);
+        try
         {
-            Refuse(warn, "Telemetry archive is inside the spool");
+            service.ValidateSpool(spool);
+        }
+        catch (InvalidOperationException exception)
+        {
+            warn?.Invoke(exception);
             return;
         }
 
@@ -70,12 +86,41 @@ internal static class TelemetryPendingCopy
             return;
         }
 
-        if (!await IngestLaunch(service, spool, source, warn, cancellationToken)) return;
+        if (Linked(spool, source))
+        {
+            Refuse(warn, "link " + source);
+            return;
+        }
+
+        var access = AccessOf(source);
+        if (access == FolderAccess.Missing)
+        {
+            Refuse(warn, "missing " + source);
+            record.Copied = true;
+            service.Launches.Save(record);
+            return;
+        }
+
+        if (access == FolderAccess.Unreadable)
+        {
+            Refuse(warn, "unreadable " + source);
+            return;
+        }
+
+        try
+        {
+            if (!await IngestLaunch(service, spool, source, warn, cancellationToken)) return;
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+        {
+            Refuse(warn, "unreadable " + source);
+            return;
+        }
+
         record.Copied = true;
         service.Launches.Save(record);
+        DeleteFolder(source);
     }
-
-    private static void Refuse(Action<Exception> warn, string reason) => warn?.Invoke(new InvalidOperationException(reason));
 
     private static async Task<bool> IngestLaunch(
         TelemetryService service,
@@ -85,38 +130,111 @@ internal static class TelemetryPendingCopy
         CancellationToken cancellationToken
     )
     {
-        if (!Directory.Exists(launchFolder)) return true;
         var complete = true;
-        foreach (var runDir in Directories(launchFolder))
+        foreach (var runDir in Directory.EnumerateDirectories(launchFolder))
         {
-            if (!Component(Path.GetFileName(runDir))) continue;
-            var runFull = Path.GetFullPath(runDir);
-            if (!TelemetryPaths.LexicalUnder(spool, runFull))
+            if (Reparse(runDir))
             {
-                Refuse(warn, "Telemetry source escaped the spool");
+                Refuse(warn, "link " + runDir);
                 return false;
             }
 
-            foreach (var producerDir in Directories(runFull))
+            if (!Component(Path.GetFileName(runDir))) continue;
+            var runFull = Path.GetFullPath(runDir);
+            if (!TelemetryPaths.LexicalUnder(spool, runFull) || Linked(spool, runFull))
             {
-                if (!Component(Path.GetFileName(producerDir))) continue;
-                var producerFull = Path.GetFullPath(producerDir);
-                if (!TelemetryPaths.LexicalUnder(spool, producerFull))
+                Refuse(warn, "link " + runFull);
+                return false;
+            }
+
+            foreach (var producerDir in Directory.EnumerateDirectories(runFull))
+            {
+                if (Reparse(producerDir))
                 {
-                    Refuse(warn, "Telemetry source escaped the spool");
+                    Refuse(warn, "link " + producerDir);
                     return false;
                 }
 
-                if (!await TelemetryCopy.IngestProducer(service, producerFull, cancellationToken)) complete = false;
+                if (!Component(Path.GetFileName(producerDir))) continue;
+                var producerFull = Path.GetFullPath(producerDir);
+                if (!TelemetryPaths.LexicalUnder(spool, producerFull) || Linked(spool, producerFull))
+                {
+                    Refuse(warn, "link " + producerFull);
+                    return false;
+                }
+
+                if (!await TelemetryCopy.IngestProducer(service, producerFull, cancellationToken, (file, outcome) => Refuse(warn, outcome + " " + file)))
+                    complete = false;
             }
         }
 
         return complete;
     }
 
-    private static IEnumerable<string> Directories(string folder)
+    private static bool Linked(string spool, string folder)
     {
-        var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint };
-        return Directory.EnumerateDirectories(folder, "*", options).Where(path => TelemetryPaths.LexicalUnder(folder, path));
+        var current = Path.GetFullPath(folder);
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(spool));
+        while (true)
+        {
+            if (Reparse(current)) return true;
+            if (Same(current, root)) return false;
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || Same(parent, current)) return false;
+            current = parent;
+        }
+    }
+
+    private static bool Reparse(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    private static FolderAccess AccessOf(string path)
+    {
+        try
+        {
+            _ = File.GetAttributes(path);
+            return Directory.Exists(path) ? FolderAccess.Present : FolderAccess.Missing;
+        }
+        catch (Exception exception) when (exception is DirectoryNotFoundException or FileNotFoundException)
+        {
+            return FolderAccess.Missing;
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+        {
+            return FolderAccess.Unreadable;
+        }
+    }
+
+    private static void DeleteFolder(string folder)
+    {
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+    }
+
+    private static bool Same(string left, string right)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), comparison);
+    }
+
+    private static void Refuse(Action<Exception> warn, string reason) => warn?.Invoke(new InvalidOperationException(reason));
+
+    private enum FolderAccess
+    {
+        Present,
+        Missing,
+        Unreadable
     }
 }

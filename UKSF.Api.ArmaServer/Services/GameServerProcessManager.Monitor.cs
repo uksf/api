@@ -80,11 +80,11 @@ public partial class GameServerProcessManager
                     lastInstanceCount = instanceCount;
                 }
 
-                if (serversWithProcess.Count == 0)
+                if (!MonitorNeeded())
                 {
                     lock (_monitorLock)
                     {
-                        if (gameServersContext.Get().All(server => server.ProcessId is null))
+                        if (!MonitorNeeded())
                         {
                             _monitorRunning = false;
                             return;
@@ -94,7 +94,7 @@ public partial class GameServerProcessManager
                     continue;
                 }
 
-                await Task.Delay(CalculateTickInterval(serversWithProcess));
+                await Task.Delay(serversWithProcess.Count == 0 ? TimeSpan.FromSeconds(30) : CalculateTickInterval(serversWithProcess));
             }
         }
         catch (Exception ex)
@@ -196,6 +196,11 @@ public partial class GameServerProcessManager
             logger.LogInfo($"Process monitor detected server '{server.Name}' is offline");
         }
     }
+
+    private bool MonitorNeeded() =>
+        gameServersContext.Get().Any(server => server.ProcessId is not null || server.HeadlessClients.Count > 0) || TelemetryCopyPending();
+
+    public bool TelemetryCopyPending() => telemetryService.Launches.All().Any(record => !record.Copied);
 
     private static TimeSpan CalculateTickInterval(List<DomainGameServer> servers)
     {

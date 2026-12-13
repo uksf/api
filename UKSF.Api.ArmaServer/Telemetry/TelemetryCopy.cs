@@ -6,7 +6,12 @@ namespace UKSF.Api.ArmaServer.Telemetry;
 
 public static class TelemetryCopy
 {
-    internal static async Task<bool> IngestProducer(TelemetryService service, string folder, CancellationToken cancellationToken)
+    internal static async Task<bool> IngestProducer(
+        TelemetryService service,
+        string folder,
+        CancellationToken cancellationToken,
+        Action<string, string> report = null
+    )
     {
         var files = Files(folder).ToList();
         var sealedStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -22,15 +27,16 @@ public static class TelemetryCopy
             {
                 if (Sealed(path))
                 {
-                    if (!await IngestSealed(service, path, cancellationToken)) complete = false;
+                    if (!await IngestSealed(service, path, cancellationToken, report)) complete = false;
                 }
                 else if (Open(path) && !sealedStems.Contains(Stem(path)))
                 {
-                    if (!await IngestOpen(service, path, cancellationToken)) complete = false;
+                    if (!await IngestOpen(service, path, cancellationToken, report)) complete = false;
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
             {
+                report?.Invoke(path, "read-error");
                 complete = false;
             }
         }
@@ -55,18 +61,18 @@ public static class TelemetryCopy
         return name;
     }
 
-    private static async Task<bool> IngestSealed(TelemetryService service, string path, CancellationToken cancellationToken)
+    private static async Task<bool> IngestSealed(TelemetryService service, string path, CancellationToken cancellationToken, Action<string, string> report)
     {
         var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
         if (!TryIdentity(Ungzip(bytes), out var run, out var producer, out var segNo)) return false;
-        return await Store(service, run, producer, segNo, bytes, cancellationToken);
+        return await Store(service, path, run, producer, segNo, bytes, cancellationToken, report);
     }
 
-    private static async Task<bool> IngestOpen(TelemetryService service, string path, CancellationToken cancellationToken)
+    private static async Task<bool> IngestOpen(TelemetryService service, string path, CancellationToken cancellationToken, Action<string, string> report)
     {
         var complete = CompleteLines(await File.ReadAllBytesAsync(path, cancellationToken));
         if (complete.Length == 0 || !TryIdentity(complete, out var run, out var producer, out var segNo)) return false;
-        return await Store(service, run, producer, segNo, complete, cancellationToken);
+        return await Store(service, path, run, producer, segNo, complete, cancellationToken, report);
     }
 
     public static byte[] CompleteLines(byte[] bytes)
@@ -104,11 +110,26 @@ public static class TelemetryCopy
         return true;
     }
 
-    private static async Task<bool> Store(TelemetryService service, string run, int producer, int segNo, byte[] bytes, CancellationToken cancellationToken)
+    private static async Task<bool> Store(
+        TelemetryService service,
+        string path,
+        string run,
+        int producer,
+        int segNo,
+        byte[] bytes,
+        CancellationToken cancellationToken,
+        Action<string, string> report
+    )
     {
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
         await using var body = new MemoryStream(bytes, writable: false);
         var result = await service.Store(run, producer, segNo, hash, body, cancellationToken);
+        if (result.Status is "retry" or "conflict")
+        {
+            report?.Invoke(path, result.Status);
+            return false;
+        }
+
         return result.Status is "committed" or "duplicate";
     }
 }

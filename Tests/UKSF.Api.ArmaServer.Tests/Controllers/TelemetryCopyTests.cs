@@ -42,7 +42,6 @@ public class TelemetryCopyTests : IDisposable
     {
         var complete = "H\trun-1\t7\tdedi\t4\t1710000000000\t12\t3\nS\tkept\n";
         var folder = Write("dedi", "seg.open", Encoding.UTF8.GetBytes(complete + "S\ttorn"));
-        var before = Snapshot(folder);
         var service = Service();
         Note(service, "dedi");
 
@@ -50,7 +49,7 @@ public class TelemetryCopyTests : IDisposable
 
         var stored = File.ReadAllText(Path.Combine(_root, Hash(complete)));
         stored.Should().Be(complete);
-        Same(before, Snapshot(folder));
+        Directory.Exists(folder).Should().BeFalse();
     }
 
     [Fact]
@@ -103,7 +102,7 @@ public class TelemetryCopyTests : IDisposable
     }
 
     [Fact]
-    public async Task Copy_LeavesTheSpoolByteIdentical()
+    public async Task CopiedLaunch_DeletesTheFolder()
     {
         var folder = Write("dedi", "seg.open", Encoding.UTF8.GetBytes("H\trun-1\t7\tdedi\t1\t1710000000000\t0\t0\nS\trow\npartial"));
         WriteInto(
@@ -112,13 +111,12 @@ public class TelemetryCopyTests : IDisposable
             Gzip(Encoding.UTF8.GetBytes("H\trun-1\t7\tdedi\t2\t1710000000000\t0\t0\nS\tsealed\n"))
         );
         var launch = Launch("dedi");
-        var before = Snapshot(launch);
         var service = Service();
         Note(service, "dedi");
 
         await Copy(service, OwnedProcessState.Gone);
 
-        Same(before, Snapshot(launch));
+        Directory.Exists(launch).Should().BeFalse();
         Directory.GetFiles(_root).Should().HaveCount(2);
     }
 
@@ -134,15 +132,10 @@ public class TelemetryCopyTests : IDisposable
                 ProcessId = 4242,
                 StartedAt = Started,
                 BootId = "boot-a",
-                StartTicks = 10
+                StartTicks = 10,
+                SpoolRoot = _spool
             }
         );
-
-    private static void Same(Dictionary<string, byte[]> before, Dictionary<string, byte[]> after)
-    {
-        after.Keys.Should().Equal(before.Keys);
-        foreach (var pair in before) after[pair.Key].Should().Equal(pair.Value);
-    }
 
     private string Write(string slot, string name, byte[] bytes)
     {
@@ -158,9 +151,6 @@ public class TelemetryCopyTests : IDisposable
         Directory.CreateDirectory(folder);
         File.WriteAllBytes(Path.Combine(folder, name), bytes);
     }
-
-    private static Dictionary<string, byte[]> Snapshot(string folder) =>
-        Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).OrderBy(path => path).ToDictionary(path => path, File.ReadAllBytes);
 
     private static string Hash(string body) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(body)));
 

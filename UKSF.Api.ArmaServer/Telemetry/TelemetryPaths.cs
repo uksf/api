@@ -9,15 +9,6 @@ internal static class TelemetryPaths
 
     public static string TempName() => $".{Guid.NewGuid():N}.tmp";
 
-    public static string SpoolRoot(string executable)
-    {
-        var configured = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
-        if (!string.IsNullOrEmpty(configured)) return Path.GetFullPath(configured);
-        var directory = Path.GetDirectoryName(executable);
-        var exeDir = Path.GetFullPath(string.IsNullOrEmpty(directory) ? "." : directory);
-        return Path.Combine(exeDir, "uksf_telemetry");
-    }
-
     public static string SpoolOf(string folder)
     {
         if (string.IsNullOrEmpty(folder)) return null;

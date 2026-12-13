@@ -20,5 +20,6 @@ public interface IGameServerProcessManager
     Task PushServerUpdateAsync(DomainGameServer server);
     Task PushAllServersUpdateAsync();
     void EnsureMonitorRunning();
+    bool TelemetryCopyPending();
     Task CopyExitedLaunchesAsync(CancellationToken cancellationToken = default);
 }

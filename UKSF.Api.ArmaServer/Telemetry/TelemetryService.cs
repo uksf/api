@@ -8,25 +8,24 @@ public sealed class TelemetryService
 {
     private const int TokenLifetimeDays = 31;
     private static readonly SemaphoreSlim CommitLock = new(1, 1);
+    private readonly IConfiguration _configuration;
     private readonly ITelemetryIndex _index;
     private readonly string _root;
     public TelemetryLaunchStore Launches { get; }
-    public string SpoolRoot { get; }
 
     public TelemetryService(ITelemetryIndex index, IConfiguration configuration)
     {
         _index = index;
+        _configuration = configuration;
         _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
         Launches = new TelemetryLaunchStore(configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));
         var configSpool = configuration["Telemetry:SpoolRoot"];
         var envSpool = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
         if (!string.IsNullOrWhiteSpace(configSpool)) ValidateSpool(Path.GetFullPath(configSpool));
         if (!string.IsNullOrEmpty(envSpool)) ValidateSpool(Path.GetFullPath(envSpool));
-        var chosen = !string.IsNullOrWhiteSpace(configSpool) ? configSpool : envSpool;
-        SpoolRoot = string.IsNullOrWhiteSpace(chosen) ? null : Path.GetFullPath(chosen);
     }
 
-    internal bool ArchiveInside(string spool) => !string.IsNullOrEmpty(spool) && TelemetryPaths.LexicalContains(spool, _root);
+    public string ResolveSpool(string executable) => TelemetryRoot.Resolve(_configuration, executable);
 
     public void ValidateSpool(string spool)
     {
@@ -35,13 +34,11 @@ public sealed class TelemetryService
 
     public void ValidateInstallations(IEnumerable<string> serverRoots)
     {
-        var configured = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
-        if (!string.IsNullOrEmpty(configured)) ValidateSpool(Path.GetFullPath(configured));
         if (serverRoots is null) return;
         foreach (var serverRoot in serverRoots)
         {
             if (string.IsNullOrWhiteSpace(serverRoot)) continue;
-            ValidateSpool(TelemetryPaths.SpoolRoot(ArmaServerExecutable.PathIn(serverRoot.Trim())));
+            ValidateSpool(ResolveSpool(ArmaServerExecutable.PathIn(serverRoot.Trim())));
         }
     }
 

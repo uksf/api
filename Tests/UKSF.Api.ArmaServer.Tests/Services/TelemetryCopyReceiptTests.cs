@@ -30,10 +30,9 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
     {
         var plain = "H\trun-1\t7\tdedi\t3\t1710000000000\t0\t0\nS\tsealed\n";
         var gzip = Gzip(Encoding.UTF8.GetBytes(plain));
-        var open = "H\trun-1\t7\tdedi\t3\t1710000000000\t0\t0\nS\topen\n";
         var folder = Producer("launch1", "dedi");
         File.WriteAllBytes(Path.Combine(folder, "0003.seg.gz"), gzip);
-        File.WriteAllText(Path.Combine(folder, "0003.open"), open);
+        File.WriteAllText(Path.Combine(folder, "0003.open"), "H\trun-1\t7\tdedi\t3\t1710000000000\t0\t0\nS\topen\n");
         var service = Service(new TelemetryMemoryIndex());
         Note(service, "launch1", 4242);
 
@@ -42,7 +41,7 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
         var hash = Convert.ToHexStringLower(SHA256.HashData(gzip));
         File.ReadAllBytes(Path.Combine(Store, hash)).Should().Equal(gzip);
         Directory.GetFiles(Store).Should().ContainSingle().Which.Should().Be(Path.Combine(Store, hash));
-        File.ReadAllText(Path.Combine(folder, "0003.open")).Should().Be(open);
+        Directory.Exists(folder).Should().BeFalse();
         Reload(service, "launch1").Copied.Should().BeTrue();
     }
 
@@ -194,7 +193,8 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
                 ProcessId = pid,
                 StartedAt = Started,
                 BootId = "boot-a",
-                StartTicks = 10
+                StartTicks = 10,
+                SpoolRoot = Spool
             }
         );
 
@@ -229,7 +229,8 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
                 ProcessId = 4242,
                 StartedAt = Started,
                 BootId = "boot-a",
-                StartTicks = 10
+                StartTicks = 10,
+                SpoolRoot = Spool
             }
         );
 

@@ -13,6 +13,8 @@ public sealed class TelemetryLaunchRecord
     public DateTime StartedAt { get; set; }
     public string BootId { get; set; }
     public long? StartTicks { get; set; }
+    public string SpoolRoot { get; set; }
+    public string Executable { get; set; }
     public bool Copied { get; set; }
 
     public TrackedProcess Identity => new(ProcessId, StartedAt, BootId, StartTicks);
@@ -58,36 +60,40 @@ public sealed class TelemetryLaunchStore(string stateRoot)
 
 public sealed class TelemetryLaunchSession
 {
+    private readonly string _executable;
     private readonly string _launchId;
     private readonly string _serverId;
     private readonly TelemetryLaunchStore _store;
 
-    private TelemetryLaunchSession(string serverId, string launchId, TelemetryLaunchStore store, string spoolRoot)
+    private TelemetryLaunchSession(string serverId, string launchId, TelemetryLaunchStore store, string spoolRoot, string executable)
     {
         _serverId = serverId;
         _launchId = launchId;
         _store = store;
+        _executable = executable;
         SpoolRoot = spoolRoot;
     }
 
     public string LaunchId => _launchId;
     public string SpoolRoot { get; }
 
-    public static TelemetryLaunchSession Begin(string serverId, string executable, TelemetryService service) =>
-        Open(serverId, executable, service.Launches, service.ValidateSpool);
+    public static TelemetryLaunchSession Begin(string serverId, string executable, TelemetryService service)
+    {
+        var spool = service.ResolveSpool(executable);
+        return Open(serverId, executable, service.Launches, service.ValidateSpool, spool);
+    }
 
-    internal static TelemetryLaunchSession Open(string serverId, string executable, TelemetryLaunchStore store, Action<string> validateSpool)
+    internal static TelemetryLaunchSession Open(string serverId, string executable, TelemetryLaunchStore store, Action<string> validateSpool, string spool)
     {
         if (!Safe(serverId)) throw new InvalidOperationException("Invalid telemetry server identity");
-        var spool = TelemetryPaths.SpoolRoot(executable);
         validateSpool?.Invoke(spool);
-        return new TelemetryLaunchSession(serverId, Guid.NewGuid().ToString("N"), store, spool);
+        return new TelemetryLaunchSession(serverId, Guid.NewGuid().ToString("N"), store, spool, executable);
     }
 
     public IReadOnlyDictionary<string, string> Environment => new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = SpoolRoot };
 
     public static IReadOnlyDictionary<string, string> EnvironmentFor(string executable) =>
-        new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = TelemetryPaths.SpoolRoot(executable) };
+        new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = TelemetryRoot.Resolve(null, executable) };
 
     public string Folder(string slot) => Path.Combine(SpoolRoot, "v3", _serverId, slot, _launchId);
 
@@ -107,7 +113,9 @@ public sealed class TelemetryLaunchSession
                 ProcessId = tracked.ProcessId,
                 StartedAt = tracked.StartedAt,
                 BootId = tracked.BootId,
-                StartTicks = tracked.StartTicks
+                StartTicks = tracked.StartTicks,
+                SpoolRoot = SpoolRoot,
+                Executable = _executable
             }
         );
     }

@@ -161,7 +161,8 @@ public sealed class TelemetryCopyAfterExitTests : GameServerProcessManagerTestBa
             ProcessId = pid,
             StartedAt = Started,
             BootId = boot,
-            StartTicks = ticks
+            StartTicks = ticks,
+            SpoolRoot = _host.Spool
         };
         _host.Service.Launches.Save(record);
         return record;

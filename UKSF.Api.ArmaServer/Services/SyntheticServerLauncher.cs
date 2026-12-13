@@ -18,6 +18,7 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
     private readonly Action<string> _warn;
     private readonly Telemetry.TelemetryLaunchStore _launches;
     private readonly Action<string> _validateSpool;
+    private readonly Func<string, string> _resolveSpool;
 
     public SyntheticServerLauncher(
         IProcessUtilities processUtilities,
@@ -33,7 +34,8 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         () => gameServerHelpers.ApiUrl,
         logger.LogWarning,
         telemetry.Launches,
-        telemetry.ValidateSpool
+        telemetry.ValidateSpool,
+        telemetry.ResolveSpool
     ) { }
 
     internal SyntheticServerLauncher(
@@ -50,7 +52,8 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         () => apiUrl,
         null,
         new Telemetry.TelemetryLaunchStore(Path.Combine(profilesRoot, "telemetry-state")),
-        null
+        null,
+        executable => Telemetry.TelemetryRoot.Resolve(null, executable)
     ) { }
 
     private SyntheticServerLauncher(
@@ -61,7 +64,8 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         Func<string> apiUrl,
         Action<string> warn,
         Telemetry.TelemetryLaunchStore launches,
-        Action<string> validateSpool
+        Action<string> validateSpool,
+        Func<string, string> resolveSpool
     )
     {
         _processUtilities = processUtilities;
@@ -72,6 +76,7 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         _warn = warn;
         _launches = launches;
         _validateSpool = validateSpool;
+        _resolveSpool = resolveSpool;
     }
 
     public SyntheticLaunchResult Launch(SyntheticLaunchSpec spec)
@@ -115,7 +120,13 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
                    " -bandwidthAlg=2 -hugepages -filePatching -limitFPS=200";
 
         var serverId = string.IsNullOrWhiteSpace(spec.TelemetryServerId) ? spec.ProfileName : spec.TelemetryServerId;
-        var session = Telemetry.TelemetryLaunchSession.Open(serverId, spec.ServerExecutablePath, _launches, _validateSpool);
+        var session = Telemetry.TelemetryLaunchSession.Open(
+            serverId,
+            spec.ServerExecutablePath,
+            _launches,
+            _validateSpool,
+            _resolveSpool(spec.ServerExecutablePath)
+        );
         args = session.Decorate(args, "dedi");
         var pid = _processUtilities.LaunchManagedProcess(spec.ServerExecutablePath, args, ProcessPriorityClass.Normal, session.Environment);
         var headlessClients = Enumerable.Range(1, spec.HeadlessClients)
