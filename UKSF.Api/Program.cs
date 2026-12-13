@@ -10,6 +10,7 @@ using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Converters;
 using UKSF.Api.Extensions;
 using UKSF.Api.Filters;
+using UKSF.Api.Services;
 using UKSF.Api.Integrations.Teamspeak;
 using UKSF.Api.Middleware;
 using UKSF.Api.Modpack;
@@ -68,6 +69,7 @@ builder.Services.AddCors(options =>
        );
 
 var app = builder.Build();
+PasskeyService.ValidateConfiguration(app.Services.GetRequiredService<AppSettings>());
 
 var logger = app.Services.GetRequiredService<IUksfLogger>();
 app.Lifetime.ApplicationStopping.Register(() =>

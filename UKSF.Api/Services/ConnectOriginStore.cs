@@ -8,51 +8,49 @@ namespace UKSF.Api.Services;
 
 public class ConnectOriginStore(TimeProvider clock, int capacity = 10_000)
 {
+    public const int MaxStartsPerAddress = 32;
+
     private readonly object _gate = new();
-    private readonly ConcurrentDictionary<string, (string Origin, string Provider, DateTimeOffset Expires)> _transactions = new();
+    private readonly ConcurrentDictionary<string, Entry> _transactions = new();
 
     public string Start(HttpContext context, AppSettings settings, string provider, string requestedOrigin)
     {
-        var origin = new[] { settings.WebUrl }.Concat(settings.Web.AllowedOrigins)
-                                              .Where(value => !string.IsNullOrWhiteSpace(value))
-                                              .Select(value => value.TrimEnd('/'))
-                                              .FirstOrDefault(value => string.Equals(value, requestedOrigin, StringComparison.OrdinalIgnoreCase)) ??
-                     settings.WebUrl.TrimEnd('/');
-        var now = clock.GetUtcNow();
+        var allowed = Allowlist(settings);
+        var accepted = WebOrigin.TryCanonicalise(requestedOrigin, out var requested) && allowed.Contains(requested);
         var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         lock (_gate)
         {
-            if (_transactions.Count >= capacity)
+            var now = clock.GetUtcNow();
+            foreach (var (key, value) in _transactions)
             {
-                foreach (var (key, value) in _transactions)
+                if (value.Expires <= now)
                 {
-                    if (value.Expires <= now)
+                    _transactions.TryRemove(key, out _);
+                }
+            }
+
+            if (accepted)
+            {
+                var address = context.Connection.RemoteIpAddress?.ToString() ?? "";
+                var fromAddress = 0;
+                foreach (var value in _transactions.Values)
+                {
+                    if (value.Address == address)
                     {
-                        _transactions.TryRemove(key, out _);
+                        fromAddress++;
                     }
                 }
 
-                if (_transactions.Count >= capacity)
+                if (fromAddress >= MaxStartsPerAddress || _transactions.Count >= capacity)
                 {
                     throw new UksfException("Too many connection requests, please try again shortly", 429);
                 }
-            }
 
-            _transactions[token] = (origin, provider, now.AddMinutes(10));
+                _transactions[token] = new Entry(requested, provider, address, now.AddMinutes(10));
+            }
         }
 
-        context.Response.Cookies.Append(
-            $"connect-{token}",
-            token,
-            new CookieOptions
-            {
-                HttpOnly = true,
-                Secure = context.Request.IsHttps,
-                SameSite = SameSiteMode.Lax,
-                MaxAge = TimeSpan.FromMinutes(10),
-                Path = "/"
-            }
-        );
+        context.Response.Cookies.Append($"connect-{token}", token, PersistentCookie(context));
         return token;
     }
 
@@ -66,10 +64,45 @@ public class ConnectOriginStore(TimeProvider clock, int capacity = 10_000)
             transaction.Expires <= clock.GetUtcNow() ||
             transaction.Provider != provider)
         {
-            return settings.WebUrl.TrimEnd('/');
+            return Fallback(settings);
         }
 
-        context.Response.Cookies.Delete($"connect-{token}", new CookieOptions { Path = "/" });
+        context.Response.Cookies.Delete($"connect-{token}", Cookie(context));
         return transaction.Origin;
     }
+
+    private static HashSet<string> Allowlist(AppSettings settings)
+    {
+        return WebOrigin.CanonicaliseAll(new[] { settings.WebUrl }.Concat(settings.Web.AllowedOrigins)).ToHashSet(StringComparer.Ordinal);
+    }
+
+    private static string Fallback(AppSettings settings)
+    {
+        if (!WebOrigin.TryCanonicalise(settings.WebUrl, out var origin))
+        {
+            throw new InvalidOperationException($"Invalid web origin '{settings.WebUrl}'.");
+        }
+
+        return origin;
+    }
+
+    private static CookieOptions Cookie(HttpContext context)
+    {
+        return new CookieOptions
+        {
+            Secure = context.Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            Path = "/"
+        };
+    }
+
+    private static CookieOptions PersistentCookie(HttpContext context)
+    {
+        var options = Cookie(context);
+        options.HttpOnly = true;
+        options.MaxAge = TimeSpan.FromMinutes(10);
+        return options;
+    }
+
+    private sealed record Entry(string Origin, string Provider, string Address, DateTimeOffset Expires);
 }
