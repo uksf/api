@@ -65,14 +65,25 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
     {
         var spool = Path.Combine(Path.GetTempPath(), "scan-unknown-" + Path.GetRandomFileName());
         using var support = Open(spool);
-        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Absent);
+        var sight = new ProcessSighting(ProcessSight.Present, TelemetryFixSupport.Started, "boot-s1", 10);
+        OwnedProcesses.SightingReader.Value = _ => sight;
         var body = TelemetryFixSupport.Body("unknown");
-        var passed = await support.Launch("s1", Path.Combine(support.Home, "arma3server_x64.exe"), body, true);
-        var producer = TelemetryFixSupport.Producer(passed, support.LastArgs);
-        var original = renameRun ? Directory.GetParent(producer)!.FullName : producer;
-        var renamed = original + " backup";
-        Directory.Move(original, renamed);
-        var segment = renameRun ? Path.Combine(renamed, Path.GetFileName(producer), "seg.open") : Path.Combine(renamed, "seg.open");
+        string renamed = null, segment = null;
+        await support.Launch(
+            "s1",
+            Path.Combine(support.Home, "arma3server_x64.exe"),
+            body,
+            true,
+            (root, args) =>
+            {
+                var producer = TelemetryFixSupport.Producer(root, args);
+                var original = renameRun ? Directory.GetParent(producer)!.FullName : producer;
+                renamed = original + " backup";
+                Directory.Move(original, renamed);
+                segment = renameRun ? Path.Combine(renamed, Path.GetFileName(producer), "seg.open") : Path.Combine(renamed, "seg.open");
+            }
+        );
+        sight = new ProcessSighting(ProcessSight.Absent);
 
         await new GameServerProcessManagerStartup(_mockContext.Object, support.Manager).StartAsync(CancellationToken.None);
         await Task.Delay(500);
@@ -91,19 +102,30 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
     {
         var spool = Path.Combine(Path.GetTempPath(), "scan-extra-" + Path.GetRandomFileName());
         using var support = Open(spool);
-        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Absent);
+        var sight = new ProcessSighting(ProcessSight.Present, TelemetryFixSupport.Started, "boot-s1", 10);
+        OwnedProcesses.SightingReader.Value = _ => sight;
         var body = TelemetryFixSupport.Body("extra");
-        var passed = await support.Launch("s1", Path.Combine(support.Home, "arma3server_x64.exe"), body, true);
-        var producer = TelemetryFixSupport.Producer(passed, support.LastArgs);
-        var run = Directory.GetParent(producer)!.FullName;
-        var folder = TelemetryFixSupport.LaunchFolder(passed, support.LastArgs);
-        var extra = Path.Combine(
-            level == 0 ? folder :
-            level == 1 ? run : producer,
-            "unexpected"
+        string producer = null, extra = null;
+        await support.Launch(
+            "s1",
+            Path.Combine(support.Home, "arma3server_x64.exe"),
+            body,
+            true,
+            (root, args) =>
+            {
+                producer = TelemetryFixSupport.Producer(root, args);
+                var run = Directory.GetParent(producer)!.FullName;
+                var folder = TelemetryFixSupport.LaunchFolder(root, args);
+                extra = Path.Combine(
+                    level == 0 ? folder :
+                    level == 1 ? run : producer,
+                    "unexpected"
+                );
+                if (level == 3) Directory.CreateDirectory(extra);
+                else File.WriteAllText(extra, "unrecognized");
+            }
         );
-        if (level == 3) Directory.CreateDirectory(extra);
-        else File.WriteAllText(extra, "unrecognized");
+        sight = new ProcessSighting(ProcessSight.Absent);
 
         await new GameServerProcessManagerStartup(_mockContext.Object, support.Manager).StartAsync(CancellationToken.None);
         await Task.Delay(500);
