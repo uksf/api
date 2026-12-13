@@ -29,8 +29,8 @@ public class FundingTransactionContext : MongoContext<DomainFundingTransaction>,
     {
         var collection = _database.GetCollection<DomainFundingTransaction>(CollectionName);
         var model = new CreateIndexModel<DomainFundingTransaction>(
-            Builders<DomainFundingTransaction>.IndexKeys.Ascending(x => x.TxnId),
-            new CreateIndexOptions { Name = "ix_txnId", Unique = true }
+            Builders<DomainFundingTransaction>.IndexKeys.Ascending(x => x.TxnId).Ascending(x => x.Status),
+            new CreateIndexOptions { Name = "ix_txnId_status", Unique = true }
         );
         return collection.Indexes.CreateOneAsync(model);
     }

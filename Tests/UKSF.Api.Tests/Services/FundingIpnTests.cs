@@ -221,4 +221,66 @@ public sealed class FundingIpnTests : IDisposable
         _host.Handler.RequestUri.Should().Be(new System.Uri(PaypalIpnVerifier.SandboxUrl));
         _host.Month().RaisedPence.Should().Be(1000);
     }
+
+    [Fact]
+    public async Task PendingThenCompleted_CountsOnce()
+    {
+        await _host.Post(FundingTestHost.Payment("TXN-ECHECK", "Pending", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+        await _host.Post(FundingTestHost.Payment("TXN-ECHECK", "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+
+        _host.Stored().Should().HaveCount(2);
+        _host.Stored().Select(x => x.Status).Should().BeEquivalentTo("Pending", "Completed");
+        _host.Month().RaisedPence.Should().Be(950);
+        _host.Month().PayerCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task PendingAlone_CountsZero()
+    {
+        await _host.Post(FundingTestHost.Payment("TXN-WAIT", "Pending", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+
+        _host.Stored().Should().ContainSingle();
+        _host.Month().RaisedPence.Should().Be(0);
+        _host.Month().PayerCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ConcurrentInsertsOfTheSameMessage_CountOnce()
+    {
+        _host.Handler.Delay = TimeSpan.FromMilliseconds(200);
+        var body = FundingTestHost.Payment("TXN-RACE", "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate);
+
+        await Task.WhenAll(_host.Post(body), _host.Post(body));
+
+        _host.Stored().Should().ContainSingle();
+        _host.Month().RaisedPence.Should().Be(950);
+    }
+
+    [Fact]
+    public async Task UnparsedPaymentDate_IsCountedAtReceivedTime()
+    {
+        await _host.Post(FundingTestHost.Payment("TXN-ZONE", "Completed", "10.00", "0.50", "GBP", "PAYER1", "12:00:00 Jan 15, 2024 GMT"));
+
+        var stored = _host.Stored().Single();
+        stored.LondonMonth.Should().Be("2024-12");
+        stored.PaidAtUtc.Should().Be(new DateTime(2024, 12, 13, 12, 0, 0, DateTimeKind.Utc));
+        _host.Month().RaisedPence.Should().Be(950);
+        _host.Logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("TXN-ZONE") && message.Contains("payment_date"))), Times.Once);
+    }
+
+    [Fact]
+    public async Task SlowPostback_TimesOutAndStoresNothing()
+    {
+        using var host = new FundingTestHost(TimeSpan.FromMilliseconds(200));
+        host.Handler.Delay = TimeSpan.FromSeconds(5);
+        PaypalIpnVerifier.DefaultTimeout.Should().Be(TimeSpan.FromSeconds(10));
+        var started = DateTime.UtcNow;
+
+        var result = await host.Post(FundingTestHost.Payment("TXN-SLOW", "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+
+        (DateTime.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(2));
+        ((OkResult)result).StatusCode.Should().Be(200);
+        host.Stored().Should().BeEmpty();
+        host.Month().RaisedPence.Should().Be(0);
+    }
 }

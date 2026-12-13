@@ -40,7 +40,7 @@ public sealed class FundingTestHost : IDisposable
 
     private readonly IMongoRunner _runner;
 
-    public FundingTestHost()
+    public FundingTestHost(TimeSpan? verifierTimeout = null)
     {
         _runner = TestMongo.Start();
         var database = new MongoClient(_runner.ConnectionString).GetDatabase($"funding-{ObjectId.GenerateNewId()}");
@@ -55,7 +55,7 @@ public sealed class FundingTestHost : IDisposable
                 DonateUrl = DonateUrl
             }
         };
-        var service = new FundingService(Context, new PaypalIpnVerifier(Handler), Settings, Clock, Logger.Object);
+        var service = new FundingService(Context, new PaypalIpnVerifier(Handler, verifierTimeout), Settings, Clock, Logger.Object);
         Controller = new FundingController(service, Logger.Object);
     }
 
@@ -166,12 +166,18 @@ public sealed class PaypalPostbackHandler : HttpMessageHandler
 {
     public string ResponseText { get; set; } = "VERIFIED";
     public HttpStatusCode StatusCode { get; set; } = HttpStatusCode.OK;
+    public TimeSpan Delay { get; set; }
     public Uri RequestUri { get; private set; }
     public string RequestBody { get; private set; }
     public int Calls { get; private set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (Delay > TimeSpan.Zero)
+        {
+            await Task.Delay(Delay, cancellationToken);
+        }
+
         Calls++;
         RequestUri = request.RequestUri;
         RequestBody = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);

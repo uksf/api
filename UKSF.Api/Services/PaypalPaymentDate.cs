@@ -16,9 +16,14 @@ public static class PaypalPaymentDate
             return false;
         }
 
-        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(paidAtUtc, DateTimeKind.Utc), London);
-        londonMonth = local.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+        londonMonth = LondonMonth(paidAtUtc);
         return true;
+    }
+
+    public static string LondonMonth(DateTime utc)
+    {
+        var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), London);
+        return local.ToString("yyyy-MM", CultureInfo.InvariantCulture);
     }
 
     private static bool TryParseUtc(string paymentDate, out DateTime utc)
@@ -29,23 +34,38 @@ public static class PaypalPaymentDate
             return false;
         }
 
-        var trimmed = paymentDate.Trim();
-        var zone = trimmed.EndsWith("PDT", StringComparison.Ordinal) ? "PDT" :
-            trimmed.EndsWith("PST", StringComparison.Ordinal)        ? "PST" : null;
-        if (zone is null || trimmed.Length < 5)
+        var parts = paymentDate.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2 || !TryZoneOffset(parts[^1], out var offset))
         {
             return false;
         }
 
-        var when = trimmed[..^3].Trim();
-        if (!DateTime.TryParseExact(when, Formats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var pacific))
+        var when = string.Join(' ', parts[..^1]);
+        if (!DateTime.TryParseExact(when, Formats, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var pacific))
         {
             return false;
         }
 
-        var offset = zone == "PDT" ? TimeSpan.FromHours(-7) : TimeSpan.FromHours(-8);
         utc = new DateTimeOffset(DateTime.SpecifyKind(pacific, DateTimeKind.Unspecified), offset).UtcDateTime;
         return true;
+    }
+
+    private static bool TryZoneOffset(string zone, out TimeSpan offset)
+    {
+        if (zone.Equals("PDT", StringComparison.OrdinalIgnoreCase))
+        {
+            offset = TimeSpan.FromHours(-7);
+            return true;
+        }
+
+        if (zone.Equals("PST", StringComparison.OrdinalIgnoreCase))
+        {
+            offset = TimeSpan.FromHours(-8);
+            return true;
+        }
+
+        offset = default;
+        return false;
     }
 
     private static TimeZoneInfo FindLondon()

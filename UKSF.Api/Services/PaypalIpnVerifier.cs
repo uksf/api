@@ -12,12 +12,13 @@ public class PaypalIpnVerifier : IPaypalIpnVerifier
 {
     public const string LiveUrl = "https://ipnpb.paypal.com/cgi-bin/webscr";
     public const string SandboxUrl = "https://ipnpb.sandbox.paypal.com/cgi-bin/webscr";
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
     private readonly HttpClient _client;
 
-    public PaypalIpnVerifier(HttpMessageHandler handler)
+    public PaypalIpnVerifier(HttpMessageHandler handler, TimeSpan? timeout = null)
     {
-        _client = new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(15) };
+        _client = new HttpClient(handler, disposeHandler: false) { Timeout = timeout ?? DefaultTimeout };
     }
 
     public async Task<bool> IsVerified(string rawBody, bool sandbox)

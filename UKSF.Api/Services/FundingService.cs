@@ -45,12 +45,6 @@ public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifi
         }
 
         await context.EnsureTxnIndex();
-        if (context.FindFirst(x => x.TxnId == txnId) is not null)
-        {
-            logger.LogInfo($"Funding IPN duplicate {txnId}");
-            return;
-        }
-
         if (!await Verified(rawBody, funding.Sandbox, txnId))
         {
             return;
@@ -75,17 +69,14 @@ public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifi
         fields.TryGetValue("parent_txn_id", out var parentTxnId);
         fields.TryGetValue("payment_date", out var paymentDate);
 
-        string londonMonth = null;
-        DateTime? paidAtUtc = null;
-        if (PaypalPaymentDate.TryGetLondonMonth(paymentDate, out var month, out var utc))
+        if (!PaypalPaymentDate.TryGetLondonMonth(paymentDate, out var londonMonth, out var paidAt))
         {
-            londonMonth = month;
-            paidAtUtc = DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+            logger.LogWarning($"Funding IPN {txnId} payment_date was not parsed; counted at received time");
+            paidAt = DateTime.SpecifyKind(clock.UtcNow(), DateTimeKind.Utc);
+            londonMonth = PaypalPaymentDate.LondonMonth(paidAt);
         }
-        else
-        {
-            logger.LogWarning($"Funding IPN {txnId} payment_date was not parsed");
-        }
+
+        var paidAtUtc = DateTime.SpecifyKind(paidAt, DateTimeKind.Utc);
 
         if (!string.Equals(currency, "GBP", StringComparison.OrdinalIgnoreCase))
         {
@@ -112,7 +103,7 @@ public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifi
         }
         catch (MongoWriteException exception) when (exception.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            logger.LogInfo($"Funding IPN duplicate {txnId}");
+            logger.LogInfo($"Funding IPN duplicate {txnId} {status}");
         }
     }
 
