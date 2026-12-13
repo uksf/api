@@ -32,11 +32,13 @@ public class PasskeyService(IPasskeyContext passkeyContext, PasskeyFlowStore flo
         { Guid.Parse("6028b017-b1d4-4c02-b4b3-afcdafc96bb2"), "Windows Hello" }
     };
 
-    private readonly Lazy<Fido2> _fido2 = new(() => CreateFido2(appSettings.WebUrl));
+    private readonly Lazy<Fido2> _fido2 = new(() => CreateFido2(appSettings));
 
     public PasskeyOptionsResponse<AssertionOptions> CreateLoginOptions()
     {
-        var options = _fido2.Value.GetAssertionOptions(new GetAssertionOptionsParams { AllowedCredentials = [], UserVerification = UserVerificationRequirement.Required });
+        var options = _fido2.Value.GetAssertionOptions(
+            new GetAssertionOptionsParams { AllowedCredentials = [], UserVerification = UserVerificationRequirement.Required }
+        );
         return new PasskeyOptionsResponse<AssertionOptions> { FlowId = flowStore.Add(new PasskeyFlow(options.ToJson(), null, null)), Options = options };
     }
 
@@ -52,16 +54,16 @@ public class PasskeyService(IPasskeyContext passkeyContext, PasskeyFlowStore flo
                       throw new NotFoundException("This passkey is not registered with UKSF");
 
         var result = await Verify(() => _fido2.Value.MakeAssertionAsync(
-                                          new MakeAssertionParams
-                                          {
-                                              AssertionResponse = credential,
-                                              OriginalOptions = AssertionOptions.FromJson(flow.OptionsJson),
-                                              StoredPublicKey = passkey.PublicKey,
-                                              StoredSignatureCounter = (uint)passkey.SignCount,
-                                              IsUserHandleOwnerOfCredentialIdCallback = (args, _) =>
-                                                  Task.FromResult(args.UserHandle.SequenceEqual(passkey.UserHandle))
-                                          }
-                                      )
+                                      new MakeAssertionParams
+                                      {
+                                          AssertionResponse = credential,
+                                          OriginalOptions = AssertionOptions.FromJson(flow.OptionsJson),
+                                          StoredPublicKey = passkey.PublicKey,
+                                          StoredSignatureCounter = (uint)passkey.SignCount,
+                                          IsUserHandleOwnerOfCredentialIdCallback = (args, _) =>
+                                              Task.FromResult(args.UserHandle.SequenceEqual(passkey.UserHandle))
+                                      }
+                                  )
         );
 
         passkey.SignCount = result.SignCount;
@@ -83,7 +85,12 @@ public class PasskeyService(IPasskeyContext passkeyContext, PasskeyFlowStore flo
         var options = _fido2.Value.RequestNewCredential(
             new RequestNewCredentialParams
             {
-                User = new Fido2User { Id = ObjectId.Parse(accountId).ToByteArray(), Name = email, DisplayName = displayName },
+                User = new Fido2User
+                {
+                    Id = ObjectId.Parse(accountId).ToByteArray(),
+                    Name = email,
+                    DisplayName = displayName
+                },
                 ExcludeCredentials = excludeCredentials,
                 AuthenticatorSelection = new AuthenticatorSelection
                 {
@@ -110,16 +117,17 @@ public class PasskeyService(IPasskeyContext passkeyContext, PasskeyFlowStore flo
         }
 
         var registered = await Verify(() => _fido2.Value.MakeNewCredentialAsync(
-                                              new MakeNewCredentialParams
-                                              {
-                                                  AttestationResponse = credential,
-                                                  OriginalOptions = CredentialCreateOptions.FromJson(flow.OptionsJson),
-                                                  // Only an automatic flow may skip the user presence check, as the WebAuthn Level 3 spec allows for conditional create
-                                                  Mediation = flow.Automatic ? CredentialMediationRequirement.Conditional : CredentialMediationRequirement.Optional,
-                                                  IsCredentialIdUniqueToUserCallback = (args, _) =>
-                                                      Task.FromResult(passkeyContext.GetSingle(x => x.CredentialId.SequenceEqual(args.CredentialId)) == null)
-                                              }
-                                          )
+                                          new MakeNewCredentialParams
+                                          {
+                                              AttestationResponse = credential,
+                                              OriginalOptions = CredentialCreateOptions.FromJson(flow.OptionsJson),
+                                              // Only an automatic flow may skip the user presence check, as the WebAuthn Level 3 spec allows for conditional create
+                                              Mediation = flow.Automatic ? CredentialMediationRequirement.Conditional : CredentialMediationRequirement.Optional,
+                                              IsCredentialIdUniqueToUserCallback = (args, _) => Task.FromResult(
+                                                  passkeyContext.GetSingle(x => x.CredentialId.SequenceEqual(args.CredentialId)) == null
+                                              )
+                                          }
+                                      )
         );
 
         return new DomainPasskey
@@ -149,15 +157,17 @@ public class PasskeyService(IPasskeyContext passkeyContext, PasskeyFlowStore flo
         }
     }
 
-    private static Fido2 CreateFido2(string webUrl)
+    private static Fido2 CreateFido2(AppSettings settings)
     {
-        var webUri = new Uri(webUrl);
+        var webUri = new Uri(settings.WebUrl);
         return new Fido2(
             new Fido2Configuration
             {
-                ServerDomain = webUri.Host,
-                ServerName = "UKSF",
-                Origins = new HashSet<string> { webUri.GetLeftPart(UriPartial.Authority) },
+                RPID = string.IsNullOrWhiteSpace(settings.Passkeys.RpId) ? webUri.Host : settings.Passkeys.RpId,
+                RPName = "UKSF",
+                Origins = new HashSet<string>(
+                    settings.Web.AllowedOrigins.Append(webUri.GetLeftPart(UriPartial.Authority)).Select(origin => origin.TrimEnd('/'))
+                ),
                 Timeout = (uint)TimeSpan.FromMinutes(5).TotalMilliseconds
             },
             null

@@ -47,7 +47,7 @@ public class PasskeyServiceTests
         _subject = new PasskeyService(
             mockPasskeyContext.Object,
             new PasskeyFlowStore(TimeProvider.System),
-            new AppSettings { WebUrl = "https://uk-sf.co.uk" }
+            new AppSettings { WebUrl = "https://uk-sf.co.uk", Web = new AppSettings.WebConfig { AllowedOrigins = ["https://new.uk-sf.co.uk"] } }
         );
     }
 
@@ -85,6 +85,31 @@ public class PasskeyServiceTests
         signedIn.Id.Should().Be(passkey.Id);
         signedIn.SignCount.Should().Be(1);
         signedIn.LastUsed.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData("https://new.uk-sf.co.uk", true)]
+    [InlineData("https://evil.uk-sf.co.uk", false)]
+    public async Task Assertion_origin_must_be_allowed(string origin, bool allowed)
+    {
+        var passkey = await Register();
+        _passkeys.Add(passkey);
+        var options = ToJson(_subject.CreateLoginOptions());
+        var credential = JsonSerializer.Deserialize<AuthenticatorAssertionRawResponse>(
+            _authenticator.Assert(OptionsJson(options), assertionOrigin: origin),
+            ApiJson
+        );
+
+        if (allowed)
+        {
+            var result = await _subject.VerifyLogin(FlowId(options), credential);
+            result.CredentialId.Should().Equal(passkey.CredentialId);
+        }
+        else
+        {
+            var act = () => _subject.VerifyLogin(FlowId(options), credential);
+            await act.Should().ThrowAsync<BadRequestException>().WithMessage("Passkey verification failed*");
+        }
     }
 
     [Fact]
@@ -142,10 +167,7 @@ public class PasskeyServiceTests
     {
         var loginOptions = ToJson(_subject.CreateLoginOptions());
         var registrationOptions = ToJson(_subject.CreateRegistrationOptions(_accountId, "test@test.com", "Test User"));
-        var credential = JsonSerializer.Deserialize<AuthenticatorAttestationRawResponse>(
-            _authenticator.Register(OptionsJson(registrationOptions)),
-            ApiJson
-        );
+        var credential = JsonSerializer.Deserialize<AuthenticatorAttestationRawResponse>(_authenticator.Register(OptionsJson(registrationOptions)), ApiJson);
 
         var act = () => _subject.VerifyRegistration(FlowId(loginOptions), "test@test.com", credential);
 
