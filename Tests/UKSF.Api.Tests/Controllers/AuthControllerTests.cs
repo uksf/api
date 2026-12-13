@@ -86,6 +86,16 @@ public class AuthControllerTests
     }
 
     [Fact]
+    public void When_stopping_impersonation()
+    {
+        _mockLoginService.Setup(x => x.LoginForImpersonationStop()).Returns(new TokenResponse { Token = "token" });
+
+        var result = _subject.StopImpersonation();
+
+        result.Token.Should().Be("token");
+    }
+
+    [Fact]
     public async Task When_requesting_password_reset()
     {
         await _subject.RequestPasswordReset(new RequestPasswordReset { Email = "email" });
