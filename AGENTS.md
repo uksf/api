@@ -24,7 +24,7 @@ dotnet publish UKSF.Api/UKSF.Api.csproj -c Release -o bin/UKSF.Api
 
 ## Architecture Overview
 
-This is a .NET 10 modular monolith API for UKSF, using MongoDB for data persistence and SignalR for real-time communication.
+This is a .NET 11 modular monolith API for UKSF, using MongoDB for data persistence and SignalR for real-time communication.
 
 ### Solution Structure
 
