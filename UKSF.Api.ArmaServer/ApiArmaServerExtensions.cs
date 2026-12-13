@@ -29,11 +29,11 @@ public static class ApiArmaServerExtensions
             PersistenceBsonClassMaps.Register();
 
             return services.AddContexts()
-                           .AddHostedService<TelemetryStartup>()
                            .AddServices()
                            .AddCommands()
                            .AddQueries()
                            .AddActions()
+                           .AddHostedService<TelemetryStartup>()
                            .AddHostedService<MissionStatsIndexes>()
                            .AddHostedService<NpcIndexes>()
                            .AddHostedService<NpcVoiceReconciler>()

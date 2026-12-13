@@ -21,7 +21,7 @@ public sealed class TelemetryIngestTimeoutTests
     private static readonly DateTimeOffset Now = new(2027, 2, 1, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task IndexTimeout_WithNoCommittedSegment_QuarantinesTheLaunch()
+    public async Task IndexTimeout_WithNoCommittedSegment_KeepsTheLaunchAndWarnsAged()
     {
         using var home = new Home();
         var index = new TimingOutIndex();
@@ -32,21 +32,16 @@ public sealed class TelemetryIngestTimeoutTests
 
         await TelemetryPendingCopy.Run(service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
 
-        Directory.Exists(folder).Should().BeFalse();
-        service.Launches.All().Single().Copied.Should().BeTrue();
+        service.Launches.All().Single().Copied.Should().BeFalse();
         index.Gets.Should().BeGreaterThan(0);
         Archived(home.Archive, body).Should().BeFalse();
-        var moved = Directory.GetFiles(Path.Combine(home.Root, "telemetry-quarantine"), "seg.open", SearchOption.AllDirectories)
-                             .Should()
-                             .ContainSingle()
-                             .Subject;
-        File.ReadAllText(moved).Should().Be(body);
+        File.ReadAllText(Path.Combine(folder, "run-1", "7", "seg.open")).Should().Be(body);
         warnings.Should().Contain(x => x is TimeoutException);
-        warnings.Should().Contain(x => x.Message.Contains("none", StringComparison.Ordinal));
+        TelemetryAgedLaunchTests.Aged(warnings, service.Launches.All().Single()).Should().ContainSingle();
     }
 
     [Fact]
-    public async Task IndexTimeout_WithOneCommittedSegment_QuarantinesTheLaunch()
+    public async Task IndexTimeout_WithOneCommittedSegment_KeepsTheLaunchAndWarnsAged()
     {
         using var home = new Home();
         var index = new TimingOutIndex();
@@ -59,15 +54,14 @@ public sealed class TelemetryIngestTimeoutTests
 
         await TelemetryPendingCopy.Run(service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
 
-        Directory.Exists(folder).Should().BeFalse();
-        service.Launches.All().Single().Copied.Should().BeTrue();
+        service.Launches.All().Single().Copied.Should().BeFalse();
         index.Gets.Should().BeGreaterThan(0);
         File.ReadAllText(Path.Combine(home.Archive, Hash(committed))).Should().Be(committed);
         Archived(home.Archive, pending).Should().BeFalse();
-        var quarantine = Path.Combine(home.Root, "telemetry-quarantine");
-        File.ReadAllText(Directory.GetFiles(quarantine, "0004.open", SearchOption.AllDirectories).Should().ContainSingle().Subject).Should().Be(committed);
-        File.ReadAllText(Directory.GetFiles(quarantine, "0005.open", SearchOption.AllDirectories).Should().ContainSingle().Subject).Should().Be(pending);
+        File.ReadAllText(Path.Combine(folder, "run-1", "7", "0004.open")).Should().Be(committed);
+        File.ReadAllText(Path.Combine(folder, "run-1", "7", "0005.open")).Should().Be(pending);
         warnings.Should().Contain(x => x is TimeoutException);
+        TelemetryAgedLaunchTests.Aged(warnings, service.Launches.All().Single()).Should().ContainSingle();
     }
 
     private static string Plant(TelemetryService service, string spool, string launch, params (string Name, string Body)[] files)

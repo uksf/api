@@ -11,7 +11,6 @@ public sealed class TelemetryService
     private readonly IConfiguration _configuration;
     private readonly ITelemetryIndex _index;
     private readonly string _root;
-    private readonly List<string> _spools = [];
     public TelemetryLaunchStore Launches { get; }
     internal TimeProvider Clock { get; }
 
@@ -31,7 +30,6 @@ public sealed class TelemetryService
     public void ValidateSpool(string spool)
     {
         if (TelemetryPaths.Overlap(_root, spool)) throw new InvalidOperationException("Telemetry archive overlaps the spool root");
-        NoteSpool(spool);
     }
 
     public void ValidateInstallations(IEnumerable<string> serverRoots)
@@ -40,31 +38,8 @@ public sealed class TelemetryService
         foreach (var serverRoot in serverRoots)
         {
             if (string.IsNullOrWhiteSpace(serverRoot)) continue;
-            var spool = ResolveSpool(ArmaServerExecutable.PathIn(serverRoot.Trim()));
-            ValidateSpool(spool);
+            ValidateSpool(ResolveSpool(ArmaServerExecutable.PathIn(serverRoot.Trim())));
         }
-    }
-
-    internal void NoteSpool(string spool)
-    {
-        if (string.IsNullOrWhiteSpace(spool)) return;
-        var full = Path.GetFullPath(spool);
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        lock (_spools)
-        {
-            if (_spools.Exists(known => string.Equals(known, full, comparison))) return;
-            _spools.Add(full);
-        }
-    }
-
-    internal bool OverlapsProtected(string path)
-    {
-        if (TelemetryPaths.Overlap(_root, path)) return true;
-        lock (_spools)
-            foreach (var spool in _spools)
-                if (TelemetryPaths.Overlap(spool, path))
-                    return true;
-        return false;
     }
 
     public void DeleteAbandonedTemps()
