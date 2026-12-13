@@ -3,9 +3,16 @@ using System.Text;
 
 namespace UKSF.Api.Services;
 
+public enum PaypalIpnVerification
+{
+    Verified,
+    Invalid,
+    Unavailable
+}
+
 public interface IPaypalIpnVerifier
 {
-    Task<bool> IsVerified(string rawBody, bool sandbox);
+    Task<PaypalIpnVerification> Verify(string rawBody, bool sandbox);
 }
 
 public class PaypalIpnVerifier : IPaypalIpnVerifier
@@ -18,10 +25,16 @@ public class PaypalIpnVerifier : IPaypalIpnVerifier
 
     public PaypalIpnVerifier(HttpMessageHandler handler, TimeSpan? timeout = null)
     {
+        switch (handler)
+        {
+            case SocketsHttpHandler sockets: sockets.AllowAutoRedirect = false; break;
+            case HttpClientHandler http:     http.AllowAutoRedirect = false; break;
+        }
+
         _client = new HttpClient(handler, disposeHandler: false) { Timeout = timeout ?? DefaultTimeout };
     }
 
-    public async Task<bool> IsVerified(string rawBody, bool sandbox)
+    public async Task<PaypalIpnVerification> Verify(string rawBody, bool sandbox)
     {
         var payload = Encoding.Latin1.GetBytes("cmd=_notify-validate&" + rawBody);
         using var content = new ByteArrayContent(payload);
@@ -32,10 +45,10 @@ public class PaypalIpnVerifier : IPaypalIpnVerifier
         using var response = await _client.SendAsync(request);
         if (!response.IsSuccessStatusCode)
         {
-            return false;
+            return PaypalIpnVerification.Unavailable;
         }
 
         var text = (await response.Content.ReadAsStringAsync()).Trim();
-        return text == "VERIFIED";
+        return text == "VERIFIED" ? PaypalIpnVerification.Verified : PaypalIpnVerification.Invalid;
     }
 }

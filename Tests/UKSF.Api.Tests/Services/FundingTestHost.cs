@@ -11,6 +11,9 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Clusters;
+using MongoDB.Driver.Core.Connections;
+using MongoDB.Driver.Core.Servers;
 using Moq;
 using UKSF.Api.Controllers;
 using UKSF.Api.Core.Configuration;
@@ -39,12 +42,16 @@ public sealed class FundingTestHost : IDisposable
     public readonly FundingController Controller;
 
     private readonly IMongoRunner _runner;
+    private readonly IMongoDatabase _database;
 
-    public FundingTestHost(TimeSpan? verifierTimeout = null)
+    public FundingTestHost(TimeSpan? verifierTimeout = null, bool addThrowsConnection = false)
     {
         _runner = TestMongo.Start();
-        var database = new MongoClient(_runner.ConnectionString).GetDatabase($"funding-{ObjectId.GenerateNewId()}");
-        Context = new FundingTransactionContext(new MongoCollectionFactory(database), new Mock<IEventBus>().Object, database);
+        _database = new MongoClient(_runner.ConnectionString).GetDatabase($"funding-{ObjectId.GenerateNewId()}");
+        var factory = new MongoCollectionFactory(_database);
+        var bus = new Mock<IEventBus>().Object;
+        Context = addThrowsConnection ? new ConnectionFailureContext(factory, bus, _database) : new FundingTransactionContext(factory, bus, _database);
+        new FundingIndexes(_database, Logger.Object).StartAsync(CancellationToken.None).GetAwaiter().GetResult();
         Settings = new AppSettings
         {
             Funding = new AppSettings.FundingConfig
@@ -59,10 +66,15 @@ public sealed class FundingTestHost : IDisposable
         Controller = new FundingController(service, Logger.Object);
     }
 
-    public async Task<IActionResult> Post(string body)
+    public Task<IActionResult> Post(string body)
+    {
+        return Post(Encoding.Latin1.GetBytes(body));
+    }
+
+    public async Task<IActionResult> Post(byte[] body)
     {
         var http = new DefaultHttpContext();
-        http.Request.Body = new System.IO.MemoryStream(Encoding.Latin1.GetBytes(body));
+        http.Request.Body = new System.IO.MemoryStream(body);
         http.Request.ContentType = "application/x-www-form-urlencoded";
         Controller.ControllerContext = new ControllerContext { HttpContext = http };
         return await Controller.ReceiveIpn();
@@ -78,9 +90,25 @@ public sealed class FundingTestHost : IDisposable
         return Context.Get().ToList();
     }
 
+    public List<BsonDocument> Raw()
+    {
+        return _database.GetCollection<BsonDocument>(FundingTransactionContext.CollectionName).Find(FilterDefinition<BsonDocument>.Empty).ToList();
+    }
+
     public void Dispose()
     {
         _runner.Dispose();
+    }
+
+    public static string Txn(string label)
+    {
+        var id = label.ToUpperInvariant().PadRight(17, '0');
+        if (id.Length != 17 || id.Any(ch => ch is (< '0' or > '9') and (< 'A' or > 'Z')))
+        {
+            throw new ArgumentOutOfRangeException(nameof(label), label, null);
+        }
+
+        return id;
     }
 
     public static string Form(params (string Key, string Value)[] fields)
@@ -98,7 +126,8 @@ public sealed class FundingTestHost : IDisposable
         string paymentDate,
         string parentTxnId = null,
         string receiverEmail = Receiver,
-        string receiverId = null
+        string receiverId = null,
+        bool omitFee = false
     )
     {
         var fields = new List<(string Key, string Value)>
@@ -106,13 +135,17 @@ public sealed class FundingTestHost : IDisposable
             ("txn_type", "web_accept"),
             ("txn_id", txnId),
             ("payment_status", status),
-            ("mc_gross", gross),
-            ("mc_fee", fee),
-            ("mc_currency", currency),
-            ("payer_id", payerId),
-            ("receiver_email", receiverEmail),
-            ("payment_date", paymentDate)
+            ("mc_gross", gross)
         };
+        if (!omitFee)
+        {
+            fields.Add(("mc_fee", fee));
+        }
+
+        fields.Add(("mc_currency", currency));
+        fields.Add(("payer_id", payerId));
+        fields.Add(("receiver_email", receiverEmail));
+        fields.Add(("payment_date", paymentDate));
         if (parentTxnId is not null)
         {
             fields.Add(("parent_txn_id", parentTxnId));
@@ -124,6 +157,15 @@ public sealed class FundingTestHost : IDisposable
         }
 
         return Form(fields.ToArray());
+    }
+
+    private sealed class ConnectionFailureContext(IMongoCollectionFactory mongoCollectionFactory, IEventBus eventBus, IMongoDatabase database)
+        : FundingTransactionContext(mongoCollectionFactory, eventBus, database)
+    {
+        public override Task Add(DomainFundingTransaction item)
+        {
+            throw new MongoConnectionException(new ConnectionId(new ServerId(new ClusterId(), new DnsEndPoint("127.0.0.1", 27017))), "down");
+        }
     }
 }
 
@@ -167,8 +209,11 @@ public sealed class PaypalPostbackHandler : HttpMessageHandler
     public string ResponseText { get; set; } = "VERIFIED";
     public HttpStatusCode StatusCode { get; set; } = HttpStatusCode.OK;
     public TimeSpan Delay { get; set; }
+    public Exception Exception { get; set; }
+    public Uri RedirectLocation { get; set; }
     public Uri RequestUri { get; private set; }
     public string RequestBody { get; private set; }
+    public byte[] RequestBytes { get; private set; } = [];
     public int Calls { get; private set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -178,9 +223,22 @@ public sealed class PaypalPostbackHandler : HttpMessageHandler
             await Task.Delay(Delay, cancellationToken);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         Calls++;
+        if (Exception is not null)
+        {
+            throw Exception;
+        }
+
         RequestUri = request.RequestUri;
-        RequestBody = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
-        return new HttpResponseMessage(StatusCode) { Content = new StringContent(ResponseText, Encoding.ASCII) };
+        RequestBytes = request.Content is null ? [] : await request.Content.ReadAsByteArrayAsync(cancellationToken);
+        RequestBody = Encoding.Latin1.GetString(RequestBytes);
+        var response = new HttpResponseMessage(StatusCode) { Content = new StringContent(ResponseText, Encoding.ASCII) };
+        if (RedirectLocation is not null)
+        {
+            response.Headers.Location = RedirectLocation;
+        }
+
+        return response;
     }
 }

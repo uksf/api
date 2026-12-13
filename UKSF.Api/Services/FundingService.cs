@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Configuration;
@@ -9,66 +10,99 @@ using UKSF.Api.Models.Response;
 
 namespace UKSF.Api.Services;
 
+public enum FundingIpnOutcome
+{
+    Stored,
+    Ignored,
+    Duplicate,
+    Transient
+}
+
 public interface IFundingService
 {
-    Task Receive(string rawBody);
+    Task<FundingIpnOutcome> Receive(string rawBody);
     FundingMonthResponse CurrentMonth();
 }
 
 public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifier verifier, AppSettings settings, IClock clock, IUksfLogger logger)
     : IFundingService
 {
-    public async Task Receive(string rawBody)
+    public const int MaxBodyBytes = 16 * 1024;
+    private static readonly Regex TxnIdPattern = new("^[A-Z0-9]{17}$", RegexOptions.CultureInvariant);
+
+    public async Task<FundingIpnOutcome> Receive(string rawBody)
     {
+        if (string.IsNullOrEmpty(rawBody) || rawBody.Length > MaxBodyBytes)
+        {
+            logger.LogWarning(rawBody is { Length: > MaxBodyBytes } ? "Funding IPN rejected: body too large" : "Funding IPN rejected: txn_id was not valid");
+            return FundingIpnOutcome.Ignored;
+        }
+
         Dictionary<string, string> fields;
         try
         {
             fields = PaypalIpnMessage.Parse(rawBody);
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            logger.LogWarning($"Funding IPN body could not be read: {exception.Message}");
-            return;
+            logger.LogWarning("Funding IPN body could not be read");
+            return FundingIpnOutcome.Ignored;
         }
 
-        if (!fields.TryGetValue("txn_id", out var txnId) || string.IsNullOrWhiteSpace(txnId))
+        if (!fields.TryGetValue("txn_id", out var txnId) || !TxnIdPattern.IsMatch(txnId))
         {
-            logger.LogWarning("Funding IPN ignored: missing txn_id");
-            return;
+            logger.LogWarning("Funding IPN rejected: txn_id was not valid");
+            return FundingIpnOutcome.Ignored;
         }
 
         var funding = Funding();
         if (!funding.HasReceiver())
         {
-            logger.LogWarning($"Funding IPN {txnId} ignored: receiver is not configured");
-            return;
-        }
-
-        await context.EnsureTxnIndex();
-        if (!await Verified(rawBody, funding.Sandbox, txnId))
-        {
-            return;
+            logger.LogWarning("Funding IPN ignored: receiver is not configured");
+            return FundingIpnOutcome.Ignored;
         }
 
         if (!PaypalIpnMessage.ReceiverMatches(funding.Receiver, fields))
         {
-            logger.LogWarning($"Funding IPN {txnId} receiver did not match");
-            return;
+            logger.LogWarning("Funding IPN receiver did not match");
+            return FundingIpnOutcome.Ignored;
+        }
+
+        var verification = await Verify(rawBody, funding.Sandbox, txnId);
+        if (verification == PaypalIpnVerification.Invalid)
+        {
+            return FundingIpnOutcome.Ignored;
+        }
+
+        if (verification != PaypalIpnVerification.Verified)
+        {
+            return FundingIpnOutcome.Transient;
         }
 
         if (!PaypalIpnMessage.TryAmount(fields, "mc_gross", out var gross))
         {
-            logger.LogWarning($"Funding IPN {txnId} has no mc_gross");
-            return;
+            logger.LogWarning("Funding IPN rejected: mc_gross was not a number");
+            return FundingIpnOutcome.Ignored;
         }
 
-        PaypalIpnMessage.TryAmount(fields, "mc_fee", out var fee);
-        fields.TryGetValue("mc_currency", out var currency);
         fields.TryGetValue("payment_status", out var status);
+        var feeAbsent = !fields.ContainsKey("mc_fee");
+        decimal fee = 0;
+        if (!feeAbsent && !PaypalIpnMessage.TryAmount(fields, "mc_fee", out fee))
+        {
+            logger.LogWarning("Funding IPN rejected: mc_fee was not a number");
+            return FundingIpnOutcome.Ignored;
+        }
+
+        if (RefundOrReversal(status) && (feeAbsent || fee > 0))
+        {
+            logger.LogWarning($"Funding IPN {txnId} refund fee was absent or positive");
+        }
+
+        fields.TryGetValue("mc_currency", out var currency);
         fields.TryGetValue("payer_id", out var payerId);
         fields.TryGetValue("parent_txn_id", out var parentTxnId);
         fields.TryGetValue("payment_date", out var paymentDate);
-
         if (!PaypalPaymentDate.TryGetLondonMonth(paymentDate, out var londonMonth, out var paidAt))
         {
             logger.LogWarning($"Funding IPN {txnId} payment_date was not parsed; counted at received time");
@@ -76,11 +110,9 @@ public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifi
             londonMonth = PaypalPaymentDate.LondonMonth(paidAt);
         }
 
-        var paidAtUtc = DateTime.SpecifyKind(paidAt, DateTimeKind.Utc);
-
         if (!string.Equals(currency, "GBP", StringComparison.OrdinalIgnoreCase))
         {
-            logger.LogWarning($"Funding IPN {txnId} currency {currency} is not counted");
+            logger.LogWarning("Funding IPN currency is not counted");
         }
 
         try
@@ -96,14 +128,20 @@ public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifi
                     Gross = gross,
                     Fee = fee,
                     LondonMonth = londonMonth,
-                    PaidAtUtc = paidAtUtc,
-                    RawFields = fields
+                    PaidAtUtc = DateTime.SpecifyKind(paidAt, DateTimeKind.Utc)
                 }
             );
+            return FundingIpnOutcome.Stored;
         }
         catch (MongoWriteException exception) when (exception.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            logger.LogInfo($"Funding IPN duplicate {txnId} {status}");
+            logger.LogInfo($"Funding IPN duplicate {txnId}");
+            return FundingIpnOutcome.Duplicate;
+        }
+        catch (MongoException exception)
+        {
+            logger.LogError("Funding IPN store failed", exception);
+            return FundingIpnOutcome.Transient;
         }
     }
 
@@ -112,7 +150,7 @@ public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifi
         var funding = Funding();
         var london = clock.UkNow();
         var month = london.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-        var counted = context.Get().Where(x => x.LondonMonth == month && PaypalIpnMessage.Counts(x.Status, x.Currency)).ToList();
+        var counted = context.GetForMonth(month).Where(x => PaypalIpnMessage.Counts(x.Status, x.Currency)).ToList();
         var raisedPence = ToPence(counted.Sum(x => x.Gross - x.Fee));
         var targetPence = funding.TargetPence();
         return new FundingMonthResponse
@@ -120,35 +158,51 @@ public class FundingService(IFundingTransactionContext context, IPaypalIpnVerifi
             RaisedPence = raisedPence,
             TargetPence = targetPence,
             Percentage = targetPence == 0 ? 0 : (int)Math.Round(raisedPence * 100m / targetPence, MidpointRounding.AwayFromZero),
-            PayerCount = counted.Select(x => x.PayerId).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).Count(),
+            PayerCount = PayersWithPositiveNet(counted),
             DaysLeft = DateTime.DaysInMonth(london.Year, london.Month) - london.Day + 1,
             MonthName = london.ToString("MMMM", CultureInfo.InvariantCulture),
             DonateUrl = funding.DonateUrl ?? ""
         };
     }
 
-    private async Task<bool> Verified(string rawBody, bool sandbox, string txnId)
+    private async Task<PaypalIpnVerification> Verify(string rawBody, bool sandbox, string txnId)
     {
         try
         {
-            if (await verifier.IsVerified(rawBody, sandbox))
+            var result = await verifier.Verify(rawBody, sandbox);
+            if (result == PaypalIpnVerification.Invalid)
             {
-                return true;
+                logger.LogWarning($"Funding IPN {txnId} was not verified");
             }
+            else if (result == PaypalIpnVerification.Unavailable)
+            {
+                logger.LogWarning($"Funding IPN {txnId} verification was unavailable");
+            }
+
+            return result;
         }
         catch (Exception exception)
         {
             logger.LogError($"Funding IPN verification failed for {txnId}", exception);
-            return false;
+            return PaypalIpnVerification.Unavailable;
         }
-
-        logger.LogWarning($"Funding IPN {txnId} was not verified");
-        return false;
     }
 
     private AppSettings.FundingConfig Funding()
     {
         return settings.Funding ?? new AppSettings.FundingConfig();
+    }
+
+    private static bool RefundOrReversal(string status)
+    {
+        return status is not null &&
+               (status.Equals("Refunded", StringComparison.OrdinalIgnoreCase) || status.Equals("Reversed", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static int PayersWithPositiveNet(IEnumerable<DomainFundingTransaction> counted)
+    {
+        return counted.GroupBy(x => x.PayerId, StringComparer.Ordinal)
+                      .Count(group => !string.IsNullOrWhiteSpace(group.Key) && group.Sum(x => x.Gross - x.Fee) > 0);
     }
 
     private static int ToPence(decimal pounds)

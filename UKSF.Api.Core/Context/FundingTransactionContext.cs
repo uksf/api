@@ -7,12 +7,12 @@ namespace UKSF.Api.Core.Context;
 
 public interface IFundingTransactionContext : IMongoContext<DomainFundingTransaction>
 {
-    Task EnsureTxnIndex();
+    IReadOnlyList<DomainFundingTransaction> GetForMonth(string londonMonth);
 }
 
 public class FundingTransactionContext : MongoContext<DomainFundingTransaction>, IFundingTransactionContext
 {
-    public const string CollectionName = "fundingTransactions";
+    public new const string CollectionName = "fundingTransactions";
 
     private readonly IMongoDatabase _database;
 
@@ -25,13 +25,10 @@ public class FundingTransactionContext : MongoContext<DomainFundingTransaction>,
         _database = database;
     }
 
-    public Task EnsureTxnIndex()
+    public IReadOnlyList<DomainFundingTransaction> GetForMonth(string londonMonth)
     {
-        var collection = _database.GetCollection<DomainFundingTransaction>(CollectionName);
-        var model = new CreateIndexModel<DomainFundingTransaction>(
-            Builders<DomainFundingTransaction>.IndexKeys.Ascending(x => x.TxnId).Ascending(x => x.Status),
-            new CreateIndexOptions { Name = "ix_txnId_status", Unique = true }
-        );
-        return collection.Indexes.CreateOneAsync(model);
+        return _database.GetCollection<DomainFundingTransaction>(CollectionName)
+                        .Find(Builders<DomainFundingTransaction>.Filter.Eq(x => x.LondonMonth, londonMonth))
+                        .ToList();
     }
 }

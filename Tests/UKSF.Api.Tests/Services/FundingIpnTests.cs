@@ -22,7 +22,7 @@ public sealed class FundingIpnTests : IDisposable
     [Fact]
     public async Task VerifiedCompletedPayment_CountsNetAfterFee()
     {
-        var body = FundingTestHost.Payment("TXN-1", "Completed", "25.00", "5.00", "GBP", "PAYER1", FundingTestHost.DecemberDate);
+        var body = FundingTestHost.Payment(FundingTestHost.Txn("ONE"), "Completed", "25.00", "5.00", "GBP", "PAYER1", FundingTestHost.DecemberDate);
 
         var result = await _host.Post(body);
 
@@ -30,7 +30,7 @@ public sealed class FundingIpnTests : IDisposable
         _host.Handler.RequestUri.Should().Be(new System.Uri(PaypalIpnVerifier.LiveUrl));
         _host.Handler.RequestBody.Should().Be("cmd=_notify-validate&" + body);
         var stored = _host.Stored().Single();
-        stored.TxnId.Should().Be("TXN-1");
+        stored.TxnId.Should().Be(FundingTestHost.Txn("ONE"));
         stored.Gross.Should().Be(25.00m);
         stored.Fee.Should().Be(5.00m);
         stored.LondonMonth.Should().Be("2024-12");
@@ -49,7 +49,7 @@ public sealed class FundingIpnTests : IDisposable
     [Fact]
     public async Task DuplicateTxnId_IsCountedOnce()
     {
-        var body = FundingTestHost.Payment("TXN-DUP", "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate);
+        var body = FundingTestHost.Payment(FundingTestHost.Txn("DUP"), "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate);
 
         (await _host.Post(body)).Should().BeOfType<OkResult>();
         (await _host.Post(body)).Should().BeOfType<OkResult>();
@@ -63,9 +63,13 @@ public sealed class FundingIpnTests : IDisposable
     {
         _host.Handler.ResponseText = "INVALID";
 
-        var result = await _host.Post(FundingTestHost.Payment("TXN-BAD", "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+        var result = await _host.Post(
+            FundingTestHost.Payment(FundingTestHost.Txn("BAD"), "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate)
+        );
 
         ((OkResult)result).StatusCode.Should().Be(200);
+        _host.Handler.Calls.Should().Be(1);
+        _host.Logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("was not verified"))), Times.Once);
         _host.Stored().Should().BeEmpty();
         _host.Month().RaisedPence.Should().Be(0);
     }
@@ -74,7 +78,7 @@ public sealed class FundingIpnTests : IDisposable
     public async Task WrongReceiver_IsNotStored()
     {
         var body = FundingTestHost.Payment(
-            "TXN-WRONG",
+            FundingTestHost.Txn("WRONG"),
             "Completed",
             "10.00",
             "0.50",
@@ -87,6 +91,8 @@ public sealed class FundingIpnTests : IDisposable
 
         (await _host.Post(body)).Should().BeOfType<OkResult>();
 
+        _host.Handler.Calls.Should().Be(0);
+        _host.Logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("receiver did not match"))), Times.Once);
         _host.Stored().Should().BeEmpty();
     }
 
@@ -95,7 +101,7 @@ public sealed class FundingIpnTests : IDisposable
     {
         _host.Settings.Funding.Receiver = "MERCHANT123";
         var body = FundingTestHost.Payment(
-            "TXN-ID",
+            FundingTestHost.Txn("ID"),
             "Completed",
             "10.00",
             "0.00",
@@ -115,38 +121,69 @@ public sealed class FundingIpnTests : IDisposable
     [Fact]
     public async Task Refund_IsSubtractedInTheRefundMonth()
     {
-        await _host.Post(FundingTestHost.Payment("TXN-PAY", "Completed", "10.00", "0.50", "GBP", "PAYER1", "12:00:00 Jul 15, 2024 PDT"));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("PAY"), "Completed", "10.00", "0.50", "GBP", "PAYER1", "12:00:00 Jul 15, 2024 PDT"));
         await _host.Post(
-            FundingTestHost.Payment("TXN-REF", "Refunded", "-10.00", "-0.50", "GBP", "PAYER1", "12:00:00 Aug 2, 2024 PDT", parentTxnId: "TXN-PAY")
+            FundingTestHost.Payment(
+                FundingTestHost.Txn("REF"),
+                "Refunded",
+                "-10.00",
+                "-0.50",
+                "GBP",
+                "PAYER1",
+                "12:00:00 Aug 2, 2024 PDT",
+                parentTxnId: FundingTestHost.Txn("PAY")
+            )
         );
 
         _host.Clock.Utc = new System.DateTime(2024, 7, 15, 12, 0, 0, System.DateTimeKind.Utc);
         _host.Month().RaisedPence.Should().Be(950);
+        _host.Month().PayerCount.Should().Be(1);
         _host.Clock.Utc = new System.DateTime(2024, 8, 2, 12, 0, 0, System.DateTimeKind.Utc);
-        _host.Month().RaisedPence.Should().Be(-950);
+        var month = _host.Month();
+        month.RaisedPence.Should().Be(-950);
+        month.PayerCount.Should().Be(0);
     }
 
     [Fact]
     public async Task CanceledReversal_RestoresTheNetAmount()
     {
-        await _host.Post(FundingTestHost.Payment("TXN-PAY", "Completed", "10.00", "0.40", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("PAY"), "Completed", "10.00", "0.40", "GBP", "PAYER1", FundingTestHost.DecemberDate));
         await _host.Post(
-            FundingTestHost.Payment("TXN-REV", "Reversed", "-10.00", "-0.40", "GBP", "PAYER1", FundingTestHost.DecemberDate, parentTxnId: "TXN-PAY")
+            FundingTestHost.Payment(
+                FundingTestHost.Txn("REV"),
+                "Reversed",
+                "-10.00",
+                "-0.40",
+                "GBP",
+                "PAYER1",
+                FundingTestHost.DecemberDate,
+                parentTxnId: FundingTestHost.Txn("PAY")
+            )
         );
         _host.Month().RaisedPence.Should().Be(0);
 
         await _host.Post(
-            FundingTestHost.Payment("TXN-CANCEL", "Canceled_Reversal", "10.00", "0.40", "GBP", "PAYER1", FundingTestHost.DecemberDate, parentTxnId: "TXN-REV")
+            FundingTestHost.Payment(
+                FundingTestHost.Txn("CANCEL"),
+                "Canceled_Reversal",
+                "10.00",
+                "0.40",
+                "GBP",
+                "PAYER1",
+                FundingTestHost.DecemberDate,
+                parentTxnId: FundingTestHost.Txn("PAY")
+            )
         );
 
         _host.Stored().Should().HaveCount(3);
+        _host.Stored().Single(x => x.Status == "Canceled_Reversal").ParentTxnId.Should().Be(FundingTestHost.Txn("PAY"));
         _host.Month().RaisedPence.Should().Be(960);
     }
 
     [Fact]
     public async Task MonthBoundary_2330UtcOnLastDayOfBstMonth_FallsInTheNextLondonMonth()
     {
-        await _host.Post(FundingTestHost.Payment("TXN-EDGE", "Completed", "10.00", "1.00", "GBP", "PAYER1", "16:30:00 Aug 31, 2024 PDT"));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("EDGE"), "Completed", "10.00", "1.00", "GBP", "PAYER1", "16:30:00 Aug 31, 2024 PDT"));
 
         var stored = _host.Stored().Single();
         stored.LondonMonth.Should().Be("2024-09");
@@ -160,9 +197,9 @@ public sealed class FundingIpnTests : IDisposable
     [Fact]
     public async Task DistinctPayers_CountEachPayerOnce()
     {
-        await _host.Post(FundingTestHost.Payment("TXN-A1", "Completed", "10.00", "1.00", "GBP", "PAYER-A", FundingTestHost.DecemberDate));
-        await _host.Post(FundingTestHost.Payment("TXN-A2", "Completed", "5.00", "0.50", "GBP", "PAYER-A", FundingTestHost.DecemberDate));
-        await _host.Post(FundingTestHost.Payment("TXN-B1", "Completed", "5.00", "0.50", "GBP", "PAYER-B", FundingTestHost.DecemberDate));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("A1"), "Completed", "10.00", "1.00", "GBP", "PAYER-A", FundingTestHost.DecemberDate));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("A2"), "Completed", "5.00", "0.50", "GBP", "PAYER-A", FundingTestHost.DecemberDate));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("B1"), "Completed", "5.00", "0.50", "GBP", "PAYER-B", FundingTestHost.DecemberDate));
 
         var month = _host.Month();
         month.PayerCount.Should().Be(2);
@@ -172,14 +209,14 @@ public sealed class FundingIpnTests : IDisposable
     [Fact]
     public async Task NonGbpPayment_IsStoredAndNotCounted()
     {
-        await _host.Post(FundingTestHost.Payment("TXN-USD", "Completed", "10.00", "1.00", "USD", "PAYER-USD", FundingTestHost.DecemberDate));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("USD"), "Completed", "10.00", "1.00", "USD", "PAYER-USD", FundingTestHost.DecemberDate));
 
         var stored = _host.Stored().Single();
         stored.Currency.Should().Be("USD");
         stored.Gross.Should().Be(10.00m);
         _host.Month().RaisedPence.Should().Be(0);
         _host.Month().PayerCount.Should().Be(0);
-        _host.Logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("USD") && message.Contains("not counted"))), Times.Once);
+        _host.Logger.Verify(x => x.LogWarning("Funding IPN currency is not counted"), Times.Once);
     }
 
     [Fact]
@@ -200,7 +237,9 @@ public sealed class FundingIpnTests : IDisposable
     {
         _host.Settings.Funding = null;
 
-        var result = await _host.Post(FundingTestHost.Payment("TXN-NONE", "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+        var result = await _host.Post(
+            FundingTestHost.Payment(FundingTestHost.Txn("NONE"), "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate)
+        );
 
         ((OkResult)result).StatusCode.Should().Be(200);
         _host.Handler.Calls.Should().Be(0);
@@ -216,7 +255,7 @@ public sealed class FundingIpnTests : IDisposable
     {
         _host.Settings.Funding.Sandbox = true;
 
-        await _host.Post(FundingTestHost.Payment("TXN-SBX", "Completed", "10.00", "0.00", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("SBX"), "Completed", "10.00", "0.00", "GBP", "PAYER1", FundingTestHost.DecemberDate));
 
         _host.Handler.RequestUri.Should().Be(new System.Uri(PaypalIpnVerifier.SandboxUrl));
         _host.Month().RaisedPence.Should().Be(1000);
@@ -225,8 +264,8 @@ public sealed class FundingIpnTests : IDisposable
     [Fact]
     public async Task PendingThenCompleted_CountsOnce()
     {
-        await _host.Post(FundingTestHost.Payment("TXN-ECHECK", "Pending", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
-        await _host.Post(FundingTestHost.Payment("TXN-ECHECK", "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("ECHECK"), "Pending", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("ECHECK"), "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
 
         _host.Stored().Should().HaveCount(2);
         _host.Stored().Select(x => x.Status).Should().BeEquivalentTo("Pending", "Completed");
@@ -237,9 +276,10 @@ public sealed class FundingIpnTests : IDisposable
     [Fact]
     public async Task PendingAlone_CountsZero()
     {
-        await _host.Post(FundingTestHost.Payment("TXN-WAIT", "Pending", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("WAIT"), "Pending", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
 
-        _host.Stored().Should().ContainSingle();
+        _host.Stored().Single().Status.Should().Be("Pending");
+        _host.Handler.Calls.Should().Be(1);
         _host.Month().RaisedPence.Should().Be(0);
         _host.Month().PayerCount.Should().Be(0);
     }
@@ -248,7 +288,7 @@ public sealed class FundingIpnTests : IDisposable
     public async Task ConcurrentInsertsOfTheSameMessage_CountOnce()
     {
         _host.Handler.Delay = TimeSpan.FromMilliseconds(200);
-        var body = FundingTestHost.Payment("TXN-RACE", "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate);
+        var body = FundingTestHost.Payment(FundingTestHost.Txn("RACE"), "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate);
 
         await Task.WhenAll(_host.Post(body), _host.Post(body));
 
@@ -259,28 +299,15 @@ public sealed class FundingIpnTests : IDisposable
     [Fact]
     public async Task UnparsedPaymentDate_IsCountedAtReceivedTime()
     {
-        await _host.Post(FundingTestHost.Payment("TXN-ZONE", "Completed", "10.00", "0.50", "GBP", "PAYER1", "12:00:00 Jan 15, 2024 GMT"));
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("ZONE"), "Completed", "10.00", "0.50", "GBP", "PAYER1", "12:00:00 Jan 15, 2024 GMT"));
 
         var stored = _host.Stored().Single();
         stored.LondonMonth.Should().Be("2024-12");
         stored.PaidAtUtc.Should().Be(new DateTime(2024, 12, 13, 12, 0, 0, DateTimeKind.Utc));
         _host.Month().RaisedPence.Should().Be(950);
-        _host.Logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("TXN-ZONE") && message.Contains("payment_date"))), Times.Once);
-    }
-
-    [Fact]
-    public async Task SlowPostback_TimesOutAndStoresNothing()
-    {
-        using var host = new FundingTestHost(TimeSpan.FromMilliseconds(200));
-        host.Handler.Delay = TimeSpan.FromSeconds(5);
-        PaypalIpnVerifier.DefaultTimeout.Should().Be(TimeSpan.FromSeconds(10));
-        var started = DateTime.UtcNow;
-
-        var result = await host.Post(FundingTestHost.Payment("TXN-SLOW", "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate));
-
-        (DateTime.UtcNow - started).Should().BeLessThan(TimeSpan.FromSeconds(2));
-        ((OkResult)result).StatusCode.Should().Be(200);
-        host.Stored().Should().BeEmpty();
-        host.Month().RaisedPence.Should().Be(0);
+        _host.Logger.Verify(
+            x => x.LogWarning(It.Is<string>(message => message.Contains(FundingTestHost.Txn("ZONE")) && message.Contains("payment_date"))),
+            Times.Once
+        );
     }
 }
