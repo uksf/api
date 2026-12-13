@@ -75,12 +75,11 @@ public sealed class TelemetryStoreFixTests : IDisposable
         try
         {
             var service = new TelemetryService(_index, Config());
-            var launch = TelemetryLaunchSession.Begin("server", Path.Combine(_root + "-exe", "arma.exe"), 0, service);
-            var record = service.Launches.All().Should().ContainSingle().Subject;
-            record.Slots.Should().ContainSingle().Which.Folder.Should().Be(Path.Combine(Path.GetFullPath(spool), "v3", "server", "dedi", record.LaunchId));
+            var launch = TelemetryLaunchSession.Begin("server", Path.Combine(_root + "-exe", "arma.exe"), service);
+            launch.Folder("dedi").Should().Be(Path.Combine(Path.GetFullPath(spool), "v3", "server", "dedi", launch.LaunchId));
             launch.Decorate("-port=1", "dedi").Should().Contain("-uksfTelemetrySlot=dedi");
             Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", Path.GetDirectoryName(_root));
-            Action overlap = () => TelemetryLaunchSession.Begin("server", Path.Combine(_root + "-exe", "arma.exe"), 0, service);
+            Action overlap = () => TelemetryLaunchSession.Begin("server", Path.Combine(_root + "-exe", "arma.exe"), service);
             overlap.Should().Throw<InvalidOperationException>();
         }
         finally
@@ -157,12 +156,8 @@ public sealed class TelemetryStoreFixTests : IDisposable
         var act = async () => await new TelemetryStartup(service, variables).StartAsync(CancellationToken.None);
         await act.Should().NotThrowAsync();
         var executable = ArmaServerExecutable.PathIn(serverRoot);
-        var launch = TelemetryLaunchSession.Begin("server", executable, 0, service);
-        var record = service.Launches.All().Should().ContainSingle().Subject;
-        record.Slots.Should()
-              .ContainSingle()
-              .Which.Folder.Should()
-              .Be(Path.Combine(Path.GetFullPath(serverRoot), "uksf_telemetry", "v3", "server", "dedi", record.LaunchId));
+        var launch = TelemetryLaunchSession.Begin("server", executable, service);
+        launch.Folder("dedi").Should().Be(Path.Combine(Path.GetFullPath(serverRoot), "uksf_telemetry", "v3", "server", "dedi", launch.LaunchId));
         launch.Decorate("-port=1", "dedi").Should().Contain("-uksfTelemetryServer=server");
     }
 

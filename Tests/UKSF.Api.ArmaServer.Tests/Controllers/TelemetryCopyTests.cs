@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -20,12 +21,18 @@ public class TelemetryCopyTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "telemetry-copy-" + Guid.NewGuid().ToString("N"));
     private readonly string _spool = Path.Combine(Path.GetTempPath(), "telemetry-copy-spool-" + Guid.NewGuid().ToString("N"));
     private readonly TelemetryMemoryIndex _index = new();
+    private static readonly DateTime Started = new(2026, 12, 1, 7, 15, 0, DateTimeKind.Utc);
 
     private TelemetryService Service() =>
         new(
             _index,
             new ConfigurationBuilder().AddInMemoryCollection(
-                                          new Dictionary<string, string> { ["Telemetry:StorageRoot"] = _root, ["Telemetry:StateRoot"] = _root + "-state" }
+                                          new Dictionary<string, string>
+                                          {
+                                              ["Telemetry:StorageRoot"] = _root,
+                                              ["Telemetry:StateRoot"] = _root + "-state",
+                                              ["Telemetry:SpoolRoot"] = _spool
+                                          }
                                       )
                                       .Build()
         );
@@ -36,8 +43,10 @@ public class TelemetryCopyTests : IDisposable
         var complete = "H\trun-1\t7\tdedi\t4\t1710000000000\t12\t3\nS\tkept\n";
         var folder = Write("dedi", "seg.open", Encoding.UTF8.GetBytes(complete + "S\ttorn"));
         var before = Snapshot(folder);
+        var service = Service();
+        Note(service, "dedi");
 
-        await TelemetryExitCopy.Copy(Service(), folder, OwnedProcessState.Gone);
+        await Copy(service, OwnedProcessState.Gone);
 
         var stored = File.ReadAllText(Path.Combine(_root, Hash(complete)));
         stored.Should().Be(complete);
@@ -47,24 +56,28 @@ public class TelemetryCopyTests : IDisposable
     [Fact]
     public async Task LiveOrUnknown_StoresNothing()
     {
-        var folder = Write("dedi", "seg.open", Encoding.UTF8.GetBytes("H\trun-1\t7\tdedi\t4\t1710000000000\t0\t0\nS\tlive\n"));
+        Write("dedi", "seg.open", Encoding.UTF8.GetBytes("H\trun-1\t7\tdedi\t4\t1710000000000\t0\t0\nS\tlive\n"));
+        var service = Service();
+        Note(service, "dedi");
 
-        await TelemetryExitCopy.Copy(Service(), folder, OwnedProcessState.Matches);
-        await TelemetryExitCopy.Copy(Service(), folder, OwnedProcessState.Unknown);
+        await Copy(service, OwnedProcessState.Matches);
+        await Copy(service, OwnedProcessState.Unknown);
 
         Directory.Exists(_root).Should().BeFalse();
         (await _index.Get("run-1", 7, 4)).Should().BeNull();
+        service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeFalse();
     }
 
     [Fact]
     public async Task SecondCopy_AddsNoSecondObject()
     {
         var body = "H\trun-1\t7\tdedi\t4\t1710000000000\t0\t0\nS\tonce\n";
-        var folder = Write("dedi", "seg.open", Encoding.UTF8.GetBytes(body));
+        Write("dedi", "seg.open", Encoding.UTF8.GetBytes(body));
         var service = Service();
+        Note(service, "dedi");
 
-        await TelemetryExitCopy.Copy(service, folder, OwnedProcessState.Gone);
-        await TelemetryExitCopy.Copy(service, folder, OwnedProcessState.Gone);
+        await Copy(service, OwnedProcessState.Gone);
+        await Copy(service, OwnedProcessState.Gone);
 
         Directory.GetFiles(_root).Should().ContainSingle().Which.Should().Be(Path.Combine(_root, Hash(body)));
         (await _index.Get("run-1", 7, 4)).Sha256.Should().Be(Hash(body));
@@ -75,10 +88,11 @@ public class TelemetryCopyTests : IDisposable
     {
         var plain = Encoding.UTF8.GetBytes("H\trun-1\t7\tdedi\t3\t1710000000000\t0\t0\nS\tsealed\n");
         var gzip = Gzip(plain);
-        var folder = Write("hc-0", "0003.seg.gz", gzip);
+        Write("hc-0", "0003.seg.gz", gzip);
         var service = Service();
+        Note(service, "hc-0");
 
-        await TelemetryExitCopy.Copy(service, folder, OwnedProcessState.Gone);
+        await Copy(service, OwnedProcessState.Gone);
 
         var hash = Convert.ToHexStringLower(SHA256.HashData(gzip));
         File.ReadAllBytes(Path.Combine(_root, hash)).Should().Equal(gzip);
@@ -92,14 +106,37 @@ public class TelemetryCopyTests : IDisposable
     public async Task Copy_LeavesTheSpoolByteIdentical()
     {
         var folder = Write("dedi", "seg.open", Encoding.UTF8.GetBytes("H\trun-1\t7\tdedi\t1\t1710000000000\t0\t0\nS\trow\npartial"));
-        WriteInto(folder, "0001.seg.gz", Gzip(Encoding.UTF8.GetBytes("H\trun-1\t7\tdedi\t2\t1710000000000\t0\t0\nS\tsealed\n")));
-        var before = Snapshot(folder);
+        WriteInto(
+            Path.GetDirectoryName(folder) is null ? folder : Path.Combine(Launch("dedi"), "run-1", "7"),
+            "0001.seg.gz",
+            Gzip(Encoding.UTF8.GetBytes("H\trun-1\t7\tdedi\t2\t1710000000000\t0\t0\nS\tsealed\n"))
+        );
+        var launch = Launch("dedi");
+        var before = Snapshot(launch);
+        var service = Service();
+        Note(service, "dedi");
 
-        await TelemetryExitCopy.Copy(Service(), folder, OwnedProcessState.Gone);
+        await Copy(service, OwnedProcessState.Gone);
 
-        Same(before, Snapshot(folder));
+        Same(before, Snapshot(launch));
         Directory.GetFiles(_root).Should().HaveCount(2);
     }
+
+    private static Task Copy(TelemetryService service, OwnedProcessState state) => TelemetryPendingCopy.Run(service, _ => state, null, CancellationToken.None);
+
+    private void Note(TelemetryService service, string slot) =>
+        service.Launches.Save(
+            new TelemetryLaunchRecord
+            {
+                ServerId = "server",
+                Slot = slot,
+                LaunchId = "launch1",
+                ProcessId = 4242,
+                StartedAt = Started,
+                BootId = "boot-a",
+                StartTicks = 10
+            }
+        );
 
     private static void Same(Dictionary<string, byte[]> before, Dictionary<string, byte[]> after)
     {
@@ -109,10 +146,12 @@ public class TelemetryCopyTests : IDisposable
 
     private string Write(string slot, string name, byte[] bytes)
     {
-        var launch = Path.Combine(_spool, "v3", "server", slot, "launch1");
-        WriteInto(Path.Combine(launch, "run-1", "7"), name, bytes);
-        return launch;
+        var folder = Path.Combine(Launch(slot), "run-1", "7");
+        WriteInto(folder, name, bytes);
+        return folder;
     }
+
+    private string Launch(string slot) => Path.Combine(_spool, "v3", "server", slot, "launch1");
 
     private static void WriteInto(string folder, string name, byte[] bytes)
     {

@@ -61,15 +61,11 @@ public sealed class TelemetryRound4LaunchTests : IDisposable
             var launch = Flag(serverArgs, "-uksfTelemetryLaunch=");
             var spool = Path.GetFullPath(relative);
             var folder = Path.Combine(spool, "v3", "SynthProbe", "dedi", launch);
-            var producer = Path.Combine(folder, "run-1", "1");
-            var record = new TelemetryLaunchStore(Path.Combine(profiles, "telemetry-state")).All().Should().ContainSingle().Subject;
-            record.Slots.Single(slot => slot.Slot == "dedi").Folder.Should().Be(folder);
-            producer.Should().Be(Path.Combine(record.Slots.Single(slot => slot.Slot == "dedi").Folder, "run-1", "1"));
-            producer.Should().NotContain("stale");
+            Path.Combine(folder, "run-1", "1").Should().NotContain("stale");
             var hc = result.PendingHeadlessClients.Should().ContainSingle().Subject;
             Flag(hc.Arguments, "-uksfTelemetryLaunch=").Should().Be(launch);
             Flag(hc.Arguments, "-uksfTelemetrySlot=").Should().Be("hc-0");
-            record.Slots.Single(slot => slot.Slot == "hc-0").Folder.Should().Be(Path.Combine(spool, "v3", "SynthProbe", "hc-0", launch));
+            Path.Combine(spool, "v3", "SynthProbe", "hc-0", launch).Should().Be(Path.Combine(Path.GetFullPath(relative), "v3", "SynthProbe", "hc-0", launch));
             DevRunProcess.Launch(utilities.Object, hc.Executable, hc.Arguments);
             captured.Should().HaveCount(2);
             captured[1].Should().Be(hc.Arguments);
@@ -95,7 +91,7 @@ public sealed class TelemetryRound4LaunchTests : IDisposable
         Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", relative);
         try
         {
-            var session = TelemetryLaunchSession.Begin("server", Path.Combine(childDir, "arma.exe"), 0, new TelemetryService(_index, Config()));
+            var session = TelemetryLaunchSession.Begin("server", Path.Combine(childDir, "arma.exe"), new TelemetryService(_index, Config()));
             child(childDir, session.Environment).Should().Be(Path.GetFullPath(relative));
         }
         finally

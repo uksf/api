@@ -6,48 +6,67 @@ namespace UKSF.Api.ArmaServer.Telemetry;
 
 public static class TelemetryCopy
 {
-    public static async Task Ingest(TelemetryService service, string folder, Action<Exception> warn = null, CancellationToken cancellationToken = default)
+    internal static async Task<bool> IngestProducer(TelemetryService service, string folder, CancellationToken cancellationToken)
     {
-        if (service is null || string.IsNullOrEmpty(folder) || !Directory.Exists(folder)) return;
-        foreach (var path in Files(Path.GetFullPath(folder)))
+        var files = Files(folder).ToList();
+        var sealedStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in files)
+            if (Sealed(path))
+                sealedStems.Add(Stem(path));
+
+        var complete = true;
+        foreach (var path in files)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                if (path.EndsWith(".seg.gz", StringComparison.OrdinalIgnoreCase)) await IngestSealed(service, path, cancellationToken);
-                else if (path.EndsWith(".open", StringComparison.OrdinalIgnoreCase)) await IngestOpen(service, path, cancellationToken);
+                if (Sealed(path))
+                {
+                    if (!await IngestSealed(service, path, cancellationToken)) complete = false;
+                }
+                else if (Open(path) && !sealedStems.Contains(Stem(path)))
+                {
+                    if (!await IngestOpen(service, path, cancellationToken)) complete = false;
+                }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                warn?.Invoke(exception);
+                complete = false;
             }
         }
+
+        return complete;
     }
 
-    private static IEnumerable<string> Files(string root)
+    private static IEnumerable<string> Files(string folder)
     {
-        var options = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
-        return Directory.EnumerateFiles(root, "*", options).Where(path => IsUnder(root, path));
+        var options = new EnumerationOptions { AttributesToSkip = FileAttributes.ReparsePoint };
+        return Directory.EnumerateFiles(folder, "*", options).Where(path => TelemetryPaths.LexicalUnder(folder, path));
     }
 
-    private static bool IsUnder(string root, string path)
+    private static bool Sealed(string path) => path.EndsWith(".seg.gz", StringComparison.OrdinalIgnoreCase);
+    private static bool Open(string path) => path.EndsWith(".open", StringComparison.OrdinalIgnoreCase);
+
+    private static string Stem(string path)
     {
-        var full = Path.GetFullPath(path);
-        var prefix = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
-        return full.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        var name = Path.GetFileName(path);
+        if (name.EndsWith(".seg.gz", StringComparison.OrdinalIgnoreCase)) return name[..^7];
+        if (name.EndsWith(".open", StringComparison.OrdinalIgnoreCase)) return name[..^5];
+        return name;
     }
 
-    private static async Task IngestSealed(TelemetryService service, string path, CancellationToken cancellationToken)
+    private static async Task<bool> IngestSealed(TelemetryService service, string path, CancellationToken cancellationToken)
     {
         var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
-        if (!TryIdentity(Ungzip(bytes), out var run, out var producer, out var segNo)) return;
-        await Store(service, run, producer, segNo, bytes, cancellationToken);
+        if (!TryIdentity(Ungzip(bytes), out var run, out var producer, out var segNo)) return false;
+        return await Store(service, run, producer, segNo, bytes, cancellationToken);
     }
 
-    private static async Task IngestOpen(TelemetryService service, string path, CancellationToken cancellationToken)
+    private static async Task<bool> IngestOpen(TelemetryService service, string path, CancellationToken cancellationToken)
     {
         var complete = CompleteLines(await File.ReadAllBytesAsync(path, cancellationToken));
-        if (complete.Length == 0 || !TryIdentity(complete, out var run, out var producer, out var segNo)) return;
-        await Store(service, run, producer, segNo, complete, cancellationToken);
+        if (complete.Length == 0 || !TryIdentity(complete, out var run, out var producer, out var segNo)) return false;
+        return await Store(service, run, producer, segNo, complete, cancellationToken);
     }
 
     public static byte[] CompleteLines(byte[] bytes)
@@ -85,10 +104,11 @@ public static class TelemetryCopy
         return true;
     }
 
-    private static async Task Store(TelemetryService service, string run, int producer, int segNo, byte[] bytes, CancellationToken cancellationToken)
+    private static async Task<bool> Store(TelemetryService service, string run, int producer, int segNo, byte[] bytes, CancellationToken cancellationToken)
     {
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
         await using var body = new MemoryStream(bytes, writable: false);
-        await service.Store(run, producer, segNo, hash, body, cancellationToken);
+        var result = await service.Store(run, producer, segNo, hash, body, cancellationToken);
+        return result.Status is "committed" or "duplicate";
     }
 }

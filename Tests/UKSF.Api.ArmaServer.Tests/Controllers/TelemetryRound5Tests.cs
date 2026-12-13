@@ -145,14 +145,12 @@ public sealed class TelemetryRound5Tests : IDisposable
             const string secondRun = "22222222-2222-2222-2222-222222222222";
             var first = launcher.Launch(firstRun, "diag_log \"a\";", [mod], headlessClients: 1);
             var second = launcher.Launch(secondRun, "diag_log \"b\";", [mod], headlessClients: 1);
-            var records = new TelemetryLaunchStore(Path.Combine(profiles, "telemetry-state")).All();
-            records.Should().HaveCount(2);
-            var firstRecord = records.Single(record => record.LaunchId == Flag(captured[0], "-uksfTelemetryLaunch="));
-            var secondRecord = records.Single(record => record.LaunchId == Flag(captured[1], "-uksfTelemetryLaunch="));
-            firstRecord.LaunchId.Should().NotBe(secondRecord.LaunchId);
-            var firstSlot = firstRecord.Slots.Single(slot => slot.Slot == "dedi").Folder;
-            var secondSlot = secondRecord.Slots.Single(slot => slot.Slot == "hc-0").Folder;
-            var secondDedi = secondRecord.Slots.Single(slot => slot.Slot == "dedi").Folder;
+            var firstLaunch = Flag(captured[0], "-uksfTelemetryLaunch=");
+            var secondLaunch = Flag(captured[1], "-uksfTelemetryLaunch=");
+            firstLaunch.Should().NotBe(secondLaunch);
+            var firstSlot = Path.Combine(Path.GetFullPath(spool), "v3", "dev-3304", "dedi", firstLaunch);
+            var secondSlot = Path.Combine(Path.GetFullPath(spool), "v3", "dev-3304", "hc-0", secondLaunch);
+            var secondDedi = Path.Combine(Path.GetFullPath(spool), "v3", "dev-3304", "dedi", secondLaunch);
             firstSlot.Should().NotBe(secondDedi);
             var segment = Path.Combine(firstSlot, firstRun, "1", "1.open");
             Directory.CreateDirectory(Path.GetDirectoryName(segment)!);
@@ -163,7 +161,7 @@ public sealed class TelemetryRound5Tests : IDisposable
             Flag(captured[0], "-uksfTelemetryServer=").Should().Be("dev-3304");
             Flag(captured[1], "-uksfTelemetryServer=").Should().Be("dev-3304");
             Flag(first.PendingHeadlessClients.Single().Arguments, "-uksfTelemetryServer=").Should().Be("dev-3304");
-            Flag(second.PendingHeadlessClients.Single().Arguments, "-uksfTelemetryLaunch=").Should().Be(secondRecord.LaunchId);
+            Flag(second.PendingHeadlessClients.Single().Arguments, "-uksfTelemetryLaunch=").Should().Be(secondLaunch);
             Path.GetFileName(first.ProfilePath).Should().Be("DevRun_11111111");
             Path.GetFileName(second.ProfilePath).Should().Be("DevRun_22222222");
         }

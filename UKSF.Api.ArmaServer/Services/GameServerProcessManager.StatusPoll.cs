@@ -5,9 +5,8 @@ namespace UKSF.Api.ArmaServer.Services;
 
 public partial class GameServerProcessManager
 {
-    private async Task PruneDeadHeadlessClients(DomainGameServer gameServer)
+    internal async Task PruneDeadHeadlessClients(DomainGameServer gameServer)
     {
-        await CopyGoneHeadlessClients(gameServer);
         var alive = gameServer.HeadlessClients.Where(headlessClient => processUtilities.Probe(headlessClient).State != OwnedProcessState.Gone).ToList();
         if (alive.Count == gameServer.HeadlessClients.Count)
         {

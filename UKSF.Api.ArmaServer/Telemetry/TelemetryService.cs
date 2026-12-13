@@ -11,18 +11,22 @@ public sealed class TelemetryService
     private readonly ITelemetryIndex _index;
     private readonly string _root;
     public TelemetryLaunchStore Launches { get; }
+    public string SpoolRoot { get; }
 
     public TelemetryService(ITelemetryIndex index, IConfiguration configuration)
     {
         _index = index;
         _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
         Launches = new TelemetryLaunchStore(configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));
-        var spool = configuration["Telemetry:SpoolRoot"];
-        if (!string.IsNullOrWhiteSpace(spool)) ValidateSpool(spool);
-        var configured = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
-        if (!string.IsNullOrEmpty(configured)) ValidateSpool(Path.GetFullPath(configured));
-        foreach (var launch in Launches.All()) ValidateRecorded(launch);
+        var configSpool = configuration["Telemetry:SpoolRoot"];
+        var envSpool = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
+        if (!string.IsNullOrWhiteSpace(configSpool)) ValidateSpool(Path.GetFullPath(configSpool));
+        if (!string.IsNullOrEmpty(envSpool)) ValidateSpool(Path.GetFullPath(envSpool));
+        var chosen = !string.IsNullOrWhiteSpace(configSpool) ? configSpool : envSpool;
+        SpoolRoot = string.IsNullOrWhiteSpace(chosen) ? null : Path.GetFullPath(chosen);
     }
+
+    internal bool ArchiveInside(string spool) => !string.IsNullOrEmpty(spool) && TelemetryPaths.LexicalContains(spool, _root);
 
     public void ValidateSpool(string spool)
     {
@@ -47,18 +51,6 @@ public sealed class TelemetryService
         foreach (var path in Directory.EnumerateFiles(_root))
             if (TelemetryPaths.IsStoreTemp(Path.GetFileName(path)))
                 File.Delete(path);
-    }
-
-    private void ValidateRecorded(TelemetryLaunchRecord launch)
-    {
-        foreach (var slot in launch.Slots ?? [])
-        {
-            var recorded = TelemetryPaths.SpoolOf(slot.Folder);
-            if (recorded is not null) ValidateSpool(recorded);
-        }
-
-        if (!string.IsNullOrEmpty(launch.ExeDirectory))
-            ValidateSpool(TelemetryPaths.SpoolRoot(Path.Combine(launch.ExeDirectory, ArmaServerExecutable.FileName)));
     }
 
     public async Task<string> IssueToken(string runId, int producerId)

@@ -64,6 +64,15 @@ public partial class GameServerProcessManager
                     await CheckServer(server);
                 }
 
+                try
+                {
+                    await CopyExitedLaunchesAsync();
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError("Telemetry copy pass failed", ex);
+                }
+
                 var instanceCount = GetInstanceCount();
                 if (instanceCount != lastInstanceCount)
                 {
@@ -179,7 +188,6 @@ public partial class GameServerProcessManager
 
     private async Task HandleProcessGone(DomainGameServer server)
     {
-        await CopyServerFolder(server);
         var wasTracked = server.ProcessId is not null;
         await ResetServerToDeadAsync(server, push: true);
 

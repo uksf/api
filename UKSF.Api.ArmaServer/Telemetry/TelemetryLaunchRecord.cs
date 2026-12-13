@@ -1,29 +1,30 @@
 using System.Text.Json;
+using UKSF.Api.ArmaServer.Models;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
-public sealed class TelemetrySlotRecord
-{
-    public string Slot { get; set; }
-    public string Folder { get; set; }
-    public int? ProcessId { get; set; }
-    public DateTime? StartedAt { get; set; }
-}
-
 public sealed class TelemetryLaunchRecord
 {
+    public string Id { get; set; }
     public string LaunchId { get; set; }
     public string ServerId { get; set; }
-    public string ExeDirectory { get; set; }
-    public List<TelemetrySlotRecord> Slots { get; set; } = [];
+    public string Slot { get; set; }
+    public int ProcessId { get; set; }
+    public DateTime StartedAt { get; set; }
+    public string BootId { get; set; }
+    public long? StartTicks { get; set; }
+    public bool Copied { get; set; }
+
+    public TrackedProcess Identity => new(ProcessId, StartedAt, BootId, StartTicks);
 }
 
 public sealed class TelemetryLaunchStore(string stateRoot)
 {
     public void Save(TelemetryLaunchRecord record)
     {
+        if (string.IsNullOrEmpty(record.Id) || !FileId(record.Id)) record.Id = Guid.NewGuid().ToString("N");
         Directory.CreateDirectory(stateRoot);
-        var path = Path.Combine(stateRoot, $"{record.LaunchId}.json");
+        var path = Path.Combine(stateRoot, record.Id + ".json");
         var temp = path + ".tmp";
         using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
@@ -35,75 +36,80 @@ public sealed class TelemetryLaunchStore(string stateRoot)
         TelemetryDiskSync.SyncDirectories(stateRoot);
     }
 
-    public IReadOnlyList<TelemetryLaunchRecord> All() =>
-        !Directory.Exists(stateRoot)
-            ? []
-            : Directory.GetFiles(stateRoot, "*.json")
-                       .Select(path => JsonSerializer.Deserialize<TelemetryLaunchRecord>(File.ReadAllText(path)))
-                       .Where(record => record is not null)
-                       .ToList();
+    public IReadOnlyList<TelemetryLaunchRecord> All()
+    {
+        if (!Directory.Exists(stateRoot)) return [];
+        var records = new List<TelemetryLaunchRecord>();
+        foreach (var path in Directory.GetFiles(stateRoot, "*.json"))
+        {
+            try
+            {
+                var record = JsonSerializer.Deserialize<TelemetryLaunchRecord>(File.ReadAllText(path));
+                if (record is not null) records.Add(record);
+            }
+            catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException) { }
+        }
+
+        return records;
+    }
+
+    private static bool FileId(string value) => value.Length is > 0 and <= 64 && value.All(char.IsAsciiLetterOrDigit);
 }
 
 public sealed class TelemetryLaunchSession
 {
-    private readonly TelemetryLaunchRecord _record;
+    private readonly string _launchId;
+    private readonly string _serverId;
     private readonly TelemetryLaunchStore _store;
 
-    private TelemetryLaunchSession(TelemetryLaunchRecord record, TelemetryLaunchStore store, string spoolRoot)
+    private TelemetryLaunchSession(string serverId, string launchId, TelemetryLaunchStore store, string spoolRoot)
     {
-        _record = record;
+        _serverId = serverId;
+        _launchId = launchId;
         _store = store;
         SpoolRoot = spoolRoot;
     }
 
-    public static TelemetryLaunchSession Begin(string serverId, string executable, int headlessClients, TelemetryService service) =>
-        Open(serverId, executable, headlessClients, service.Launches, service.ValidateSpool);
+    public string LaunchId => _launchId;
+    public string SpoolRoot { get; }
 
-    internal static TelemetryLaunchSession Open(
-        string serverId,
-        string executable,
-        int headlessClients,
-        TelemetryLaunchStore store,
-        Action<string> validateSpool
-    )
+    public static TelemetryLaunchSession Begin(string serverId, string executable, TelemetryService service) =>
+        Open(serverId, executable, service.Launches, service.ValidateSpool);
+
+    internal static TelemetryLaunchSession Open(string serverId, string executable, TelemetryLaunchStore store, Action<string> validateSpool)
     {
         if (!Safe(serverId)) throw new InvalidOperationException("Invalid telemetry server identity");
-        var directory = Path.GetDirectoryName(executable);
-        var exeDir = Path.GetFullPath(string.IsNullOrEmpty(directory) ? "." : directory);
         var spool = TelemetryPaths.SpoolRoot(executable);
         validateSpool?.Invoke(spool);
-        var record = new TelemetryLaunchRecord
-        {
-            ServerId = serverId,
-            LaunchId = Guid.NewGuid().ToString("N"),
-            ExeDirectory = exeDir
-        };
-        foreach (var slot in new[] { "dedi" }.Concat(Enumerable.Range(0, headlessClients).Select(index => $"hc-{index}")))
-            record.Slots.Add(new TelemetrySlotRecord { Slot = slot, Folder = Path.Combine(spool, "v3", serverId, slot, record.LaunchId) });
-        store.Save(record);
-        return new TelemetryLaunchSession(record, store, spool);
+        return new TelemetryLaunchSession(serverId, Guid.NewGuid().ToString("N"), store, spool);
     }
-
-    public string SpoolRoot { get; }
 
     public IReadOnlyDictionary<string, string> Environment => new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = SpoolRoot };
 
     public static IReadOnlyDictionary<string, string> EnvironmentFor(string executable) =>
         new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = TelemetryPaths.SpoolRoot(executable) };
 
-    public string Folder(string slot) => _record.Slots.FirstOrDefault(item => item.Slot == slot)?.Folder;
-
-    public string FolderForProcess(int processId) => _record.Slots.FirstOrDefault(item => item.ProcessId == processId)?.Folder;
+    public string Folder(string slot) => Path.Combine(SpoolRoot, "v3", _serverId, slot, _launchId);
 
     public string Decorate(string arguments, string slot) =>
-        $"{arguments} -uksfTelemetryServer={_record.ServerId} -uksfTelemetrySlot={slot} -uksfTelemetryLaunch={_record.LaunchId}";
+        $"{arguments} -uksfTelemetryServer={_serverId} -uksfTelemetrySlot={slot} -uksfTelemetryLaunch={_launchId}";
 
-    public void Note(string slot, int pid, DateTime? startedAt)
+    public void Note(string slot, TrackedProcess tracked)
     {
-        var entry = _record.Slots.Single(item => item.Slot == slot);
-        entry.ProcessId = pid > 0 ? pid : null;
-        entry.StartedAt = startedAt;
-        _store.Save(_record);
+        if (tracked is null || tracked.ProcessId <= 0) return;
+        if (!Safe(slot)) throw new InvalidOperationException("Invalid telemetry slot");
+        _store.Save(
+            new TelemetryLaunchRecord
+            {
+                ServerId = _serverId,
+                LaunchId = _launchId,
+                Slot = slot,
+                ProcessId = tracked.ProcessId,
+                StartedAt = tracked.StartedAt,
+                BootId = tracked.BootId,
+                StartTicks = tracked.StartTicks
+            }
+        );
     }
 
     private static bool Safe(string value) => value is { Length: > 0 and <= 128 } && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');

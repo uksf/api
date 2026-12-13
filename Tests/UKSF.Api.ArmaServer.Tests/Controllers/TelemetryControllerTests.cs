@@ -145,16 +145,18 @@ public class TelemetryControllerTests : IDisposable
     {
         var service = new TelemetryService(_index, Config());
         var executable = Path.Combine(_root + "-exe", "arma.exe");
-        var launch = TelemetryLaunchSession.Begin("server", executable, 1, service);
-        var before = service.Launches.All().Should().ContainSingle().Subject;
-        launch.Decorate("-port=1", "dedi").Should().Be($"-port=1 -uksfTelemetryServer=server -uksfTelemetrySlot=dedi -uksfTelemetryLaunch={before.LaunchId}");
-        launch.Decorate("", "hc-0").Should().Contain($"-uksfTelemetrySlot=hc-0 -uksfTelemetryLaunch={before.LaunchId}");
-        launch.Note("dedi", 123, DateTime.UnixEpoch);
+        var launch = TelemetryLaunchSession.Begin("server", executable, service);
+        launch.Decorate("-port=1", "dedi").Should().Be($"-port=1 -uksfTelemetryServer=server -uksfTelemetrySlot=dedi -uksfTelemetryLaunch={launch.LaunchId}");
+        launch.Decorate("", "hc-0").Should().Contain($"-uksfTelemetrySlot=hc-0 -uksfTelemetryLaunch={launch.LaunchId}");
+        launch.Folder("dedi").Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "v3", "server", "dedi", launch.LaunchId));
+        launch.Folder("hc-0").Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "v3", "server", "hc-0", launch.LaunchId));
+        launch.Note("dedi", new UKSF.Api.ArmaServer.Models.TrackedProcess(123, DateTime.UnixEpoch, "boot-a", 9));
         var record = service.Launches.All().Should().ContainSingle().Subject;
-        record.Slots.Should().HaveCount(2);
-        record.Slots[0].Folder.Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "v3", "server", "dedi", record.LaunchId));
-        record.Slots[0].ProcessId.Should().Be(123);
-        record.Slots[1].Folder.Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "v3", "server", "hc-0", record.LaunchId));
+        record.Slot.Should().Be("dedi");
+        record.ProcessId.Should().Be(123);
+        record.BootId.Should().Be("boot-a");
+        record.StartTicks.Should().Be(9);
+        record.Copied.Should().BeFalse();
     }
 
     [Fact]

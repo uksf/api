@@ -50,35 +50,6 @@ public sealed class TelemetryRound3Tests : IDisposable
     }
 
     [Fact]
-    public void RecordedVolumeRoot_OverlapsAfterOverrideChanges()
-    {
-        Directory.CreateDirectory(_root + "-state");
-        var volume = Path.GetPathRoot(Path.GetFullPath(_root));
-        new TelemetryLaunchStore(_root + "-state").Save(
-            new TelemetryLaunchRecord
-            {
-                LaunchId = "launch",
-                ServerId = "server",
-                Slots =
-                [
-                    new TelemetrySlotRecord { Slot = "dedi", Folder = Path.Combine(volume, "v3", "server", "dedi", "launch") }
-                ]
-            }
-        );
-        var previous = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
-        Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", Path.Combine(Path.GetTempPath(), "telemetry-unrelated-" + Guid.NewGuid().ToString("N")));
-        try
-        {
-            Action act = () => new TelemetryService(_index, Config());
-            act.Should().Throw<InvalidOperationException>();
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", previous);
-        }
-    }
-
-    [Fact]
     public async Task LocalRowOnMajorityMiss_ReturnsRetryAndPublishesNothing()
     {
         var body = "second"u8.ToArray();
@@ -152,10 +123,9 @@ public sealed class TelemetryRound3Tests : IDisposable
         {
             var absolute = Path.GetFullPath(relative);
             var service = new TelemetryService(_index, Config());
-            var session = TelemetryLaunchSession.Begin("server", Path.Combine(childDir, "arma.exe"), 0, service);
-            var record = service.Launches.All().Should().ContainSingle().Subject;
+            var session = TelemetryLaunchSession.Begin("server", Path.Combine(childDir, "arma.exe"), service);
             session.Environment["UKSF_TELEMETRY_DIR"].Should().Be(absolute);
-            record.Slots.Should().ContainSingle().Which.Folder.Should().Be(Path.Combine(absolute, "v3", "server", "dedi", record.LaunchId));
+            session.Folder("dedi").Should().Be(Path.Combine(absolute, "v3", "server", "dedi", session.LaunchId));
             absolute.Should().NotBe(Path.Combine(childDir, relative));
             if (OperatingSystem.IsWindows()) TelemetryRound3Support.WindowsChild(childDir, session.Environment).Should().Be(absolute);
         }

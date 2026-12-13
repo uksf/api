@@ -49,6 +49,22 @@ internal static class TelemetryPaths
         return Contains(a, b, comparison) || Contains(b, a, comparison);
     }
 
+    internal static bool LexicalUnder(string root, string path)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var full = Path.GetFullPath(path);
+        var prefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        return full.StartsWith(prefix, comparison);
+    }
+
+    internal static bool LexicalContains(string root, string path)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+        return full.Equals(parent, comparison) || LexicalUnder(root, path);
+    }
+
     private static string Resolve(string path)
     {
         var full = Normalize(Path.GetFullPath(path));
