@@ -84,7 +84,7 @@ internal sealed class TelemetryFixSupport : IDisposable
         );
     }
 
-    public async Task<string> Launch(string serverId, string executable, string body, bool place)
+    public async Task<string> Launch(string serverId, string executable, string body, bool place, Action<string, string> ready = null)
     {
         var server = new DomainGameServer
         {
@@ -113,6 +113,7 @@ internal sealed class TelemetryFixSupport : IDisposable
                       LastArgs = args;
                       passed = env["UKSF_TELEMETRY_DIR"];
                       if (place) WriteSegment(passed, args, body);
+                      ready?.Invoke(passed, args);
                   }
               )
               .Returns(4242);

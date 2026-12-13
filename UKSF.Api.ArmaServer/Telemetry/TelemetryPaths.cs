@@ -99,8 +99,6 @@ internal static class TelemetryPaths
 
     private static string Canonical(string path)
     {
-        var linked = File.ResolveLinkTarget(path, true)?.FullName;
-        if (!string.IsNullOrEmpty(linked)) return linked;
         var buffer = Marshal.AllocHGlobal(4096);
         try
         {
