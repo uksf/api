@@ -10,6 +10,7 @@ public class AppSettings
     public string RedirectApiUrl { get; set; }
     public WebConfig Web { get; set; } = new();
     public PasskeysConfig Passkeys { get; set; } = new();
+    public EmailsConfig Emails { get; set; } = new();
     public ConnectionStringsConfig ConnectionStrings { get; set; }
     public SecretsConfig Secrets { get; set; }
 
@@ -43,6 +44,11 @@ public class AppSettings
     public class PasskeysConfig
     {
         public string RpId { get; set; }
+    }
+
+    public class EmailsConfig
+    {
+        public bool UseNewTemplates { get; set; }
     }
 
     public class ConnectionStringsConfig

@@ -52,10 +52,10 @@ public class CommandRequestService(
             var troopUnit = unitsContext.GetSingle(recipientDomainAccount.AttachedTroop);
             if (troopUnit is not null)
             {
-                ids.UnionWith(chainOfCommandService.ResolveChain(
-                    ChainOfCommandMode.Next_Commander_Exclude_Self, recipientDomainAccount.Id, troopUnit, null));
+                ids.UnionWith(chainOfCommandService.ResolveChain(ChainOfCommandMode.Next_Commander_Exclude_Self, recipientDomainAccount.Id, troopUnit, null));
             }
         }
+
         await AddWithReviewers(request, ids);
     }
 
@@ -99,7 +99,16 @@ public class CommandRequestService(
         foreach (var account in accounts.Where(x => x.Id != requesterDomainAccount.Id))
         {
             notificationsService.Add(
-                new DomainNotification { Owner = account.Id, Icon = Icons.Request, Message = notificationMessage, Link = "/command/requests" }
+                new DomainNotification
+                {
+                    Owner = account.Id,
+                    Icon = Icons.Request,
+                    Message = notificationMessage,
+                    Link = "/command/requests",
+                    Kind = NotificationKind.ReviewNeeded,
+                    Actor = request.DisplayRequester,
+                    Subject = selfRequest ? null : request.DisplayRecipient
+                }
             );
         }
     }

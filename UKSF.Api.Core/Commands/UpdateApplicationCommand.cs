@@ -57,6 +57,7 @@ public class UpdateApplicationCommand : IUpdateApplicationCommand
         var message = updatedState == ApplicationState.Waiting ? "was reactivated" : $"was {updatedState}";
         var sessionId = _httpContextService.GetUserId();
         var instigatorName = _httpContextService.GetUserDisplayName();
+        var subject = $"{updatedDomainAccount.Firstname} {updatedDomainAccount.Lastname}";
         if (sessionId != updatedDomainAccount.Application.Recruiter)
         {
             _notificationsService.Add(
@@ -64,8 +65,11 @@ public class UpdateApplicationCommand : IUpdateApplicationCommand
                 {
                     Owner = updatedDomainAccount.Application.Recruiter,
                     Icon = Icons.Application,
-                    Message = $"{updatedDomainAccount.Firstname} {updatedDomainAccount.Lastname}'s application {message} by {instigatorName}",
-                    Link = $"/recruitment/{accountId}"
+                    Message = $"{subject}'s application {message} by {instigatorName}",
+                    Link = $"/recruitment/{accountId}",
+                    Kind = NotificationKind.Application,
+                    Actor = instigatorName,
+                    Subject = subject
                 }
             );
         }
@@ -78,8 +82,11 @@ public class UpdateApplicationCommand : IUpdateApplicationCommand
                 {
                     Owner = value,
                     Icon = Icons.Application,
-                    Message = $"{updatedDomainAccount.Firstname} {updatedDomainAccount.Lastname}'s application {message} by {instigatorName}",
-                    Link = $"/recruitment/{accountId}"
+                    Message = $"{subject}'s application {message} by {instigatorName}",
+                    Link = $"/recruitment/{accountId}",
+                    Kind = NotificationKind.Application,
+                    Actor = instigatorName,
+                    Subject = subject
                 }
             );
         }
@@ -116,6 +123,7 @@ public class UpdateApplicationCommand : IUpdateApplicationCommand
             "Unfortunately you have not been accepted into our unit, however we thank you for your interest and hope you find a suitable alternative."
         );
         notification.Link = "/application";
+        notification.Kind = NotificationKind.Application;
         _notificationsService.Add(notification);
     }
 

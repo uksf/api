@@ -34,13 +34,16 @@ public class ApplicationsController(IAccountContext accountContext, INotificatio
                                    .Set(x => x.Reference, account.Reference)
         );
 
+        var actor = $"{oldAccount.Firstname} {oldAccount.Lastname}";
         notificationsService.Add(
             new DomainNotification
             {
                 Owner = oldAccount.Application.Recruiter,
                 Icon = Icons.Application,
-                Message = $"{oldAccount.Firstname} {oldAccount.Lastname} updated their application",
-                Link = $"/recruitment/{id}"
+                Message = $"{actor} updated their application",
+                Link = $"/recruitment/{id}",
+                Kind = NotificationKind.Application,
+                Actor = actor
             }
         );
 

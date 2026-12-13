@@ -106,13 +106,16 @@ public class RecruitmentController(
         var account = accountContext.GetSingle(accountId);
         if (account.Application.State == ApplicationState.Waiting)
         {
+            var subject = $"{account.Firstname} {account.Lastname}";
             notificationsService.Add(
                 new DomainNotification
                 {
                     Owner = assignRecruiterRequest.NewRecruiter,
                     Icon = Icons.Application,
-                    Message = $"{account.Firstname} {account.Lastname}'s application has been transferred to you",
-                    Link = $"/recruitment/{account.Id}"
+                    Message = $"{subject}'s application has been transferred to you",
+                    Link = $"/recruitment/{account.Id}",
+                    Kind = NotificationKind.Application,
+                    Subject = subject
                 }
             );
         }

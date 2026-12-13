@@ -115,7 +115,8 @@ public partial class CommandRequestCompletionService(
                         {
                             Owner = request.Recipient,
                             Message = "You have been unassigned from all chain of command positions in all units",
-                            Icon = Icons.Demotion
+                            Icon = Icons.Demotion,
+                            Kind = NotificationKind.AssignmentChanged
                         }
                     );
                 }
@@ -128,7 +129,8 @@ public partial class CommandRequestCompletionService(
                             Owner = request.Recipient,
                             Message =
                                 $"You have been unassigned as {AvsAn.Query(position).Article} {position} in {unitsService.GetChainString(unitsContext.GetSingle(request.Value))}",
-                            Icon = Icons.Demotion
+                            Icon = Icons.Demotion,
+                            Kind = NotificationKind.AssignmentChanged
                         }
                     );
                 }
@@ -142,7 +144,8 @@ public partial class CommandRequestCompletionService(
                         Owner = request.Recipient,
                         Message =
                             $"You have been assigned as {AvsAn.Query(request.SecondaryValue).Article} {request.SecondaryValue} in {unitsService.GetChainString(unitsContext.GetSingle(request.Value))}",
-                        Icon = Icons.Promotion
+                        Icon = Icons.Promotion,
+                        Kind = NotificationKind.AssignmentChanged
                     }
                 );
             }
@@ -162,7 +165,8 @@ public partial class CommandRequestCompletionService(
                 {
                     Owner = request.Recipient,
                     Message = $"You have been removed from {unitsService.GetChainString(unit)}",
-                    Icon = Icons.Demotion
+                    Icon = Icons.Demotion,
+                    Kind = NotificationKind.AssignmentChanged
                 }
             );
         }
@@ -222,7 +226,8 @@ public partial class CommandRequestCompletionService(
                         Owner = request.Recipient,
                         Icon = Icons.MedicAttachment,
                         Message = $"You have been attached as a medic to {troop?.Name ?? "a troop"}",
-                        Link = "/units"
+                        Link = "/units",
+                        Kind = NotificationKind.MedicAttachment
                     }
                 );
             }

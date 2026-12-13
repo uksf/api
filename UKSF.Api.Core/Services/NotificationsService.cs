@@ -83,6 +83,9 @@ public class NotificationsService(
         try
         {
             notification.Message = objectIdConversionService.ConvertObjectIds(notification.Message);
+            notification.Actor = objectIdConversionService.ConvertObjectIds(notification.Actor);
+            notification.Subject = objectIdConversionService.ConvertObjectIds(notification.Subject);
+            notification.Quote = objectIdConversionService.ConvertObjectIds(notification.Quote);
             var account = accountContext.GetSingle(notification.Owner);
             if (account is null || account.MembershipState == MembershipState.Discharged)
             {
@@ -91,7 +94,10 @@ public class NotificationsService(
 
             await notificationsContext.Add(notification);
             var link = notification.Link is null ? null : appSettings.Value.WebLink(notification.Link);
-            await SendEmailNotification(account, $"{notification.Message}{(link is not null ? $"<br><a href='{link}'>{link}</a>" : "")}");
+            var substitutions = appSettings.Value.Emails?.UseNewTemplates == true
+                ? NotificationEmail.Substitutions(notification, link)
+                : new Dictionary<string, string> { { "message", $"{notification.Message}{(link is not null ? $"<br><a href='{link}'>{link}</a>" : "")}" } };
+            await SendEmailNotification(account, substitutions);
 
             SendTeamspeakNotification(account, $"{notification.Message}{(link is not null ? $"\n[url]{link}[/url]" : "")}");
         }
@@ -101,7 +107,7 @@ public class NotificationsService(
         }
     }
 
-    private async Task SendEmailNotification(DomainAccount account, string message)
+    private async Task SendEmailNotification(DomainAccount account, Dictionary<string, string> substitutions)
     {
         if (NotificationsGloballyDisabled() || !account.Settings.NotificationsEmail)
         {
@@ -109,12 +115,7 @@ public class NotificationsService(
         }
 
         await sendTemplatedEmailCommand.ExecuteAsync(
-            new SendTemplatedEmailCommandArgs(
-                account.Email,
-                "UKSF Notification",
-                TemplatedEmailNames.NotificationTemplate,
-                new Dictionary<string, string> { { "message", message } }
-            )
+            new SendTemplatedEmailCommandArgs(account.Email, "UKSF Notification", TemplatedEmailNames.NotificationTemplate, substitutions)
         );
     }
 

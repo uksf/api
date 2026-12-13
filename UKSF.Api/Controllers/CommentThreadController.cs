@@ -89,13 +89,17 @@ public class CommentThreadController(
         foreach (var participant in participants.Where(x => x != comment.Author))
         {
             var link = applicationAccount.Id != participant ? $"/recruitment/{applicationAccount.Id}" : "/application";
+            var actor = displayNameService.GetDisplayName(comment.Author);
             notificationsService.Add(
                 new DomainNotification
                 {
                     Owner = participant,
                     Icon = Icons.Comment,
-                    Message = $"{displayNameService.GetDisplayName(comment.Author)} replied to a comment:\n\"{comment.Content}\"",
-                    Link = link
+                    Message = $"{actor} replied to a comment:\n\"{comment.Content}\"",
+                    Link = link,
+                    Kind = NotificationKind.NewReply,
+                    Actor = actor,
+                    Quote = comment.Content
                 }
             );
         }

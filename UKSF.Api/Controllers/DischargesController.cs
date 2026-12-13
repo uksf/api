@@ -70,7 +70,10 @@ public class DischargesController(
                 {
                     Owner = member,
                     Icon = Icons.Reinstate,
-                    Message = $"{dischargeCollection.Name}'s membership was reinstated by {httpContextService.GetUserId()}"
+                    Message = $"{dischargeCollection.Name}'s membership was reinstated by {httpContextService.GetUserId()}",
+                    Kind = NotificationKind.Membership,
+                    Actor = httpContextService.GetUserDisplayName(true),
+                    Subject = dischargeCollection.Name
                 }
             );
         }

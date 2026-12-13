@@ -57,7 +57,9 @@ public class LoaController(
                         Owner = reviewerId,
                         Icon = Icons.Request,
                         Message = $"Your review for {request.DisplayRequester}'s LOA is no longer required as they deleted their LOA",
-                        Link = "/command/requests"
+                        Link = "/command/requests",
+                        Kind = NotificationKind.ReviewNoLongerNeeded,
+                        Subject = request.DisplayRequester
                     }
                 );
             }
