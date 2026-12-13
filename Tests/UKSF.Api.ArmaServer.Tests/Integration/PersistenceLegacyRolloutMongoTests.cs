@@ -120,10 +120,10 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
         var raw = new BsonDocument
         {
             { "_id", ObjectId.GenerateNewId() },
-            { "Key", Key },
-            { "SavedAt", DateTime.UtcNow },
-            { "SaveEnqueuedAt", T0 },
-            { "DeletedObjects", new BsonArray { "crate_ammo_same" } }
+            { "key", Key },
+            { "savedAt", DateTime.UtcNow },
+            { "saveEnqueuedAt", T0 },
+            { "deletedObjects", new BsonArray { "crate_ammo_same" } }
         };
         await _database.GetCollection<BsonDocument>("persistenceSessions").InsertOneAsync(raw);
 
@@ -160,7 +160,7 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
         retry.Should().BeOfType<OkResult>();
         var finds = _commands.Where(command => command.Contains("find")).ToList();
         finds.Should().NotBeEmpty();
-        finds.Should().OnlyContain(command => command["filter"].AsBsonDocument.Contains("Key"));
+        finds.Should().OnlyContain(command => command["filter"].AsBsonDocument.Contains("key"));
         Stored().DeletedObjects.Should().Equal("crate_ammo_same");
         Stored().LegacyBodySha256.Should().Be(Digest(body));
     }
