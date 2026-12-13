@@ -45,7 +45,7 @@ public class GameServerEventsControllerReceiptTests
     }
 
     [Fact]
-    public async Task Conflict_Returns409WithNoReceipt()
+    public async Task Conflict_Returns422WithNoReceipt()
     {
         var hash = Hash(Body);
         SetRequest(hash, "save-a");
@@ -54,7 +54,7 @@ public class GameServerEventsControllerReceiptTests
 
         var result = await _sut.ReceiveEvent();
 
-        result.Should().BeOfType<ConflictResult>();
+        result.Should().BeOfType<UnprocessableEntityObjectResult>().Which.StatusCode.Should().Be(422);
         _handler.Verify(x => x.HandleEventAsync(It.IsAny<GameServerEvent>()), Times.Never);
     }
 
