@@ -44,7 +44,7 @@ public static class WebOrigin
             return false;
         }
 
-        var host = uri.HostNameType == UriHostNameType.IPv6 ? $"[{uri.Host}]" : uri.Host;
+        var host = uri.HostNameType == UriHostNameType.IPv6 ? $"[{uri.Host}]" : uri.IdnHost;
         var port = uri.IsDefaultPort ? "" : $":{uri.Port}";
         origin = $"{uri.Scheme}://{host}{port}";
         return true;
