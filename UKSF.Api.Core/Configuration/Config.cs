@@ -32,12 +32,7 @@ public class AppSettings
             return [];
         }
 
-        return localFrontends.Concat(
-                                 new[] { WebUrl, ApiUrl }.Concat(Web.AllowedOrigins)
-                                                         .Where(url => !string.IsNullOrWhiteSpace(url))
-                                                         .Select(url => url.TrimEnd('/'))
-                             )
-                             .ToArray();
+        return WebOrigin.CanonicaliseAll(localFrontends.Concat(new[] { WebUrl, ApiUrl }.Concat(Web.AllowedOrigins)));
     }
 
     public class WebConfig

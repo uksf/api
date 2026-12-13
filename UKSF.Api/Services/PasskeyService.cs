@@ -157,20 +157,54 @@ public class PasskeyService(IPasskeyContext passkeyContext, PasskeyFlowStore flo
         }
     }
 
+    public static void ValidateConfiguration(AppSettings settings)
+    {
+        WebOrigin.CanonicaliseAll(new[] { settings.WebUrl, settings.ApiUrl }.Concat(settings.Web.AllowedOrigins));
+        if (string.IsNullOrWhiteSpace(settings.WebUrl))
+        {
+            return;
+        }
+
+        _ = Configuration(settings);
+    }
+
+    public static Fido2Configuration Configuration(AppSettings settings)
+    {
+        if (!WebOrigin.TryCanonicalise(settings.WebUrl, out var webOrigin))
+        {
+            throw new InvalidOperationException($"Invalid web origin '{settings.WebUrl}'.");
+        }
+
+        var rpId = string.IsNullOrWhiteSpace(settings.Passkeys.RpId) ? new Uri(webOrigin).Host : settings.Passkeys.RpId;
+        var origins = WebOrigin.CanonicaliseAll(settings.Web.AllowedOrigins)
+                               .Where(origin => KeepForPasskeys(origin, rpId))
+                               .Append(webOrigin)
+                               .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var configuration = new Fido2Configuration
+        {
+            RPID = rpId,
+            RPName = "UKSF",
+            Origins = origins,
+            Timeout = (uint)TimeSpan.FromMinutes(5).TotalMilliseconds
+        };
+        configuration.Validate();
+        return configuration;
+    }
+
     private static Fido2 CreateFido2(AppSettings settings)
     {
-        var webUri = new Uri(settings.WebUrl);
-        return new Fido2(
-            new Fido2Configuration
-            {
-                RPID = string.IsNullOrWhiteSpace(settings.Passkeys.RpId) ? webUri.Host : settings.Passkeys.RpId,
-                RPName = "UKSF",
-                Origins = new HashSet<string>(
-                    settings.Web.AllowedOrigins.Append(webUri.GetLeftPart(UriPartial.Authority)).Select(origin => origin.TrimEnd('/'))
-                ),
-                Timeout = (uint)TimeSpan.FromMinutes(5).TotalMilliseconds
-            },
-            null
-        );
+        return new Fido2(Configuration(settings), null);
+    }
+
+    private static bool KeepForPasskeys(string origin, string rpId)
+    {
+        var uri = new Uri(origin);
+        if (!uri.IsLoopback)
+        {
+            return true;
+        }
+
+        var rpHost = Uri.TryCreate(rpId, UriKind.Absolute, out var rpUri) ? rpUri.Host : rpId;
+        return uri.Host.Equals(rpHost, StringComparison.OrdinalIgnoreCase);
     }
 }
