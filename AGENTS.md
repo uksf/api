@@ -164,15 +164,13 @@ SignalR hubs for live updates:
 - When investigating bugs and issues, you should always write a failing test first to replicate the behaviour. The expectation is that these tests should then pass when the implementation is fixed. You must always triple check the test fails for the correct reason, to be highly certain it is not failing for an unrelated reason. When taking this approach, do not continue if the tests are unable to run or you cannot get test output to verify the test does fail in practice.
 - Always write tests for the whole code files that are being edited, but don't duplicate coverage. Do this before making implementation changes and verify the tests pass before editing implementation code files
 
-## Brain & skills
+## Knowledge and skills
 
-- **Vault:** `work/uksf-api/index.md` (backlog, specs, plans) and `work/uksf/index.md`
-  (cross-repo/deploy) in the Brain vault (`E:/Workspace/workshop/Brain`).
-  Entity `entities/uksf-api-stack.md` mirrors this stack; sources under `sources/uksf/`
-  (signalr-core, masstransit-saga-state-machine, mongo2go);
-  `concepts/signalr-json-casing-mismatch.md` documents a silent SignalR push bug.
-- **Skills:** `deep-review` with the UKSF API code review criteria in `uksf-knowledge`
-  (before `/code-review` on C# changes; add the web criteria for changes spanning web),
-  `local-dev` (run/restart the API).
+- **Knowledge:** install the UKSF agent kit from [`uksf/agents`](https://github.com/uksf/agents)
+  (its README has the steps for Claude Code and pi), then read the `uksf-knowledge` skill.
+  `references/entities/uksf-api-stack.md` mirrors this stack;
+  `references/concepts/signalr-json-casing-mismatch.md` documents a silent SignalR push bug.
+- **Review:** apply `references/concepts/uksf-api-code-review-criteria.md` from `uksf-knowledge`
+  to C# changes. For changes spanning web, also apply `uksf-web-code-review-criteria.md`.
 - **CI and deploy:** GitHub Actions `.github/workflows/deploy-linux.yml` builds, tests and
   deploys dev and prod to uksf-server on every push to `main`.
