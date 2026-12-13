@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Threading;
@@ -50,7 +51,7 @@ public sealed class TelemetryCopyScanTests : GameServerProcessManagerTestBase
             Allow(producer);
         }
 
-        await Wait(() => support.Archived(body), TimeSpan.FromSeconds(45));
+        await Wait(() => support.Archived(body) && support.Service.Launches.All().All(x => x.Copied), TimeSpan.FromSeconds(45));
 
         support.Archived(body).Should().BeTrue(string.Join(" | ", support.Logs));
         support.ReadArchive(body).Should().Be(body);

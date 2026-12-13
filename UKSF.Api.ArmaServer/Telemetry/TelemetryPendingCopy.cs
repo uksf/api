@@ -143,9 +143,15 @@ internal static class TelemetryPendingCopy
             return;
         }
 
+        var refused = Remove(service, spool, source);
+        if (refused is not null)
+        {
+            Refuse(warn, "copied but could not delete " + source + ": " + refused);
+            return;
+        }
+
         record.Copied = true;
         service.Launches.Save(record);
-        Delete(source);
     }
 
     private static async Task<bool> IngestLaunch(

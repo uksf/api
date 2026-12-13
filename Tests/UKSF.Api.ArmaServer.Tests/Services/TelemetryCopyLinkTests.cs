@@ -110,6 +110,7 @@ public sealed class TelemetryCopyLinkTests : GameServerProcessManagerTestBase
         support.Archived(body).Should().BeFalse();
         File.ReadAllBytes(outsideFile).Should().Equal(before);
         support.Service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeFalse();
+        support.Logs.Should().Contain(message => message.Contains("failed link ", StringComparison.Ordinal));
         if (Directory.Exists(outside)) Directory.Delete(outside, true);
     }
 

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -68,7 +69,7 @@ public sealed class TelemetryMonitorLifetimeTests : GameServerProcessManagerTest
         support.Archived(body).Should().BeFalse();
 
         sight = ProcessSight.Absent;
-        await Wait(() => support.Archived(body), TimeSpan.FromSeconds(40));
+        await Wait(() => support.Archived(body) && support.Service.Launches.All().All(x => x.Copied), TimeSpan.FromSeconds(40));
 
         support.ReadArchive(body).Should().Be(body);
         support.Service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeTrue();
@@ -89,7 +90,7 @@ public sealed class TelemetryMonitorLifetimeTests : GameServerProcessManagerTest
         await Task.Delay(500);
         support.Service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeFalse();
         index.Commit = true;
-        await Wait(() => support.Archived(body), TimeSpan.FromSeconds(40));
+        await Wait(() => support.Archived(body) && support.Service.Launches.All().All(x => x.Copied), TimeSpan.FromSeconds(40));
 
         support.ReadArchive(body).Should().Be(body);
         support.Service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeTrue();

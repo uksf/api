@@ -58,13 +58,26 @@ internal static class TelemetryLaunchFolder
         }
     }
 
-    public static void Delete(string folder)
+    public static string Remove(TelemetryService service, string spool, string folder)
     {
         try
         {
-            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            var root = Path.GetFullPath(spool);
+            var target = Path.GetFullPath(folder);
+            if (!TelemetryPaths.LexicalUnder(root, target)) return "outside the spool";
+            if (Linked(root, target)) return "behind a link";
+            if (TelemetryPaths.Overlap(service.Archive, target)) return "overlapping the archive";
+            if (service.KnownSpools().Any(other => !Same(other, root) && TelemetryPaths.Overlap(other, target))) return "overlapping another spool";
+            var access = AccessOf(target);
+            if (access == FolderAccess.Missing) return null;
+            if (access == FolderAccess.Unreadable) return "unreadable";
+            Directory.Delete(target, true);
+            return null;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return exception.Message;
+        }
     }
 
     public static bool Same(string left, string right)

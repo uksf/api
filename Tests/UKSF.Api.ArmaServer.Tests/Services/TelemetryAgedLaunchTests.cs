@@ -14,7 +14,7 @@ using Xunit;
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
 [Collection("telemetry-spool")]
-public sealed class TelemetryAgedLaunchTests : GameServerProcessManagerTestBase
+public sealed class TelemetryAgedLaunchTests : TelemetryAgedTestBase
 {
     private static readonly DateTimeOffset Now = new(2027, 2, 1, 0, 0, 0, TimeSpan.Zero);
 
@@ -166,7 +166,7 @@ public sealed class TelemetryAgedLaunchTests : GameServerProcessManagerTestBase
     private static IEnumerable<Exception> Unexpected(IEnumerable<Exception> warnings) =>
         warnings.Where(x => x is not TelemetryLaunchAgedException && x.Message.Contains("unexpected", StringComparison.Ordinal));
 
-    private static (TelemetryLaunchRecord Record, string Folder, string Segment) Plant(
+    internal static (TelemetryLaunchRecord Record, string Folder, string Segment) Plant(
         TelemetryFixSupport support,
         string slot,
         DateTime started,
@@ -195,8 +195,11 @@ public sealed class TelemetryAgedLaunchTests : GameServerProcessManagerTestBase
         support.Service.Launches.Save(record);
         return (record, folder, segment);
     }
+}
 
-    private TelemetryFixSupport Open(TimeProvider clock)
+public abstract class TelemetryAgedTestBase : GameServerProcessManagerTestBase
+{
+    internal TelemetryFixSupport Open(TimeProvider clock)
     {
         var home = Path.Combine(Path.GetTempPath(), "aged-test-" + Guid.NewGuid().ToString("N"));
         var spool = Path.Combine(home, "spool");
@@ -222,10 +225,10 @@ public sealed class TelemetryAgedLaunchTests : GameServerProcessManagerTestBase
             clock: clock
         );
     }
+}
 
-    private sealed class MovableClock(DateTimeOffset value) : TimeProvider
-    {
-        public DateTimeOffset Value { get; set; } = value;
-        public override DateTimeOffset GetUtcNow() => Value;
-    }
+internal sealed class MovableClock(DateTimeOffset value) : TimeProvider
+{
+    public DateTimeOffset Value { get; set; } = value;
+    public override DateTimeOffset GetUtcNow() => Value;
 }

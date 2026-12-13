@@ -28,9 +28,19 @@ public sealed class TelemetryService
 
     public string ResolveSpool(string executable) => TelemetryRoot.Resolve(_configuration, executable);
 
+    private readonly HashSet<string> _spools = [];
+
+    internal string Archive => _root;
+
+    internal IReadOnlyList<string> KnownSpools()
+    {
+        lock (_spools) return [.. _spools, .. Launches.All().Select(x => x?.SpoolRoot).Where(x => !string.IsNullOrEmpty(x)).Select(Path.GetFullPath)];
+    }
+
     public void ValidateSpool(string spool)
     {
         if (TelemetryPaths.Overlap(_root, spool)) throw new InvalidOperationException("Telemetry archive overlaps the spool root");
+        lock (_spools) _spools.Add(Path.GetFullPath(spool));
     }
 
     public void ValidateInstallations(IEnumerable<string> serverRoots)

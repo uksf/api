@@ -235,8 +235,10 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
             }
         );
 
-        await Copy(service);
+        var warnings = new List<Exception>();
+        await TelemetryPendingCopy.Run(service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
 
+        warnings.Should().ContainSingle(x => x.Message == "Invalid telemetry path component");
         service.Launches.All().Should().Contain(record => record.LaunchId == launch).Which.Copied.Should().BeFalse();
         Directory.Exists(Store).Should().BeFalse();
         File.ReadAllBytes(canary).Should().Equal(before);

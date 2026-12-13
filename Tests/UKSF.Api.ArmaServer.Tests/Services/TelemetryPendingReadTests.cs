@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -33,7 +34,7 @@ public sealed class TelemetryPendingReadTests : GameServerProcessManagerTestBase
             Allow(support.State);
         }
 
-        await Wait(() => support.Archived(body), TimeSpan.FromSeconds(45));
+        await Wait(() => support.Archived(body) && support.Service.Launches.All().All(x => x.Copied), TimeSpan.FromSeconds(45));
 
         support.ReadArchive(body).Should().Be(body);
         support.Service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeTrue();
@@ -55,7 +56,7 @@ public sealed class TelemetryPendingReadTests : GameServerProcessManagerTestBase
             await Task.Delay(500);
         }
 
-        await Wait(() => support.Archived(body), TimeSpan.FromSeconds(45));
+        await Wait(() => support.Archived(body) && support.Service.Launches.All().All(x => x.Copied), TimeSpan.FromSeconds(45));
 
         support.ReadArchive(body).Should().Be(body);
         support.Service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeTrue();
