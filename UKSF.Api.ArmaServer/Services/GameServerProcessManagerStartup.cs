@@ -11,7 +11,7 @@ public class GameServerProcessManagerStartup(IGameServersContext gameServersCont
             processManager.EnsureMonitorRunning();
         }
 
-        return Task.CompletedTask;
+        return processManager.CopyExitedLaunchesAsync();
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

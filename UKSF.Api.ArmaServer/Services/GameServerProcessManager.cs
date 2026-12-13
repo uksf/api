@@ -167,6 +167,7 @@ public partial class GameServerProcessManager(
 
         var executable = gameServerHelpers.GetGameServerExecutablePath(server);
         var launch = TelemetryLaunchSession.Begin(server.Id, executable, server.NumberHeadlessClients, telemetryService);
+        _telemetryLaunches[server.Id] = launch;
         var launchArguments = launch.Decorate(gameServerHelpers.FormatGameServerLaunchArguments(server), "dedi");
         server.ProcessId = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal, launch.Environment);
         server.ProcessStartedAt = Track(server.ProcessId.Value)?.StartedAt;

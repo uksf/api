@@ -179,6 +179,7 @@ public partial class GameServerProcessManager
 
     private async Task HandleProcessGone(DomainGameServer server)
     {
+        await CopyServerFolder(server);
         var wasTracked = server.ProcessId is not null;
         await ResetServerToDeadAsync(server, push: true);
 
