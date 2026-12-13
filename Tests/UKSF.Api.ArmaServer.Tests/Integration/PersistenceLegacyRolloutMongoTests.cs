@@ -161,6 +161,7 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
         var finds = _commands.Where(command => command.Contains("find")).ToList();
         finds.Should().NotBeEmpty();
         finds.Should().OnlyContain(command => command["filter"].AsBsonDocument.Contains("key"));
+        _commands.Should().NotContain(command => command.Contains("aggregate"));
         Stored().DeletedObjects.Should().Equal("crate_ammo_same");
         Stored().LegacyBodySha256.Should().Be(Digest(body));
     }
