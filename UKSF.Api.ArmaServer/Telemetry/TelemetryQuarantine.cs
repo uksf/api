@@ -12,8 +12,10 @@ internal static class TelemetryQuarantine
             if (parent is null) throw new IOException("Spool root has no parent");
             var quarantine = Path.Combine(parent, "telemetry-quarantine");
             service.NoteSpool(spool);
+            RefuseLink(quarantine);
             RefuseOverlap(service, quarantine);
             Directory.CreateDirectory(quarantine);
+            RefuseLink(quarantine);
             RefuseOverlap(service, quarantine);
             var destination = Path.Combine(quarantine, record.ServerId + "-" + record.Slot + "-" + record.LaunchId + "-" + Guid.NewGuid().ToString("N"));
             RefuseOverlap(service, destination);
@@ -26,6 +28,16 @@ internal static class TelemetryQuarantine
         {
             warn?.Invoke(new IOException("Failed to quarantine telemetry launch " + record.LaunchId, exception));
         }
+    }
+
+    private static void RefuseLink(string path)
+    {
+        try
+        {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) throw new IOException("Quarantine is a link: " + path);
+        }
+        catch (FileNotFoundException) { }
+        catch (DirectoryNotFoundException) { }
     }
 
     private static void RefuseOverlap(TelemetryService service, string path)

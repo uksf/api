@@ -23,11 +23,7 @@ public sealed class TelemetryService
         _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
         Launches = new TelemetryLaunchStore(configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));
         var chosen = TelemetryRoot.Chosen(configuration);
-        if (chosen is not null)
-        {
-            NoteSpool(chosen);
-            ValidateSpool(chosen);
-        }
+        if (chosen is not null) ValidateSpool(chosen);
     }
 
     public string ResolveSpool(string executable) => TelemetryRoot.Resolve(_configuration, executable);
@@ -35,6 +31,7 @@ public sealed class TelemetryService
     public void ValidateSpool(string spool)
     {
         if (TelemetryPaths.Overlap(_root, spool)) throw new InvalidOperationException("Telemetry archive overlaps the spool root");
+        NoteSpool(spool);
     }
 
     public void ValidateInstallations(IEnumerable<string> serverRoots)
@@ -44,7 +41,6 @@ public sealed class TelemetryService
         {
             if (string.IsNullOrWhiteSpace(serverRoot)) continue;
             var spool = ResolveSpool(ArmaServerExecutable.PathIn(serverRoot.Trim()));
-            NoteSpool(spool);
             ValidateSpool(spool);
         }
     }
@@ -54,16 +50,20 @@ public sealed class TelemetryService
         if (string.IsNullOrWhiteSpace(spool)) return;
         var full = Path.GetFullPath(spool);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        if (_spools.Exists(known => string.Equals(known, full, comparison))) return;
-        _spools.Add(full);
+        lock (_spools)
+        {
+            if (_spools.Exists(known => string.Equals(known, full, comparison))) return;
+            _spools.Add(full);
+        }
     }
 
     internal bool OverlapsProtected(string path)
     {
         if (TelemetryPaths.Overlap(_root, path)) return true;
-        foreach (var spool in _spools)
-            if (TelemetryPaths.Overlap(spool, path))
-                return true;
+        lock (_spools)
+            foreach (var spool in _spools)
+                if (TelemetryPaths.Overlap(spool, path))
+                    return true;
         return false;
     }
 

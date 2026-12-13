@@ -93,7 +93,6 @@ public sealed class TelemetryQuarantineOverlapTests
             var quarantine = Path.Combine(installA, "telemetry-quarantine");
             Directory.CreateSymbolicLink(quarantine, spoolB);
             var service = Open(home, null, Path.Combine(home, "store"));
-            service.ValidateInstallations([installA, installB]);
             var (folder, segment) = Plant(service, spoolA, "alias", ArmaServerExecutable.PathIn(installA));
             var warnings = new List<Exception>();
 
@@ -109,6 +108,39 @@ public sealed class TelemetryQuarantineOverlapTests
         {
             var link = Path.Combine(home, "a", "telemetry-quarantine");
             if (Directory.Exists(link)) Directory.Delete(link);
+            Delete(home);
+            Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", previous);
+        }
+    }
+
+    [Fact]
+    public async Task LaunchSpoolReadAfterStartup_ProtectsQuarantineDestination()
+    {
+        var previous = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
+        Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", null);
+        var home = Home();
+        try
+        {
+            var installA = Path.Combine(home, "a");
+            var spoolA = Path.Combine(installA, "uksf_telemetry");
+            var installB = Path.Combine(installA, "telemetry-quarantine", "nested");
+            var spoolB = Path.Combine(installB, "uksf_telemetry");
+            var service = Open(home, null, Path.Combine(home, "store"));
+            var (folderB, _) = Plant(service, spoolB, "known", ArmaServerExecutable.PathIn(installB));
+            Directory.Delete(folderB, true);
+            await TelemetryPendingCopy.Run(service, _ => OwnedProcessState.Gone, _ => { }, CancellationToken.None);
+            var (folderA, segment) = Plant(service, spoolA, "pending", ArmaServerExecutable.PathIn(installA));
+            var warnings = new List<Exception>();
+
+            await TelemetryPendingCopy.Run(service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
+
+            Directory.Exists(folderA).Should().BeTrue();
+            File.Exists(segment).Should().BeTrue();
+            service.Launches.All().Single(x => x.LaunchId == "pending").Copied.Should().BeFalse();
+            warnings.Should().Contain(x => x.Message.Contains("pending", StringComparison.Ordinal) && x.InnerException is IOException);
+        }
+        finally
+        {
             Delete(home);
             Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", previous);
         }
