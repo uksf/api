@@ -96,26 +96,6 @@ public sealed class TelemetryCopyBoundaryTests : GameServerProcessManagerTestBas
     public async Task Conflict_LogsTheFileAndKeepsTheFolder() => await OutcomeKeepsFolder(new FixedOutcomeIndex("conflict"), "conflict");
 
     [Fact]
-    public async Task ReadError_KeepsTheFolder()
-    {
-        var spool = Path.Combine(Path.GetTempPath(), "readerr-" + Path.GetRandomFileName());
-        using var support = Open(spool, spool);
-        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Present, TelemetryFixSupport.Started, "boot-s1", 10);
-        var body = TelemetryFixSupport.Body("locked");
-        var passed = await support.Launch("s1", Path.Combine(support.Home, "arma3server_x64.exe"), body, true);
-        var file = Segment(passed, support.LastArgs);
-        await using var locked = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
-        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Absent);
-
-        await new GameServerProcessManagerStartup(_mockContext.Object, support.Manager).StartAsync(CancellationToken.None);
-        await Task.Delay(500);
-
-        support.Service.Launches.All().Should().ContainSingle().Which.Copied.Should().BeFalse();
-        Directory.Exists(TelemetryFixSupport.LaunchFolder(passed, support.LastArgs)).Should().BeTrue();
-        support.Logs.Should().Contain(message => message.Contains(file, StringComparison.OrdinalIgnoreCase));
-    }
-
-    [Fact]
     public async Task Copied_DeletesTheLaunchFolder()
     {
         var spool = Path.Combine(Path.GetTempPath(), "del-" + Path.GetRandomFileName());

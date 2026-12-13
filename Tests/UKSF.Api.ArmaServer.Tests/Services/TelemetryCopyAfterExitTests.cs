@@ -130,6 +130,7 @@ public sealed class TelemetryCopyAfterExitTests : GameServerProcessManagerTestBa
         var server = TrackedServer();
         _servers.Add(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((System.Diagnostics.Process)null);
+        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Unreadable);
 
         await act(server);
 

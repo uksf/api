@@ -189,7 +189,8 @@ internal static class TelemetryPendingCopy
     {
         try
         {
-            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return true;
+            return File.ResolveLinkTarget(path, false) is not null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -202,7 +203,8 @@ internal static class TelemetryPendingCopy
         try
         {
             _ = File.GetAttributes(path);
-            return Directory.Exists(path) ? FolderAccess.Present : FolderAccess.Missing;
+            _ = Directory.EnumerateFileSystemEntries(path).FirstOrDefault();
+            return FolderAccess.Present;
         }
         catch (Exception exception) when (exception is DirectoryNotFoundException or FileNotFoundException)
         {
