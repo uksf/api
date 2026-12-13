@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -26,13 +27,14 @@ public sealed class PersistenceReceiptDurabilityMongoTests : IDisposable
     private const string HashB = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
     private readonly IMongoRunner _runner = TestMongo.Start();
-    private readonly List<BsonDocument> _commands = [];
+    private readonly ConcurrentQueue<BsonDocument> _commands = new();
     private readonly PersistenceSessionsService _subject;
 
     public PersistenceReceiptDurabilityMongoTests()
     {
         var settings = MongoClientSettings.FromConnectionString(_runner.ConnectionString);
-        settings.ClusterConfigurator = builder => builder.Subscribe<CommandStartedEvent>(command => _commands.Add(command.Command.DeepClone().AsBsonDocument));
+        settings.ClusterConfigurator = builder =>
+            builder.Subscribe<CommandStartedEvent>(command => _commands.Enqueue(command.Command.DeepClone().AsBsonDocument));
         var database = new MongoClient(settings).GetDatabase($"persistence-durable-{ObjectId.GenerateNewId()}");
         _subject = new PersistenceSessionsService(
             new PersistenceSessionsContext(new MongoCollectionFactory(database), database),

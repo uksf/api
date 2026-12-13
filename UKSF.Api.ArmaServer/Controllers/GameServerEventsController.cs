@@ -157,7 +157,7 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
                 return Ok(new SaveReceipt(result.Status, result.SaveId, result.Sha256));
             }
 
-            return Conflict();
+            return Undeliverable("persistence_save conflicts with the stored save");
         }
         catch (PersistenceSlotConflictException)
         {
@@ -167,8 +167,9 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
         {
             return Undeliverable(exception.Message);
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            logger.LogError("persistence_save receipt could not be committed", exception);
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
     }

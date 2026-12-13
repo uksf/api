@@ -13,6 +13,7 @@ using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.DataContext;
+using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.ArmaServer.Npc.Services;
 using UKSF.Api.ArmaServer.Services;
@@ -74,6 +75,23 @@ public sealed class PersistenceSlotGuardMongoTests : IDisposable
         Stored().DeletedObjects.Should().Equal("crate_ammo_home");
         _logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains(Key) && message.Contains("2302") && message.Contains("2303"))), Times.Once);
         _logger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("2", false, false, 200)]
+    [InlineData("3", false, false, 200)]
+    [InlineData("2", true, false, 409)]
+    [InlineData("3", false, true, 409)]
+    public async Task ForeignPortDependsOnStoredServerStatus(string protocol, bool running, bool launching, int expected)
+    {
+        await _database.GetCollection<DomainGameServer>("gameServers")
+                       .InsertOneAsync(new DomainGameServer { ApiPort = Home, Status = new GameServerStatus { Running = running, Launching = launching } });
+        await Post(protocol, "crate_ammo_home", T0, Home);
+
+        var result = await Post(protocol, "crate_ammo_other", T0.AddMinutes(1), Other);
+
+        Status(result).Should().Be(expected);
+        Stored().DeletedObjects.Should().Equal(expected == 200 ? "crate_ammo_other" : "crate_ammo_home");
     }
 
     [Theory]

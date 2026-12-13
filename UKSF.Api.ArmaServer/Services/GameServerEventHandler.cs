@@ -208,36 +208,8 @@ public partial class GameServerEventHandler(
         }
 
         var enqueuedAt = ParseEnqueueAt(data);
-        var applied = await persistenceSessionsService.HandleSaveAsync(
-            key,
-            sessionId,
-            sessionData,
-            enqueuedAt,
-            gameServerEvent.LegacyBodySha256,
-            gameServerEvent.ApiPort
-        );
-        if (!applied)
-        {
-            RefuseUnlessStored(key, enqueuedAt, gameServerEvent.LegacyBodySha256);
-        }
-
+        await persistenceSessionsService.HandleSaveAsync(key, sessionId, sessionData, enqueuedAt, gameServerEvent.LegacyBodySha256, gameServerEvent.ApiPort);
         logger.LogInfo($"persistence_save handled: key='{key}'");
-    }
-
-    private void RefuseUnlessStored(string key, DateTime? enqueuedAt, string legacyBodySha256)
-    {
-        var stored = persistenceSessionsService.Load(key);
-        if (stored is not null &&
-            string.IsNullOrEmpty(stored.SaveId) &&
-            enqueuedAt is not null &&
-            stored.SaveEnqueuedAt == enqueuedAt &&
-            !string.IsNullOrEmpty(legacyBodySha256) &&
-            stored.LegacyBodySha256 == legacyBodySha256)
-        {
-            return;
-        }
-
-        throw new PersistenceSaveRejectedException($"persistence_save for key '{key}' enqueued at {enqueuedAt:O} was not stored");
     }
 
     private static DateTime? ParseEnqueueAt(Dictionary<string, object> data)

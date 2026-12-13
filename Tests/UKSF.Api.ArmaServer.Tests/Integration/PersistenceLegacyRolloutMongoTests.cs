@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -10,6 +12,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
 using Moq;
 using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.DataContext;
@@ -31,11 +34,15 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
 
     private readonly IMongoRunner _runner = TestMongo.Start();
     private readonly IMongoDatabase _database;
+    private readonly ConcurrentQueue<BsonDocument> _commands = new();
     private readonly GameServerEventsController _controller;
 
     public PersistenceLegacyRolloutMongoTests()
     {
-        _database = new MongoClient(_runner.ConnectionString).GetDatabase($"persistence-rollout-{ObjectId.GenerateNewId()}");
+        var settings = MongoClientSettings.FromConnectionString(_runner.ConnectionString);
+        settings.ClusterConfigurator = builder =>
+            builder.Subscribe<CommandStartedEvent>(command => _commands.Enqueue(command.Command.DeepClone().AsBsonDocument));
+        _database = new MongoClient(settings).GetDatabase($"persistence-rollout-{ObjectId.GenerateNewId()}");
         var service = new PersistenceSessionsService(new PersistenceSessionsContext(new MongoCollectionFactory(_database), _database), Mock.Of<IUksfLogger>());
         var handler = new GameServerEventHandler(
             Mock.Of<IGameServerProcessManager>(),
@@ -71,13 +78,13 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
     }
 
     [Fact]
-    public async Task Protocol3ThenOlderProtocol2_Returns422_AndKeepsTheReceiptSave()
+    public async Task Protocol3ThenOlderProtocol2_Returns200_AndKeepsTheReceiptSave()
     {
         var v3 = await Post("3", Body("crate_ammo_v3"), T0.AddMinutes(5), SaveId);
         var v2 = await Post("2", Body("crate_ammo_v2"), T0, saveId: null);
 
         v3.Should().BeOfType<OkObjectResult>();
-        v2.Should().BeOfType<UnprocessableEntityObjectResult>().Which.StatusCode.Should().Be(422);
+        v2.Should().BeOfType<OkResult>();
         var stored = Stored();
         stored.DeletedObjects.Should().Equal("crate_ammo_v3");
         stored.SaveId.Should().Be(SaveId);
@@ -91,20 +98,54 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
 
         var fenced = await Post("2", Body("crate_ammo_unstamped"), enqueuedAt: null, saveId: null);
 
-        fenced.Should().BeOfType<UnprocessableEntityObjectResult>().Which.StatusCode.Should().Be(422);
+        fenced.Should().BeOfType<OkResult>();
         Stored().DeletedObjects.Should().Equal("crate_ammo_v3");
         Stored().SaveId.Should().Be(SaveId);
     }
 
     [Fact]
-    public async Task NewerProtocol2ThenOlderProtocol2_Returns422_AndKeepsTheNewerSave()
+    public async Task NewerProtocol2ThenOlderProtocol2_Returns200_AndKeepsTheNewerSave()
     {
         var newer = await Post("2", Body("crate_ammo_newer"), T0.AddMinutes(5), saveId: null);
         var older = await Post("2", Body("crate_ammo_older"), T0, saveId: null);
 
         newer.Should().BeOfType<OkResult>();
-        older.Should().BeOfType<UnprocessableEntityObjectResult>().Which.StatusCode.Should().Be(422);
+        older.Should().BeOfType<OkResult>();
         Stored().DeletedObjects.Should().Equal("crate_ammo_newer");
+    }
+
+    [Fact]
+    public async Task PreDeployDocument_EqualTimestampRetry_IsAcknowledgedWithoutDigest()
+    {
+        var raw = new BsonDocument
+        {
+            { "_id", ObjectId.GenerateNewId() },
+            { "Key", Key },
+            { "SavedAt", DateTime.UtcNow },
+            { "SaveEnqueuedAt", T0 },
+            { "DeletedObjects", new BsonArray { "crate_ammo_same" } }
+        };
+        await _database.GetCollection<BsonDocument>("persistenceSessions").InsertOneAsync(raw);
+
+        var retry = await Post("2", Body("crate_ammo_same"), T0, saveId: null);
+
+        retry.Should().BeOfType<OkResult>();
+        Stored().DeletedObjects.Should().Equal("crate_ammo_same");
+        Stored().LegacyBodySha256.Should().BeNullOrEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Protocol3EqualTimestampWithDifferentBytes_IsRejectedWithoutReceipt(bool sameId)
+    {
+        await Post("3", Body("crate_ammo_first"), T0, SaveId);
+
+        var result = await Post("3", Body("crate_ammo_retry"), T0, sameId ? SaveId : "different-id");
+
+        result.Should().BeOfType<UnprocessableEntityObjectResult>().Which.StatusCode.Should().Be(422);
+        Stored().DeletedObjects.Should().Equal("crate_ammo_first");
+        Stored().SaveId.Should().Be(SaveId);
     }
 
     [Fact]
@@ -112,10 +153,14 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
     {
         var body = Body("crate_ammo_same");
         var first = await Post("2", body, T0, saveId: null);
+        _commands.Clear();
         var retry = await Post("2", body, T0, saveId: null);
 
         first.Should().BeOfType<OkResult>();
         retry.Should().BeOfType<OkResult>();
+        var finds = _commands.Where(command => command.Contains("find")).ToList();
+        finds.Should().NotBeEmpty();
+        finds.Should().OnlyContain(command => command["filter"].AsBsonDocument.Contains("Key"));
         Stored().DeletedObjects.Should().Equal("crate_ammo_same");
         Stored().LegacyBodySha256.Should().Be(Digest(body));
     }

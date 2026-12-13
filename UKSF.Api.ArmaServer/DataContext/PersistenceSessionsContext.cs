@@ -26,7 +26,10 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
         FilterDefinition<DomainPersistenceSession> write = enqueuedAt is null
             ? Builders<DomainPersistenceSession>.Filter.Where(x => x.Key == key && (x.SaveId == null || x.SaveId == ""))
             : Builders<DomainPersistenceSession>.Filter.Where(x => x.Key == key && (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt));
-        var filter = PersistenceSlotGuard.Allowing(write, session.ServerPort);
+        var collection = database.GetCollection<DomainPersistenceSession>(Collection);
+        var existing = await collection.Find(x => x.Key == key).FirstOrDefaultAsync();
+        var stoppedPort = await PersistenceSlotGuard.StoppedPort(database, existing, session.ServerPort);
+        var filter = PersistenceSlotGuard.Allowing(write, session.ServerPort, stoppedPort);
 
         var update = Builders<DomainPersistenceSession>.Update.Set(x => x.Objects, session.Objects)
                                                        .Set(x => x.DeletedObjects, session.DeletedObjects)
@@ -51,7 +54,6 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
             update = update.AddToSet(x => x.MissionSessionIds, sessionId);
         }
 
-        var collection = database.GetCollection<DomainPersistenceSession>(Collection);
         try
         {
             await collection.UpdateOneAsync(filter, update, new UpdateOptions { IsUpsert = true });
@@ -66,22 +68,32 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
             }
 
             var stored = await collection.Find(x => x.Key == key).FirstOrDefaultAsync();
-            PersistenceSlotGuard.RefuseIfForeign(stored, key, session.ServerPort);
+            stoppedPort = await PersistenceSlotGuard.StoppedPort(database, stored, session.ServerPort);
+            PersistenceSlotGuard.RefuseIfForeign(stored, key, session.ServerPort, stoppedPort);
+            if (stored?.SaveEnqueuedAt == enqueuedAt &&
+                enqueuedAt is not null &&
+                !string.IsNullOrEmpty(stored.LegacyBodySha256) &&
+                stored.LegacyBodySha256 != session.LegacyBodySha256)
+            {
+                throw new UKSF.Api.ArmaServer.Services.PersistenceSaveRejectedException($"persistence_save for key '{key}' has conflicting content");
+            }
+
             return false;
         }
     }
 
     public async Task<SaveCommitResult> CommitReceipt(DomainPersistenceSession session, string sessionId, string saveId, string sha256, int serverPort)
     {
-        await EnsureUniqueKeyIndex();
+        using var deadline = new CancellationTokenSource(PersistenceReceiptCommit.AcknowledgementBudget);
+        await EnsureUniqueKeyIndex(deadline.Token);
         var collection = database.GetCollection<DomainPersistenceSession>(Collection)
                                  .WithWriteConcern(PersistenceReceiptCommit.JournaledMajority)
                                  .WithReadConcern(ReadConcern.Majority)
                                  .WithReadPreference(ReadPreference.Primary);
-        return await PersistenceReceiptCommit.Commit(collection, session, sessionId, saveId, sha256, serverPort);
+        return await PersistenceReceiptCommit.Commit(database, collection, session, sessionId, saveId, sha256, serverPort, deadline.Token);
     }
 
-    private async Task EnsureUniqueKeyIndex()
+    private async Task EnsureUniqueKeyIndex(CancellationToken cancellationToken = default)
     {
         if (_keyIndexReady)
         {
@@ -92,7 +104,7 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
             Builders<DomainPersistenceSession>.IndexKeys.Ascending(x => x.Key),
             new CreateIndexOptions { Name = "ix_key", Unique = true }
         );
-        await database.GetCollection<DomainPersistenceSession>(Collection).Indexes.CreateOneAsync(model);
+        await database.GetCollection<DomainPersistenceSession>(Collection).Indexes.CreateOneAsync(model, cancellationToken: cancellationToken);
         _keyIndexReady = true;
     }
 }
