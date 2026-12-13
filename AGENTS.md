@@ -171,7 +171,8 @@ SignalR hubs for live updates:
   Entity `entities/uksf-api-stack.md` mirrors this stack; sources under `sources/uksf/`
   (signalr-core, masstransit-saga-state-machine, mongo2go);
   `concepts/signalr-json-casing-mismatch.md` documents a silent SignalR push bug.
-- **Skills:** `api-deep-review` (run before `/code-review` on C# changes), `local-dev`
-  (run/restart the API), `fullstack-deep-review` for changes spanning web.
+- **Skills:** `deep-review` with the UKSF API code review criteria in `uksf-knowledge`
+  (before `/code-review` on C# changes; add the web criteria for changes spanning web),
+  `local-dev` (run/restart the API).
 - **CI and deploy:** GitHub Actions `.github/workflows/deploy-linux.yml` builds, tests and
   deploys dev and prod to uksf-server on every push to `main`.
