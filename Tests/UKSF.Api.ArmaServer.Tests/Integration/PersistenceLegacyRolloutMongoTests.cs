@@ -92,15 +92,15 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
     }
 
     [Fact]
-    public async Task Protocol3ThenUnversionedProtocol2_Returns422_AndKeepsTheReceiptSave()
+    public async Task Protocol3ThenUnversionedProtocol2_Returns200_AndReplacesTheReceiptSave()
     {
         await Post("3", Body("crate_ammo_v3"), T0, SaveId);
 
         var fenced = await Post("2", Body("crate_ammo_unstamped"), enqueuedAt: null, saveId: null);
 
         fenced.Should().BeOfType<OkResult>();
-        Stored().DeletedObjects.Should().Equal("crate_ammo_v3");
-        Stored().SaveId.Should().Be(SaveId);
+        Stored().DeletedObjects.Should().Equal("crate_ammo_unstamped");
+        Stored().SaveId.Should().BeNullOrEmpty();
     }
 
     [Fact]

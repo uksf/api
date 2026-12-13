@@ -125,7 +125,7 @@ public sealed class PersistenceSaveReceiptMongoTests : IDisposable
     }
 
     [Fact]
-    public async Task MixedProtocols_BothWrite_AndAnUnversionedWriteDoesNotReplaceAReceiptSave()
+    public async Task MixedProtocols_BothWrite_AndAnUnversionedWriteReplacesAReceiptSave()
     {
         var protocol2 = await _subject.SaveAsync("legacy", Save("protocol-2"), "session-2", T0);
         var protocol3 = await Commit("receipt", "save-c", HashA, "protocol-3", T0);
@@ -137,11 +137,11 @@ public sealed class PersistenceSaveReceiptMongoTests : IDisposable
         protocol2.Should().BeTrue();
         protocol3.Status.Should().Be(SaveCommitStatus.Committed);
         protocol3.IsReceipt.Should().BeTrue();
-        unversioned.Should().BeFalse();
+        unversioned.Should().BeTrue();
         stampedOld.Should().BeFalse();
         upgraded.Status.Should().Be(SaveCommitStatus.Committed);
         Stored("legacy").Should().ContainSingle().Which.DeletedObjects.Should().Equal("upgraded");
-        Stored("mixed").Should().ContainSingle().Which.DeletedObjects.Should().Equal("receipt-body");
+        Stored("mixed").Should().ContainSingle().Which.DeletedObjects.Should().Equal("unversioned");
         Stored("receipt").Should().ContainSingle().Which.SaveId.Should().Be("save-c");
     }
 

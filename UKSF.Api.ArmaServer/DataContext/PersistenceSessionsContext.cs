@@ -24,7 +24,7 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
         var key = session.Key;
         var enqueuedAt = session.SaveEnqueuedAt;
         FilterDefinition<DomainPersistenceSession> write = enqueuedAt is null
-            ? Builders<DomainPersistenceSession>.Filter.Where(x => x.Key == key && (x.SaveId == null || x.SaveId == ""))
+            ? Builders<DomainPersistenceSession>.Filter.Where(x => x.Key == key)
             : Builders<DomainPersistenceSession>.Filter.Where(x => x.Key == key && (x.SaveEnqueuedAt == null || x.SaveEnqueuedAt < enqueuedAt));
         var collection = database.GetCollection<DomainPersistenceSession>(Collection);
         var existing = await collection.Find(x => x.Key == key).FirstOrDefaultAsync();
