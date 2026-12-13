@@ -123,8 +123,9 @@ public class NotificationEmailTests
     public void Notification_kind_is_stored_as_string()
     {
         var bson = new DomainNotification { Kind = NotificationKind.ReviewNeeded }.ToBsonDocument();
-        bson["Kind"].Should().Be(new BsonString("ReviewNeeded"));
-        bson["Kind"] = 1;
+        var elementName = BsonClassMap.LookupClassMap(typeof(DomainNotification)).GetMemberMap(nameof(DomainNotification.Kind)).ElementName;
+        bson[elementName].Should().Be(new BsonString("ReviewNeeded"));
+        bson[elementName] = 1;
         BsonSerializer.Deserialize<DomainNotification>(bson).Kind.Should().Be(NotificationKind.ReviewNeeded);
     }
 
