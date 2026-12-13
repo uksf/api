@@ -169,7 +169,7 @@ public sealed class TelemetryCopyAfterExitTests : GameServerProcessManagerTestBa
         return record;
     }
 
-    private string Segment(string launch, string slot) => Path.Combine(_host.Spool, "v3", "s1", slot, launch, "run-1", "7", "seg.open");
+    private string Segment(string launch, string slot) => Path.Combine(_host.Spool, "s1", slot, launch, "run-1", "7", "seg.open");
     private TelemetryLaunchRecord Reload(TelemetryLaunchRecord record) => _host.Service.Launches.All().Should().Contain(item => item.Id == record.Id).Which;
     private bool Stored(string body) => File.Exists(Path.Combine(_host.Store, Hash(body)));
     private string ReadStored(string body) => File.ReadAllText(Path.Combine(_host.Store, Hash(body)));

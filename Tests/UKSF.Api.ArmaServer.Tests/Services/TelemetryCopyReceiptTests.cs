@@ -207,7 +207,7 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
 
     private string Producer(string launch, string slot)
     {
-        var folder = Path.Combine(Spool, "v3", "s1", slot, launch, "run-1", "7");
+        var folder = Path.Combine(Spool, "s1", slot, launch, "run-1", "7");
         Directory.CreateDirectory(folder);
         return folder;
     }
@@ -215,7 +215,7 @@ public sealed class TelemetryCopyReceiptTests : IDisposable
     private async Task Refused(string server, string slot, string launch)
     {
         var body = Body("escaped");
-        var escaped = Path.GetFullPath(Path.Combine(Spool, "v3", server, slot, launch, "run-1", "7"));
+        var escaped = Path.GetFullPath(Path.Combine(Spool, server, slot, launch, "run-1", "7"));
         Directory.CreateDirectory(escaped);
         var canary = Path.Combine(escaped, "seg.open");
         File.WriteAllText(canary, body);

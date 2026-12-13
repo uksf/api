@@ -139,7 +139,7 @@ public sealed class TelemetryLaunchSession
     public static IReadOnlyDictionary<string, string> EnvironmentFor(string executable) =>
         new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = TelemetryRoot.Resolve(null, executable) };
 
-    public string Folder(string slot) => Path.Combine(SpoolRoot, "v3", _serverId, slot, _launchId);
+    public string Folder(string slot) => Path.Combine(SpoolRoot, _serverId, slot, _launchId);
 
     public string Decorate(string arguments, string slot) =>
         $"{arguments} -uksfTelemetryServer={_serverId} -uksfTelemetrySlot={slot} -uksfTelemetryLaunch={_launchId}";

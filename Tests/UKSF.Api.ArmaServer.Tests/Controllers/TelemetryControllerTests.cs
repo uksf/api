@@ -148,8 +148,8 @@ public class TelemetryControllerTests : IDisposable
         var launch = TelemetryLaunchSession.Begin("server", executable, service);
         launch.Decorate("-port=1", "dedi").Should().Be($"-port=1 -uksfTelemetryServer=server -uksfTelemetrySlot=dedi -uksfTelemetryLaunch={launch.LaunchId}");
         launch.Decorate("", "hc-0").Should().Contain($"-uksfTelemetrySlot=hc-0 -uksfTelemetryLaunch={launch.LaunchId}");
-        launch.Folder("dedi").Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "v3", "server", "dedi", launch.LaunchId));
-        launch.Folder("hc-0").Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "v3", "server", "hc-0", launch.LaunchId));
+        launch.Folder("dedi").Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "server", "dedi", launch.LaunchId));
+        launch.Folder("hc-0").Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "server", "hc-0", launch.LaunchId));
         launch.Note("dedi", new UKSF.Api.ArmaServer.Models.TrackedProcess(123, DateTime.UnixEpoch, "boot-a", 9));
         var record = service.Launches.All().Should().ContainSingle().Subject;
         record.Slot.Should().Be("dedi");

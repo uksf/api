@@ -145,7 +145,7 @@ public class TelemetryCopyTests : IDisposable
         return folder;
     }
 
-    private string Launch(string slot) => Path.Combine(_spool, "v3", "server", slot, "launch1");
+    private string Launch(string slot) => Path.Combine(_spool, "server", slot, "launch1");
 
     private static void WriteInto(string folder, string name, byte[] bytes)
     {

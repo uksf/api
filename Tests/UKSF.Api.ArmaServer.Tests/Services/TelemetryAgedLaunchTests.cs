@@ -5,6 +5,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Moq;
+using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Telemetry;
 using Xunit;
@@ -19,25 +21,26 @@ public sealed class TelemetryAgedLaunchTests : GameServerProcessManagerTestBase
     [Theory]
     [InlineData("dedi")]
     [InlineData("hc1")]
-    public async Task AgedUncopiedLaunch_StaysInPlaceAndWarnsByName(string slot)
+    public async Task ExpiredUncopiedLaunch_IsDeletedAndReportedOnce(string slot)
     {
         using var support = Open(new MovableClock(Now));
-        var (record, folder, segment) = Plant(support, slot, Now.UtcDateTime.AddDays(-30), true);
+        var (record, folder, _) = Plant(support, slot, Now.UtcDateTime.AddDays(-3), true);
         var warnings = new List<Exception>();
 
         await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
+        await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
 
-        File.ReadAllText(segment).Should().Be(TelemetryFixSupport.Body("aged"));
-        File.Exists(Path.Combine(Path.GetDirectoryName(segment)!, "unexpected")).Should().BeTrue();
-        support.Service.Launches.All().Single().Copied.Should().BeFalse();
-        Aged(warnings, record).Should().ContainSingle().Which.Message.Should().Contain(folder);
+        Directory.Exists(folder).Should().BeFalse();
+        Directory.Exists(support.Spool).Should().BeTrue();
+        support.Service.Launches.All().Single().Copied.Should().BeTrue();
+        Deleted(warnings, record).Should().ContainSingle().Which.Message.Should().Contain(folder);
     }
 
     [Fact]
-    public async Task YoungerUncopiedLaunch_StaysWithoutAgedWarning()
+    public async Task YoungerUncopiedLaunch_StaysAndReportsItsError()
     {
         using var support = Open(new MovableClock(Now));
-        var (record, folder, segment) = Plant(support, "dedi", Now.UtcDateTime.AddDays(-29), true);
+        var (record, folder, segment) = Plant(support, "dedi", Now.UtcDateTime.AddDays(-2), true);
         var warnings = new List<Exception>();
 
         await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
@@ -45,65 +48,133 @@ public sealed class TelemetryAgedLaunchTests : GameServerProcessManagerTestBase
         Directory.Exists(folder).Should().BeTrue();
         File.Exists(segment).Should().BeTrue();
         support.Service.Launches.All().Single().Copied.Should().BeFalse();
-        Aged(warnings, record).Should().BeEmpty();
+        Deleted(warnings, record).Should().BeEmpty();
+        Unexpected(warnings).Should().ContainSingle();
     }
 
     [Fact]
-    public async Task AgedWarning_IsLoggedOncePerDay()
+    public async Task RetryErrors_AreReportedOncePerDay()
     {
         var clock = new MovableClock(Now);
         using var support = Open(clock);
-        var (record, _, _) = Plant(support, "dedi", Now.UtcDateTime.AddDays(-31), true);
+        Plant(support, "dedi", Now.UtcDateTime.AddDays(-1), true);
         var warnings = new List<Exception>();
 
         await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
         await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
-        Aged(warnings, record).Should().HaveCount(1);
+        Unexpected(warnings).Should().HaveCount(1);
 
         clock.Value = Now.AddDays(1);
         await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
-        Aged(warnings, record).Should().HaveCount(2);
+        Unexpected(warnings).Should().HaveCount(2);
     }
 
     [Fact]
-    public async Task AgedLaunchThatCopies_IsDeletedWithoutAgedWarning()
+    public async Task ExpiryAfterEarlierErrorSameDay_IsStillReported()
+    {
+        var clock = new MovableClock(Now);
+        using var support = Open(clock);
+        var (record, folder, _) = Plant(support, "dedi", Now.UtcDateTime.AddDays(-3).AddHours(1), true);
+        var warnings = new List<Exception>();
+
+        await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
+        Directory.Exists(folder).Should().BeTrue();
+
+        clock.Value = Now.AddHours(2);
+        await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
+
+        Directory.Exists(folder).Should().BeFalse();
+        Deleted(warnings, record).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ProductionCopy_LogsExpiryAsWarning()
     {
         using var support = Open(new MovableClock(Now));
-        var (record, folder, _) = Plant(support, "dedi", Now.UtcDateTime.AddDays(-31), false);
+        var (record, _, _) = Plant(support, "dedi", Now.UtcDateTime.AddDays(-4), true);
+        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Absent);
+
+        await support.Manager.CopyExitedLaunchesAsync();
+
+        _mockLogger.Verify(x => x.LogWarning(It.Is<string>(m => m.Contains("was deleted") && m.Contains(record.LaunchId))), Times.Once);
+        _mockLogger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<TelemetryLaunchAgedException>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ExpiredLaunchThatCopies_IsArchivedNotReportedAsDeleted()
+    {
+        using var support = Open(new MovableClock(Now));
+        var (record, folder, _) = Plant(support, "dedi", Now.UtcDateTime.AddDays(-4), false);
         var warnings = new List<Exception>();
 
         await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
 
         Directory.Exists(folder).Should().BeFalse();
+        Directory.GetFiles(support.Store).Should().NotBeEmpty();
         support.Service.Launches.All().Single().Copied.Should().BeTrue();
-        Aged(warnings, record).Should().BeEmpty();
+        Deleted(warnings, record).Should().BeEmpty();
     }
 
     [Fact]
-    public async Task AgedLaunchStillRunning_IsNotTouchedOrWarned()
+    public async Task ExpiredLaunchOnUnconfiguredSpoolRoot_IsDeleted()
     {
         using var support = Open(new MovableClock(Now));
-        var (record, folder, segment) = Plant(support, "dedi", Now.UtcDateTime.AddDays(-31), true);
+        var oldSpool = Path.Combine(support.Home, "old-spool");
+        var (record, folder, _) = Plant(support, "dedi", Now.UtcDateTime.AddDays(-4), false, oldSpool);
         var warnings = new List<Exception>();
 
-        await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Matches, warnings.Add, CancellationToken.None);
+        await TelemetryPendingCopy.Run(support.Service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
 
+        Directory.Exists(folder).Should().BeFalse();
+        Directory.Exists(oldSpool).Should().BeTrue();
+        support.Service.Launches.All().Single().Copied.Should().BeTrue();
+        Deleted(warnings, record).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task ExpiredLaunchStillRunning_IsNotTouched()
+    {
+        using var support = Open(new MovableClock(Now));
+        var (record, folder, segment) = Plant(support, "dedi", Now.UtcDateTime.AddDays(-4), true);
+        var warnings = new List<Exception>();
+        var probed = new List<TrackedProcess>();
+
+        await TelemetryPendingCopy.Run(
+            support.Service,
+            tracked =>
+            {
+                probed.Add(tracked);
+                return OwnedProcessState.Matches;
+            },
+            warnings.Add,
+            CancellationToken.None
+        );
+
+        probed.Should().ContainSingle().Which.Should().BeEquivalentTo(record.Identity);
         Directory.Exists(folder).Should().BeTrue();
         File.Exists(segment).Should().BeTrue();
         support.Service.Launches.All().Single().Copied.Should().BeFalse();
-        Aged(warnings, record).Should().BeEmpty();
+        warnings.Should().BeEmpty();
     }
 
-    internal static IEnumerable<Exception> Aged(IEnumerable<Exception> warnings, TelemetryLaunchRecord record) =>
-        warnings.Where(x => x.Message.Contains("has not been copied", StringComparison.Ordinal) && x.Message.Contains(record.LaunchId, StringComparison.Ordinal));
+    internal static IEnumerable<Exception> Deleted(IEnumerable<Exception> warnings, TelemetryLaunchRecord record) =>
+        warnings.Where(x => x is TelemetryLaunchAgedException &&
+                            x.Message.Contains("was deleted", StringComparison.Ordinal) &&
+                            x.Message.Contains(record.LaunchId, StringComparison.Ordinal)
+        );
+
+    private static IEnumerable<Exception> Unexpected(IEnumerable<Exception> warnings) =>
+        warnings.Where(x => x is not TelemetryLaunchAgedException && x.Message.Contains("unexpected", StringComparison.Ordinal));
 
     private static (TelemetryLaunchRecord Record, string Folder, string Segment) Plant(
         TelemetryFixSupport support,
         string slot,
         DateTime started,
-        bool incomplete
+        bool incomplete,
+        string spool = null
     )
     {
+        spool ??= support.Spool;
         var record = new TelemetryLaunchRecord
         {
             ServerId = "s1",
@@ -113,9 +184,9 @@ public sealed class TelemetryAgedLaunchTests : GameServerProcessManagerTestBase
             StartedAt = started,
             BootId = "boot",
             StartTicks = 10,
-            SpoolRoot = support.Spool
+            SpoolRoot = spool
         };
-        var folder = Path.Combine(support.Spool, "v3", record.ServerId, slot, record.LaunchId);
+        var folder = Path.Combine(spool, record.ServerId, slot, record.LaunchId);
         var producer = Path.Combine(folder, "run-1", "7");
         Directory.CreateDirectory(producer);
         var segment = Path.Combine(producer, "seg.open");

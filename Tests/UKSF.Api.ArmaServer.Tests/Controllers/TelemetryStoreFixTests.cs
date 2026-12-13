@@ -76,7 +76,7 @@ public sealed class TelemetryStoreFixTests : IDisposable
         {
             var service = new TelemetryService(_index, Config());
             var launch = TelemetryLaunchSession.Begin("server", Path.Combine(_root + "-exe", "arma.exe"), service);
-            launch.Folder("dedi").Should().Be(Path.Combine(Path.GetFullPath(spool), "v3", "server", "dedi", launch.LaunchId));
+            launch.Folder("dedi").Should().Be(Path.Combine(Path.GetFullPath(spool), "server", "dedi", launch.LaunchId));
             launch.Decorate("-port=1", "dedi").Should().Contain("-uksfTelemetrySlot=dedi");
             Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", Path.GetDirectoryName(_root));
             Action overlap = () => TelemetryLaunchSession.Begin("server", Path.Combine(_root + "-exe", "arma.exe"), service);
@@ -157,7 +157,7 @@ public sealed class TelemetryStoreFixTests : IDisposable
         await act.Should().NotThrowAsync();
         var executable = ArmaServerExecutable.PathIn(serverRoot);
         var launch = TelemetryLaunchSession.Begin("server", executable, service);
-        launch.Folder("dedi").Should().Be(Path.Combine(Path.GetFullPath(serverRoot), "uksf_telemetry", "v3", "server", "dedi", launch.LaunchId));
+        launch.Folder("dedi").Should().Be(Path.Combine(Path.GetFullPath(serverRoot), "uksf_telemetry", "server", "dedi", launch.LaunchId));
         launch.Decorate("-port=1", "dedi").Should().Contain("-uksfTelemetryServer=server");
     }
 

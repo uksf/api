@@ -60,12 +60,12 @@ public sealed class TelemetryRound4LaunchTests : IDisposable
             serverArgs.Should().NotContain("stale-server").And.NotContain("stale-launch");
             var launch = Flag(serverArgs, "-uksfTelemetryLaunch=");
             var spool = Path.GetFullPath(relative);
-            var folder = Path.Combine(spool, "v3", "SynthProbe", "dedi", launch);
+            var folder = Path.Combine(spool, "SynthProbe", "dedi", launch);
             Path.Combine(folder, "run-1", "1").Should().NotContain("stale");
             var hc = result.PendingHeadlessClients.Should().ContainSingle().Subject;
             Flag(hc.Arguments, "-uksfTelemetryLaunch=").Should().Be(launch);
             Flag(hc.Arguments, "-uksfTelemetrySlot=").Should().Be("hc-0");
-            Path.Combine(spool, "v3", "SynthProbe", "hc-0", launch).Should().Be(Path.Combine(Path.GetFullPath(relative), "v3", "SynthProbe", "hc-0", launch));
+            Path.Combine(spool, "SynthProbe", "hc-0", launch).Should().Be(Path.Combine(Path.GetFullPath(relative), "SynthProbe", "hc-0", launch));
             DevRunProcess.Launch(utilities.Object, hc.Executable, hc.Arguments);
             captured.Should().HaveCount(2);
             captured[1].Should().Be(hc.Arguments);

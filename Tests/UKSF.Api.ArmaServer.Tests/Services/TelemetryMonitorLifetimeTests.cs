@@ -97,7 +97,7 @@ public sealed class TelemetryMonitorLifetimeTests : GameServerProcessManagerTest
 
     private static void Note(TelemetryFixSupport support, string body, string launch)
     {
-        var dir = Path.Combine(support.Spool, "v3", "s1", "dedi", launch, "run-1", "7");
+        var dir = Path.Combine(support.Spool, "s1", "dedi", launch, "run-1", "7");
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "seg.open"), body);
         support.Service.Launches.Save(

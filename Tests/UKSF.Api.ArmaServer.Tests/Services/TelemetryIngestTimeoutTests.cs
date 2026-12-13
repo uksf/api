@@ -21,7 +21,7 @@ public sealed class TelemetryIngestTimeoutTests
     private static readonly DateTimeOffset Now = new(2027, 2, 1, 0, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task IndexTimeout_WithNoCommittedSegment_KeepsTheLaunchAndWarnsAged()
+    public async Task IndexTimeout_WithNoCommittedSegment_DeletesTheExpiredLaunch()
     {
         using var home = new Home();
         var index = new TimingOutIndex();
@@ -32,16 +32,16 @@ public sealed class TelemetryIngestTimeoutTests
 
         await TelemetryPendingCopy.Run(service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
 
-        service.Launches.All().Single().Copied.Should().BeFalse();
+        Directory.Exists(folder).Should().BeFalse();
+        service.Launches.All().Single().Copied.Should().BeTrue();
         index.Gets.Should().BeGreaterThan(0);
         Archived(home.Archive, body).Should().BeFalse();
-        File.ReadAllText(Path.Combine(folder, "run-1", "7", "seg.open")).Should().Be(body);
         warnings.Should().Contain(x => x is TimeoutException);
-        TelemetryAgedLaunchTests.Aged(warnings, service.Launches.All().Single()).Should().ContainSingle();
+        TelemetryAgedLaunchTests.Deleted(warnings, service.Launches.All().Single()).Should().ContainSingle();
     }
 
     [Fact]
-    public async Task IndexTimeout_WithOneCommittedSegment_KeepsTheLaunchAndWarnsAged()
+    public async Task IndexTimeout_WithOneCommittedSegment_KeepsTheArchiveAndDeletesTheExpiredLaunch()
     {
         using var home = new Home();
         var index = new TimingOutIndex();
@@ -54,14 +54,13 @@ public sealed class TelemetryIngestTimeoutTests
 
         await TelemetryPendingCopy.Run(service, _ => OwnedProcessState.Gone, warnings.Add, CancellationToken.None);
 
-        service.Launches.All().Single().Copied.Should().BeFalse();
+        Directory.Exists(folder).Should().BeFalse();
+        service.Launches.All().Single().Copied.Should().BeTrue();
         index.Gets.Should().BeGreaterThan(0);
         File.ReadAllText(Path.Combine(home.Archive, Hash(committed))).Should().Be(committed);
         Archived(home.Archive, pending).Should().BeFalse();
-        File.ReadAllText(Path.Combine(folder, "run-1", "7", "0004.open")).Should().Be(committed);
-        File.ReadAllText(Path.Combine(folder, "run-1", "7", "0005.open")).Should().Be(pending);
         warnings.Should().Contain(x => x is TimeoutException);
-        TelemetryAgedLaunchTests.Aged(warnings, service.Launches.All().Single()).Should().ContainSingle();
+        TelemetryAgedLaunchTests.Deleted(warnings, service.Launches.All().Single()).Should().ContainSingle();
     }
 
     private static string Plant(TelemetryService service, string spool, string launch, params (string Name, string Body)[] files)
@@ -78,7 +77,7 @@ public sealed class TelemetryIngestTimeoutTests
             SpoolRoot = Path.GetFullPath(spool),
             Executable = Path.Combine(spool, "arma3server_x64.exe")
         };
-        var folder = Path.Combine(spool, "v3", "s1", "dedi", launch);
+        var folder = Path.Combine(spool, "s1", "dedi", launch);
         var producer = Path.Combine(folder, "run-1", "7");
         Directory.CreateDirectory(producer);
         foreach (var (name, body) in files) File.WriteAllText(Path.Combine(producer, name), body);

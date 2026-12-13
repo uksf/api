@@ -13,7 +13,7 @@ internal static class TelemetryPaths
     {
         if (string.IsNullOrEmpty(folder)) return null;
         var current = Path.GetFullPath(folder);
-        for (var step = 0; step < 4; step++)
+        for (var step = 0; step < 3; step++)
         {
             var parent = Path.GetDirectoryName(current);
             if (string.IsNullOrEmpty(parent)) return FilesystemRoot(current);

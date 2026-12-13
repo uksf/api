@@ -19,7 +19,7 @@ public sealed class TelemetryCopyClockTests : GameServerProcessManagerTestBase
         var spool = Path.Combine(Path.GetTempPath(), "copy-clock-" + Path.GetRandomFileName());
         using var support = new TelemetryFixSupport(Parts(), spool, spool);
         var pinned = new DateTimeOffset(TelemetryFixSupport.Started.AddDays(1), TimeSpan.Zero);
-        var folder = Path.Combine(spool, "v3", "s1", "dedi", "launch1");
+        var folder = Path.Combine(spool, "s1", "dedi", "launch1");
         var producer = Path.Combine(folder, "run-1", "7");
         Directory.CreateDirectory(producer);
         File.WriteAllText(Path.Combine(producer, "seg.open"), TelemetryFixSupport.Body("clock"));

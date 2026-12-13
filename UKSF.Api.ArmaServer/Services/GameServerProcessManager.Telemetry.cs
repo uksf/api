@@ -8,7 +8,11 @@ public partial class GameServerProcessManager
         TelemetryPendingCopy.Run(
             telemetryService,
             tracked => processUtilities.Probe(tracked).State,
-            exception => logger.LogError("Telemetry copy failed", exception),
+            exception =>
+            {
+                if (exception is TelemetryLaunchAgedException) logger.LogWarning(exception.Message);
+                else logger.LogError("Telemetry copy failed", exception);
+            },
             cancellationToken
         );
 }

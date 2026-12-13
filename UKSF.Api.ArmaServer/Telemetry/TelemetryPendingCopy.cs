@@ -1,5 +1,6 @@
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
+using static UKSF.Api.ArmaServer.Telemetry.TelemetryLaunchFolder;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
@@ -18,12 +19,14 @@ internal static class TelemetryPendingCopy
         await Gate.WaitAsync(cancellationToken);
         try
         {
+            var today = DateOnly.FromDateTime(service.Clock.GetUtcNow().UtcDateTime);
             foreach (var record in service.Launches.All())
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var found = new List<Exception>();
                 try
                 {
-                    await CopyOne(service, record, probe, warn, cancellationToken);
+                    await CopyOne(service, record, probe, found.Add, cancellationToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -31,8 +34,10 @@ internal static class TelemetryPendingCopy
                 }
                 catch (Exception exception)
                 {
-                    warn?.Invoke(exception);
+                    found.Add(exception);
                 }
+
+                service.Diagnostics.Deliver(record?.ServerId + "/" + record?.Slot + "/" + record?.LaunchId, today, found, record?.Copied == true, warn);
             }
         }
         finally
@@ -67,7 +72,17 @@ internal static class TelemetryPendingCopy
         if (record.ProcessId <= 0 || record.StartedAt == default) return;
         if (probe(record.Identity) != OwnedProcessState.Gone) return;
         var current = service.ResolveSpool(record.Executable);
-        if (string.IsNullOrEmpty(record.SpoolRoot) || !Same(record.SpoolRoot, current)) return;
+        if (string.IsNullOrEmpty(record.SpoolRoot) || !Same(record.SpoolRoot, current))
+        {
+            if (!string.IsNullOrEmpty(record.SpoolRoot))
+            {
+                var old = Path.GetFullPath(record.SpoolRoot);
+                TelemetryAgedLaunch.DeleteIfExpired(service, record, old, Path.Combine(old, record.ServerId, record.Slot, record.LaunchId), warn);
+            }
+
+            return;
+        }
+
         var spool = Path.GetFullPath(record.SpoolRoot);
         try
         {
@@ -79,7 +94,7 @@ internal static class TelemetryPendingCopy
             return;
         }
 
-        var source = Path.GetFullPath(Path.Combine(spool, "v3", record.ServerId, record.Slot, record.LaunchId));
+        var source = Path.GetFullPath(Path.Combine(spool, record.ServerId, record.Slot, record.LaunchId));
         if (!TelemetryPaths.LexicalUnder(spool, source))
         {
             Refuse(warn, "Telemetry source escaped the spool");
@@ -104,7 +119,7 @@ internal static class TelemetryPendingCopy
         if (access == FolderAccess.Unreadable)
         {
             Refuse(warn, "unreadable " + source);
-            TelemetryAgedLaunch.WarnIfAged(service, record, source, warn);
+            TelemetryAgedLaunch.DeleteIfExpired(service, record, spool, source, warn);
             return;
         }
 
@@ -112,7 +127,7 @@ internal static class TelemetryPendingCopy
         {
             if (!await IngestLaunch(service, spool, source, warn, cancellationToken))
             {
-                TelemetryAgedLaunch.WarnIfAged(service, record, source, warn);
+                TelemetryAgedLaunch.DeleteIfExpired(service, record, spool, source, warn);
                 return;
             }
         }
@@ -124,13 +139,13 @@ internal static class TelemetryPendingCopy
         {
             if (exception is UnauthorizedAccessException or IOException) Refuse(warn, "unreadable " + source);
             else warn?.Invoke(exception);
-            TelemetryAgedLaunch.WarnIfAged(service, record, source, warn);
+            TelemetryAgedLaunch.DeleteIfExpired(service, record, spool, source, warn);
             return;
         }
 
         record.Copied = true;
         service.Launches.Save(record);
-        DeleteFolder(source);
+        Delete(source);
     }
 
     private static async Task<bool> IngestLaunch(
@@ -192,10 +207,6 @@ internal static class TelemetryPendingCopy
         return complete;
     }
 
-    private static EnumerationOptions Seen() => new() { IgnoreInaccessible = false, AttributesToSkip = 0 };
-
-    private static IEnumerable<string> Children(string folder) => Directory.EnumerateFileSystemEntries(folder, "*", Seen());
-
     private static bool RecognizedDirectory(string path, Action<Exception> warn)
     {
         if (Directory.Exists(path) && Component(Path.GetFileName(path))) return true;
@@ -203,72 +214,5 @@ internal static class TelemetryPendingCopy
         return false;
     }
 
-    private static bool Linked(string spool, string folder)
-    {
-        var current = Path.GetFullPath(folder);
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(spool));
-        while (true)
-        {
-            if (Same(current, root)) return false;
-            if (Reparse(current)) return true;
-            var parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrEmpty(parent) || Same(parent, current)) return false;
-            current = parent;
-        }
-    }
-
-    private static bool Reparse(string path)
-    {
-        try
-        {
-            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return true;
-            return File.ResolveLinkTarget(path, false) is not null;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
-    }
-
-    private static FolderAccess AccessOf(string path)
-    {
-        try
-        {
-            _ = File.GetAttributes(path);
-            _ = Directory.EnumerateFileSystemEntries(path).FirstOrDefault();
-            return FolderAccess.Present;
-        }
-        catch (Exception exception) when (exception is DirectoryNotFoundException or FileNotFoundException)
-        {
-            return FolderAccess.Missing;
-        }
-        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
-        {
-            return FolderAccess.Unreadable;
-        }
-    }
-
-    private static void DeleteFolder(string folder)
-    {
-        try
-        {
-            if (Directory.Exists(folder)) Directory.Delete(folder, true);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
-    }
-
-    private static bool Same(string left, string right)
-    {
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        return string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), comparison);
-    }
-
     private static void Refuse(Action<Exception> warn, string reason) => warn?.Invoke(new InvalidOperationException(reason));
-
-    private enum FolderAccess
-    {
-        Present,
-        Missing,
-        Unreadable
-    }
 }

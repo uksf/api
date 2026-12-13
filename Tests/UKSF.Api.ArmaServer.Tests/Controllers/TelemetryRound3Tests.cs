@@ -46,7 +46,7 @@ public sealed class TelemetryRound3Tests : IDisposable
     public void SpoolOf_KeepsTheFilesystemRoot()
     {
         var volume = Path.GetPathRoot(Path.GetFullPath(_root));
-        TelemetryPaths.SpoolOf(Path.Combine(volume, "v3", "server", "dedi", "launch")).Should().Be(volume);
+        TelemetryPaths.SpoolOf(Path.Combine(volume, "server", "dedi", "launch")).Should().Be(volume);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class TelemetryRound3Tests : IDisposable
             var service = new TelemetryService(_index, Config());
             var session = TelemetryLaunchSession.Begin("server", Path.Combine(childDir, "arma.exe"), service);
             session.Environment["UKSF_TELEMETRY_DIR"].Should().Be(absolute);
-            session.Folder("dedi").Should().Be(Path.Combine(absolute, "v3", "server", "dedi", session.LaunchId));
+            session.Folder("dedi").Should().Be(Path.Combine(absolute, "server", "dedi", session.LaunchId));
             absolute.Should().NotBe(Path.Combine(childDir, relative));
             if (OperatingSystem.IsWindows()) TelemetryRound3Support.WindowsChild(childDir, session.Environment).Should().Be(absolute);
         }

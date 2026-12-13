@@ -122,7 +122,7 @@ public sealed class TelemetryCopyLinkTests : GameServerProcessManagerTestBase
         Directory.CreateDirectory(spool);
         if (kind == LinkKind.Ancestor)
         {
-            Link(Path.Combine(spool, "v3"), outside);
+            Link(Path.GetDirectoryName(Path.GetDirectoryName(launch))!, outside);
             return file;
         }
 

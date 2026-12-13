@@ -144,10 +144,10 @@ internal sealed class TelemetryFixSupport : IDisposable
     }
 
     public static string Producer(string root, string args) =>
-        Path.Combine(root, "v3", Flag(args, "-uksfTelemetryServer="), Flag(args, "-uksfTelemetrySlot="), Flag(args, "-uksfTelemetryLaunch="), "run-1", "7");
+        Path.Combine(root, Flag(args, "-uksfTelemetryServer="), Flag(args, "-uksfTelemetrySlot="), Flag(args, "-uksfTelemetryLaunch="), "run-1", "7");
 
     public static string LaunchFolder(string root, string args) =>
-        Path.Combine(root, "v3", Flag(args, "-uksfTelemetryServer="), Flag(args, "-uksfTelemetrySlot="), Flag(args, "-uksfTelemetryLaunch="));
+        Path.Combine(root, Flag(args, "-uksfTelemetryServer="), Flag(args, "-uksfTelemetrySlot="), Flag(args, "-uksfTelemetryLaunch="));
 
     public static string Flag(string args, string name)
     {

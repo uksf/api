@@ -13,6 +13,7 @@ public sealed class TelemetryService
     private readonly string _root;
     public TelemetryLaunchStore Launches { get; }
     internal TimeProvider Clock { get; }
+    internal TelemetryDailyGate Diagnostics { get; } = new();
 
     public TelemetryService(ITelemetryIndex index, IConfiguration configuration, TimeProvider clock = null)
     {

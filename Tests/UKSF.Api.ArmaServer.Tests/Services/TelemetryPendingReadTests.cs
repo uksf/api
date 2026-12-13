@@ -127,7 +127,7 @@ public sealed class TelemetryPendingReadTests : GameServerProcessManagerTestBase
     private static void Note(TelemetryFixSupport support, string body, string launch)
     {
         var run = body.Contains("run-2") ? "run-2" : "run-1";
-        var dir = Path.Combine(support.Spool, "v3", "s1", "dedi", launch, run, "7");
+        var dir = Path.Combine(support.Spool, "s1", "dedi", launch, run, "7");
         Directory.CreateDirectory(dir);
         File.WriteAllText(Path.Combine(dir, "seg.open"), body);
         support.Service.Launches.Save(
