@@ -8,6 +8,8 @@ public class AppSettings
     public string ApiUrl { get; set; }
     public string RedirectUrl { get; set; }
     public string RedirectApiUrl { get; set; }
+    public WebConfig Web { get; set; } = new();
+    public PasskeysConfig Passkeys { get; set; } = new();
     public ConnectionStringsConfig ConnectionStrings { get; set; }
     public SecretsConfig Secrets { get; set; }
 
@@ -30,7 +32,22 @@ public class AppSettings
             return [];
         }
 
-        return localFrontends.Concat(new[] { WebUrl, ApiUrl }.Where(url => !string.IsNullOrWhiteSpace(url)).Select(url => url.TrimEnd('/'))).ToArray();
+        return localFrontends.Concat(
+                                 new[] { WebUrl, ApiUrl }.Concat(Web.AllowedOrigins)
+                                                         .Where(url => !string.IsNullOrWhiteSpace(url))
+                                                         .Select(url => url.TrimEnd('/'))
+                             )
+                             .ToArray();
+    }
+
+    public class WebConfig
+    {
+        public string[] AllowedOrigins { get; set; } = [];
+    }
+
+    public class PasskeysConfig
+    {
+        public string RpId { get; set; }
     }
 
     public class ConnectionStringsConfig
