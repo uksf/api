@@ -81,6 +81,7 @@ public class NotificationProducerApiTests
         sent.Kind.Should().Be(NotificationKind.ReviewNeeded);
         sent.Actor.Should().Be("Cpl.Whitlock.S");
         sent.Subject.Should().Be("Pte.Mercer.T");
+        sent.Detail.Should().Be("a promotion request");
         sent.Message.Should().Be("Cpl.Whitlock.S requires your review on a promotion request for Pte.Mercer.T");
     }
 
@@ -128,10 +129,17 @@ public class NotificationProducerApiTests
 
         memberNotice.Kind.Should().Be(NotificationKind.Recruitment);
         sent.Should()
-            .Contain(n => n.Kind == NotificationKind.Application && n.Subject == "Tom Mercer" && n.Message == "You have been assigned Tom Mercer's application"
+            .Contain(n => n.Kind == NotificationKind.Application &&
+                          n.Subject == "Tom Mercer" &&
+                          n.Detail == "assigned" &&
+                          n.Message == "You have been assigned Tom Mercer's application"
             );
         sent.Should()
-            .Contain(n => n.Actor == "Sgt.Recruiter" && n.Subject == "Tom Mercer" && n.Message == "Sgt.Recruiter has been assigned Tom Mercer's application");
+            .Contain(n => n.Actor == "Sgt.Recruiter" &&
+                          n.Subject == "Tom Mercer" &&
+                          n.Detail == "assignedOther" &&
+                          n.Message == "Sgt.Recruiter has been assigned Tom Mercer's application"
+            );
     }
 
     [Fact]

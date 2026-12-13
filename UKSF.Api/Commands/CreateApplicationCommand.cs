@@ -99,6 +99,7 @@ public class CreateApplicationCommand(
                 Message = $"You have been assigned {subject}'s application",
                 Link = $"/recruitment/{account.Id}",
                 Kind = NotificationKind.Application,
+                Detail = "assigned",
                 Subject = subject
             }
         );
@@ -114,6 +115,7 @@ public class CreateApplicationCommand(
                     Message = $"{recruiter} has been assigned {subject}'s application",
                     Link = $"/recruitment/{account.Id}",
                     Kind = NotificationKind.Application,
+                    Detail = "assignedOther",
                     Actor = recruiter,
                     Subject = subject
                 }

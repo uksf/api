@@ -43,6 +43,7 @@ public class ApplicationsController(IAccountContext accountContext, INotificatio
                 Message = $"{actor} updated their application",
                 Link = $"/recruitment/{id}",
                 Kind = NotificationKind.Application,
+                Detail = "updated",
                 Actor = actor
             }
         );

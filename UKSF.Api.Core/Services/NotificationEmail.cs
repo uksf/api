@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text.RegularExpressions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 
@@ -58,48 +57,40 @@ public static class NotificationEmail
 
     public static string Sentence(DomainNotification notification)
     {
-        if (notification.Kind is null)
+        var actor = Name(notification.Actor);
+        var subject = Name(notification.Subject);
+        var detail = string.IsNullOrEmpty(notification.Detail) ? null : Encode(notification.Detail);
+        var sentence = notification.Kind switch
         {
-            return WebUtility.HtmlEncode(notification.Message ?? "").Replace("\n", "<br>");
-        }
-
-        var text = notification.Message ?? "";
-        if (!string.IsNullOrEmpty(notification.Quote))
-        {
-            text = StripQuote(text, notification.Quote);
-        }
-
-        text = text.Trim().TrimEnd(':').Trim();
-        text = notification.Kind switch
-        {
-            NotificationKind.ReviewNeeded         => text.Replace(" requires your review", " needs your review"),
-            NotificationKind.ReviewOverridden     => text.Replace(" was overriden by ", " was overridden by "),
-            NotificationKind.ReviewNoLongerNeeded => text.Replace(" is no longer required as ", " is no longer needed because "),
-            NotificationKind.Application          => text.Replace(" was Accepted by ", " was accepted by ").Replace(" was Rejected by ", " was rejected by "),
-            _                                     => text
+            NotificationKind.NewReply when actor != null => $"{actor} replied to a comment",
+            NotificationKind.ReviewNeeded when actor != null && detail != null =>
+                $"{actor} needs your review on {detail}{(subject == null ? "" : $" for {subject}")}",
+            NotificationKind.ReviewOverridden when actor != null && subject != null && detail != null =>
+                $"Your review on {detail} for {subject} was overridden by {actor}",
+            NotificationKind.ReviewNoLongerNeeded when subject != null && notification.Detail == "LOA" =>
+                $"Your review for {subject}’s LOA is no longer needed because they deleted their LOA",
+            NotificationKind.Membership when subject != null && actor != null => $"{subject}’s membership was reinstated by {actor}",
+            NotificationKind.Application => ApplicationSentence(actor, subject, notification.Detail),
+            NotificationKind.AssignmentChanged or NotificationKind.Recruitment or NotificationKind.MedicAttachment or NotificationKind.Test => detail,
+            _ => null
         };
-        if (!string.IsNullOrEmpty(notification.Subject))
-        {
-            text = text.Replace(notification.Subject + "'s ", notification.Subject + "’s ");
-        }
-
-        var encoded = WebUtility.HtmlEncode(text).Replace("\n", "<br>");
-        var names = new[] { notification.Actor, notification.Subject }.Where(x => !string.IsNullOrEmpty(x))
-                                                                      .OrderByDescending(x => x.Length)
-                                                                      .Select(x => Regex.Escape(WebUtility.HtmlEncode(x)))
-                                                                      .ToArray();
-        return names.Length == 0 ? encoded : Regex.Replace(encoded, string.Join("|", names), match => $"<b class=\"nm\">{match.Value}</b>");
+        return sentence ?? Encode(notification.Message ?? "");
     }
 
-    private static string StripQuote(string message, string quote)
+    private static string ApplicationSentence(string actor, string subject, string detail)
     {
-        var text = message.Replace($"\n\"{quote}\"", "").Replace($"\"{quote}\"", "");
-        if (quote.Length > 0)
+        return detail switch
         {
-            var please = ". Please " + char.ToLowerInvariant(quote[0]) + quote[1..];
-            text = text.Replace(please, "");
-        }
-
-        return text;
+            "assigned" when subject != null                                                 => $"You have been assigned {subject}’s application",
+            "assignedOther" when actor != null && subject != null                           => $"{actor} has been assigned {subject}’s application",
+            "transferred" when subject != null                                              => $"{subject}’s application has been transferred to you",
+            "updated" when actor != null                                                    => $"{actor} updated their application",
+            "accepted" or "rejected" or "reactivated" when actor != null && subject != null => $"{subject}’s application was {detail} by {actor}",
+            _                                                                               => null
+        };
     }
+
+    private static string Name(string value) => string.IsNullOrEmpty(value) ? null : $"<b class=\"nm\">{Encode(value)}</b>";
+
+    private static string Encode(string value) => value == null ? null : WebUtility.HtmlEncode(value).Replace("\n", "<br>");
 }

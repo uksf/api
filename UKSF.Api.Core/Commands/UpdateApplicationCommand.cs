@@ -68,6 +68,7 @@ public class UpdateApplicationCommand : IUpdateApplicationCommand
                     Message = $"{subject}'s application {message} by {instigatorName}",
                     Link = $"/recruitment/{accountId}",
                     Kind = NotificationKind.Application,
+                    Detail = updatedState == ApplicationState.Waiting ? "reactivated" : updatedState.ToString().ToLowerInvariant(),
                     Actor = instigatorName,
                     Subject = subject
                 }
@@ -85,6 +86,7 @@ public class UpdateApplicationCommand : IUpdateApplicationCommand
                     Message = $"{subject}'s application {message} by {instigatorName}",
                     Link = $"/recruitment/{accountId}",
                     Kind = NotificationKind.Application,
+                    Detail = updatedState == ApplicationState.Waiting ? "reactivated" : updatedState.ToString().ToLowerInvariant(),
                     Actor = instigatorName,
                     Subject = subject
                 }

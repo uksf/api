@@ -106,6 +106,7 @@ public class CommandRequestService(
                     Message = notificationMessage,
                     Link = "/command/requests",
                     Kind = NotificationKind.ReviewNeeded,
+                    Detail = $"{(selfRequest ? "their" : AvsAn.Query(request.Type).Article)} {request.Type.ToLower()} request",
                     Actor = request.DisplayRequester,
                     Subject = selfRequest ? null : request.DisplayRecipient
                 }

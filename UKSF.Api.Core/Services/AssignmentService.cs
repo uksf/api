@@ -72,6 +72,7 @@ public class AssignmentService(
         }
 
         string nameChangeQuote = null;
+        string detail;
         if (string.IsNullOrEmpty(message))
         {
             message = notificationBuilder.ToString();
@@ -80,12 +81,17 @@ public class AssignmentService(
                 message = $"{message} because {reason}";
             }
 
+            detail = message;
             if (rankUpdate)
             {
                 var displayName = displayNameService.GetDisplayName(id);
                 nameChangeQuote = $"Change your TeamSpeak and Arma name to {displayName}";
                 message = $"{message}. Please change your TeamSpeak and Arma name to {displayName}";
             }
+        }
+        else
+        {
+            detail = message;
         }
 
         await serviceRecordService.AddServiceRecord(id, message, notes);
@@ -97,6 +103,7 @@ public class AssignmentService(
                 Message = message,
                 Icon = positive ? Icons.Promotion : Icons.Demotion,
                 Kind = NotificationKind.AssignmentChanged,
+                Detail = detail,
                 Quote = nameChangeQuote
             }
             : null;

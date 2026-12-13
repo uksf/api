@@ -76,6 +76,7 @@ public class MedicAttachmentService(
                 Owner = owner,
                 Icon = Icons.MedicAttachment,
                 Message = message,
+                Detail = message,
                 Link = "/units",
                 Kind = NotificationKind.MedicAttachment,
                 Actor = actor

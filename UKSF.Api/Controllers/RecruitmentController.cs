@@ -115,6 +115,7 @@ public class RecruitmentController(
                     Message = $"{subject}'s application has been transferred to you",
                     Link = $"/recruitment/{account.Id}",
                     Kind = NotificationKind.Application,
+                    Detail = "transferred",
                     Subject = subject
                 }
             );

@@ -44,6 +44,7 @@ public class NotificationProducerCoreTests
         var result = await subject.UpdateUnitRankAndRole("member1", rankString: "Corporal");
 
         result.Kind.Should().Be(NotificationKind.AssignmentChanged);
+        result.Detail.Should().Be("You have been promoted to Corporal");
         result.Quote.Should().Be("Change your TeamSpeak and Arma name to Cpl.J.Doe");
         result.Message.Should().Be("You have been promoted to Corporal. Please change your TeamSpeak and Arma name to Cpl.J.Doe");
     }
@@ -102,9 +103,11 @@ public class NotificationProducerCoreTests
 
         self.Kind.Should().Be(NotificationKind.MedicAttachment);
         self.Actor.Should().BeNull();
+        self.Detail.Should().Be("Your medic attachment to Air Troop was removed (left the unit)");
         self.Message.Should().Be("Your medic attachment to Air Troop was removed (left the unit)");
         commander.Kind.Should().Be(NotificationKind.MedicAttachment);
         commander.Actor.Should().Be("Cpl.Mercer.T");
+        commander.Detail.Should().Be("Cpl.Mercer.T's medic attachment to Air Troop was removed (left the unit)");
         commander.Message.Should().Be("Cpl.Mercer.T's medic attachment to Air Troop was removed (left the unit)");
     }
 
@@ -142,6 +145,7 @@ public class NotificationProducerCoreTests
         sent.Kind.Should().Be(NotificationKind.Application);
         sent.Actor.Should().Be("Maj.Ashworth.R");
         sent.Subject.Should().Be("Tom Mercer");
+        sent.Detail.Should().Be("accepted");
         sent.Message.Should().Be("Tom Mercer's application was Accepted by Maj.Ashworth.R");
     }
 }

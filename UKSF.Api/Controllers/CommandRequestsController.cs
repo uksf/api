@@ -93,6 +93,7 @@ public partial class CommandRequestsController(
                         Message =
                             $"Your review on {AvsAn.Query(request.Type).Article} {request.Type.ToLower()} request for {request.DisplayRecipient} was overriden by {actor}",
                         Kind = NotificationKind.ReviewOverridden,
+                        Detail = $"{AvsAn.Query(request.Type).Article} {request.Type.ToLower()} request",
                         Actor = actor,
                         Subject = request.DisplayRecipient
                     }

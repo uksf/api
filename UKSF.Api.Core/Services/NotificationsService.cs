@@ -85,6 +85,7 @@ public class NotificationsService(
             notification.Message = objectIdConversionService.ConvertObjectIds(notification.Message);
             notification.Actor = objectIdConversionService.ConvertObjectIds(notification.Actor);
             notification.Subject = objectIdConversionService.ConvertObjectIds(notification.Subject);
+            notification.Detail = objectIdConversionService.ConvertObjectIds(notification.Detail);
             notification.Quote = objectIdConversionService.ConvertObjectIds(notification.Quote);
             var account = accountContext.GetSingle(notification.Owner);
             if (account is null || account.MembershipState == MembershipState.Discharged)

@@ -7,6 +7,7 @@ namespace UKSF.Api.Core.Models.Domain;
 public class DomainNotification : MongoObject
 {
     public string Actor { get; set; }
+    public string Detail { get; set; }
     public string Icon { get; set; }
 
     [JsonConverter(typeof(JsonStringEnumConverter))]
