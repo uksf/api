@@ -75,9 +75,9 @@ public class GameDataExportService : IGameDataExportService
         try
         {
             GameDataExportLaunchResult launch = null;
-            run.TrySpawn(() =>
+            run.TrySpawn(unit =>
                 {
-                    launch = _launcher.Launch(runId, modpackVersion);
+                    launch = _launcher.Launch(runId, modpackVersion, unit);
                     return new LaunchedProcess(launch.ProcessId, launch.Tracked);
                 }
             );

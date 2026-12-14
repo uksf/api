@@ -13,12 +13,13 @@ public partial class DevRunService
 
         foreach (var headlessClient in launch.PendingHeadlessClients)
         {
-            if (!run.TrySpawn(() => launch.Telemetry.Start(
+            if (!run.TrySpawn(unit => launch.Telemetry.Start(
                                   _processUtilities,
                                   headlessClient.Executable,
                                   headlessClient.Arguments,
                                   ProcessPriorityClass.Normal,
-                                  headlessClient.Slot
+                                  headlessClient.Slot,
+                                  unit
                               )
                 ))
             {

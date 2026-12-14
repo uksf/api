@@ -24,10 +24,20 @@ public sealed class TelemetryLaunch
 
     public static TelemetryLaunch Without(string serverId, string executable) => new(null, serverId, null);
 
-    public LaunchedProcess Start(IProcessUtilities processes, string executable, string arguments, ProcessPriorityClass priority, string slot)
+    public LaunchedProcess Start(
+        IProcessUtilities processes,
+        string executable,
+        string arguments,
+        ProcessPriorityClass priority,
+        string slot,
+        string unit = null
+    )
     {
         var environment = SpoolRoot is null ? null : new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = SpoolRoot };
-        var processId = processes.LaunchManagedProcess(executable, Decorate(arguments, slot), priority, environment);
+        var decorated = Decorate(arguments, slot);
+        var processId = unit is null
+            ? processes.LaunchManagedProcess(executable, decorated, priority, environment)
+            : processes.Units.Launch(unit, executable, decorated, priority, DateTime.Now, environment);
         var tracked = OwnedProcesses.Track(processId);
         Record(slot, processId, tracked);
         return new LaunchedProcess(processId, tracked);

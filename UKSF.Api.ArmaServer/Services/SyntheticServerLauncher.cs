@@ -103,7 +103,7 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
 
         var serverId = string.IsNullOrWhiteSpace(spec.TelemetryServerId) ? spec.ProfileName : spec.TelemetryServerId;
         var telemetry = _begin(serverId, spec.ServerExecutablePath);
-        var server = telemetry.Start(_processUtilities, spec.ServerExecutablePath, args, ProcessPriorityClass.Normal, "dedi");
+        var server = telemetry.Start(_processUtilities, spec.ServerExecutablePath, args, ProcessPriorityClass.Normal, "dedi", spec.Unit);
         var headlessClients = Enumerable.Range(1, spec.HeadlessClients)
                                         .Select(index => new ProcessLaunch(
                                                     spec.ServerExecutablePath,

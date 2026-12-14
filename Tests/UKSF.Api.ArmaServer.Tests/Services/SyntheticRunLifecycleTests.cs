@@ -83,7 +83,7 @@ public sealed class SyntheticRunLifecycleTests : SyntheticRestartFixture
 
         var api = await RestartAsync();
 
-        await Task.Delay(300);
+        await RecoveryHoldsSurvivors(api);
         record.Status.Should().Be(GameDataExportStatus.Running);
         await ExpectRefusedUntilExit(api, Export.ProcessId);
         api.Processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Exactly(signals));

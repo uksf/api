@@ -12,7 +12,14 @@ public class DevRunLauncher(ISyntheticServerLauncher syntheticLauncher, IVariabl
     internal static string SlotServerId => "dev-" + GamePort;
     public const string MissionRunningLogLine = "uksf_dev: mission running, launching headless clients";
 
-    public SyntheticLaunchResult Launch(string runId, string sqf, IReadOnlyList<string> mods, string worldName = null, int headlessClients = 0)
+    public SyntheticLaunchResult Launch(
+        string runId,
+        string sqf,
+        IReadOnlyList<string> mods,
+        string worldName = null,
+        int headlessClients = 0,
+        string unit = null
+    )
     {
         var serverRoot = variablesService.GetVariable("SERVER_PATH_DEV").AsString();
         var profileName = ProfileName(runId);
@@ -49,13 +56,16 @@ public class DevRunLauncher(ISyntheticServerLauncher syntheticLauncher, IVariabl
             FunctionFiles: new Dictionary<string, string> { ["fn_runUserSqf.sqf"] = BuildWrapperSqf(runId, sqf, headlessClients) },
             MissionFiles: missionFiles,
             HeadlessClients: headlessClients,
-            TelemetryServerId: SlotServerId
+            TelemetryServerId: SlotServerId,
+            Unit: unit
         );
 
         return syntheticLauncher.Launch(spec);
     }
 
-    public static string ProfileName(string runId) => $"DevRun_{(runId.Length >= 8 ? runId[..8] : runId)}";
+    public const string ProfilePrefix = "DevRun_";
+
+    public static string ProfileName(string runId) => ProfilePrefix + (runId.Length >= 8 ? runId[..8] : runId);
 
     public IReadOnlyList<string> CleanUpPreviousRuns() =>
         DevRunArtifacts.CleanUp(

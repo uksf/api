@@ -6,7 +6,6 @@ namespace UKSF.Api.Core.Processes;
 public static class LinuxProcesses
 {
     private const string RedirectAndExec = "log=\"$1\"; shift; exec \"$@\" < /dev/null >> \"$log\" 2>&1";
-    private const string UnitSpecDirectory = "/run/uksf-arma";
 
     public static int LaunchDetached(
         string executable,
@@ -16,14 +15,10 @@ public static class LinuxProcesses
         IReadOnlyDictionary<string, string> environment = null
     )
     {
-        var workingDirectory = Path.GetDirectoryName(executable) ?? "/";
-        var argv = SplitArguments(arguments);
-        var logPath = LogPath(executable, argv, now);
-        Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
-
-        if (Directory.Exists(UnitSpecDirectory))
+        var units = LaunchUnits.System;
+        if (units.Available)
         {
-            return LaunchUnit(UnitInstance(now, Guid.NewGuid()), UnitSpec(workingDirectory, logPath, executable, argv, priority, environment));
+            return units.Launch(units.NewUnit(now), executable, arguments, priority, now, environment);
         }
 
         using var process = Process.Start(SetsidStartInfo(executable, arguments, priority, now, environment));
@@ -85,45 +80,6 @@ public static class LinuxProcesses
     }
 
     public static string UnitInstance(DateTime now, Guid id) => $"{now:yyyyMMddHHmmssfff}-{id:N}"[..26];
-
-    private static int LaunchUnit(string instance, string spec)
-    {
-        File.WriteAllText(Path.Combine(UnitSpecDirectory, instance), spec);
-        var unit = $"uksf-arma@{instance}.service";
-        Systemctl("start", unit);
-        var processId = int.Parse(Systemctl("show", "-P", "MainPID", unit));
-        return processId > 0 ? processId : throw new InvalidOperationException($"{unit} started but has no main process");
-    }
-
-    private static string Systemctl(params string[] arguments)
-    {
-        var startInfo = new ProcessStartInfo("systemctl")
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        };
-        foreach (var argument in arguments)
-        {
-            startInfo.ArgumentList.Add(argument);
-        }
-
-        using var process = Process.Start(startInfo)!;
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(TimeSpan.FromSeconds(30)))
-        {
-            process.Kill();
-            throw new TimeoutException($"systemctl {string.Join(' ', arguments)} did not finish in 30 seconds");
-        }
-
-        if (process.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"systemctl {string.Join(' ', arguments)} failed: {error.Result.Trim()}");
-        }
-
-        return output.Result.Trim();
-    }
 
     private static string[] Command(string executable, IReadOnlyList<string> argv, ProcessPriorityClass priority)
     {
@@ -214,7 +170,8 @@ public static class LinuxProcesses
 
                 results.Add(new ProcessCommandLineInfo(pid, JoinArguments(argv)));
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException ||
+                                              (exception is IOException && !Directory.Exists(directory))) { }
         }
 
         return results;

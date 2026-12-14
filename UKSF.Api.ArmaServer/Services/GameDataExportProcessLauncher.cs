@@ -14,9 +14,11 @@ public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLau
     private const int GamePort = 3302;
     private const int ApiPort = SyntheticApiPorts.GameDataExport;
 
-    public static string ProfileName(string runId) => $"GameDataExport_{(runId.Length >= 8 ? runId[..8] : runId)}";
+    public const string ProfilePrefix = "GameDataExport_";
 
-    public GameDataExportLaunchResult Launch(string runId, string modpackVersion)
+    public static string ProfileName(string runId) => ProfilePrefix + (runId.Length >= 8 ? runId[..8] : runId);
+
+    public GameDataExportLaunchResult Launch(string runId, string modpackVersion, string unit = null)
     {
         var serverRoot = variablesService.GetVariable("SERVER_PATH_RELEASE").AsString();
         var modpackRoot = variablesService.GetVariable("MODPACK_PATH_RELEASE").AsString();
@@ -34,7 +36,8 @@ public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLau
             MissionSqm: MissionSqm,
             DescriptionExt: DescriptionExt,
             FunctionFiles: new Dictionary<string, string> { ["fn_runExport.sqf"] = RunExportSqf },
-            TelemetryServerId: TelemetryServerId
+            TelemetryServerId: TelemetryServerId,
+            Unit: unit
         );
 
         var launch = syntheticLauncher.Launch(spec);

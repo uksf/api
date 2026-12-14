@@ -16,11 +16,14 @@ public interface IProcessUtilities
     Process[] GetProcessesByName(string name);
     Process[] GetProcesses();
     IReadOnlyList<ProcessCommandLineInfo> GetProcessesWithCommandLine(string processNamePrefix);
+    LaunchUnits Units { get; }
 }
 
 [ExcludeFromCodeCoverage]
 public class ProcessUtilities : IProcessUtilities
 {
+    public LaunchUnits Units => OperatingSystem.IsLinux() ? LaunchUnits.System : null;
+
     public int LaunchManagedProcess(string executable, string arguments, ProcessPriorityClass priority, IReadOnlyDictionary<string, string> environment = null)
     {
         if (OperatingSystem.IsLinux())

@@ -55,6 +55,17 @@ public sealed class ArmaSyntheticLaunchGate : IArmaSyntheticLaunchGate
         }
     }
 
+    public void HoldUnit(string runId, string unit)
+    {
+        lock (_lock)
+        {
+            if (_held?.RunId != runId) throw new InvalidOperationException($"Synthetic run {runId} does not hold the launch slot");
+
+            _occupancy.Update(_held.Id, x => x.Units, [.. _held.Units, unit]).GetAwaiter().GetResult();
+            _held.Units.Add(unit);
+        }
+    }
+
     public void Register(string runId, TrackedProcess process)
     {
         lock (_lock)

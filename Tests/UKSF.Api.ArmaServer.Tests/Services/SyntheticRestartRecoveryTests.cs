@@ -39,7 +39,7 @@ public sealed class SyntheticRestartRecoveryTests : SyntheticRestartFixture
 
         var api = await RestartAsync();
 
-        await Task.Delay(300);
+        await RecoveryLoggedError(api);
         DevRunTrigger(api).Should().Be(DevRunTriggerOutcome.Unavailable);
         ExportTrigger(api).Should().Be(TriggerOutcome.Unavailable);
         _occupancy.FailingReads = 0;
@@ -52,10 +52,13 @@ public sealed class SyntheticRestartRecoveryTests : SyntheticRestartFixture
     public async Task OneFailedRead_RecoveryRetriesAndThenATriggerStarts()
     {
         _occupancy.FailingReads = 1;
+        _occupancy.ReadsOpen.Reset();
 
         var api = await RestartAsync();
 
+        await WaitUntilAsync(() => _occupancy.Reads >= 2);
         ExportTrigger(api).Should().Be(TriggerOutcome.Unavailable);
+        _occupancy.ReadsOpen.Set();
         await WaitUntilAsync(() => ExportTrigger(api) == TriggerOutcome.Started);
         api.Logger.Verify(x => x.LogError(It.IsAny<Exception>()), Times.Once);
     }
@@ -68,7 +71,8 @@ public sealed class SyntheticRestartRecoveryTests : SyntheticRestartFixture
 
         var api = await RestartAsync(() => enumerable ? CommandLines() : throw new InvalidOperationException("process table unreadable"));
 
-        await ExpectBothTriggersRefused(api);
+        await RecoveryLoggedError(api);
+        ExpectBothTriggersRefused(api);
         _occupancy.Records.Should().ContainSingle().Which.Marker.Should().StartWith("DevRun_");
         api.Logger.Verify(x => x.LogError(It.IsAny<Exception>()), Times.Once);
         api.Processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);

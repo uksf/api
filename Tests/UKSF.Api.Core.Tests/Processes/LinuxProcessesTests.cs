@@ -156,6 +156,15 @@ public class LinuxProcessesTests : IDisposable
                       .Be(new ProcessCommandLineInfo(105, "/opt/arma/arma3server_x64 -port=2302"));
     }
 
+    [Fact]
+    public void GetProcessesWithCommandLine_fails_when_a_live_entry_cannot_be_read()
+    {
+        Directory.CreateDirectory(Path.Combine(_procRoot, "106", "cmdline"));
+        WriteProcess("105", "/opt/arma/arma3server_x64\0-port=2302\0");
+
+        FluentActions.Invoking(() => LinuxProcesses.GetProcessesWithCommandLine("arma3server", _procRoot)).Should().Throw<UnauthorizedAccessException>();
+    }
+
     private void WriteProcess(string pid, string cmdline)
     {
         var directory = Path.Combine(_procRoot, pid);

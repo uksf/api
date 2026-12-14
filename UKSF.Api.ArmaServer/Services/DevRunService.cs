@@ -88,7 +88,7 @@ public partial class DevRunService : IDevRunService
             CleanUpArtifacts();
 
             SyntheticLaunchResult launch = null;
-            run.TrySpawn(() => (launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients)).Server);
+            run.TrySpawn(unit => (launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients, unit)).Server);
             var dedicated = run.Processes.FirstOrDefault();
             if (launch.PendingHeadlessClients is { Count: > 0 })
             {
