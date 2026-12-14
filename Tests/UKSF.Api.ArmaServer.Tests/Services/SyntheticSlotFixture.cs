@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -28,6 +29,7 @@ public abstract class SyntheticSlotFixture : IDisposable
     protected readonly Mock<IGameDataExportProcessLauncher> _exportLauncher = new();
     protected readonly Mock<IGameDataExportsContext> _exports = new();
     private readonly Dictionary<int, ProcessSighting> _sightings = [];
+    private readonly Dictionary<int, int> _reads = [];
 
     protected SyntheticSlotFixture()
     {
@@ -38,6 +40,7 @@ public abstract class SyntheticSlotFixture : IDisposable
         {
             lock (_sightings)
             {
+                _reads[processId] = _reads.GetValueOrDefault(processId) + 1;
                 return _sightings.GetValueOrDefault(processId, new ProcessSighting(ProcessSight.Absent));
             }
         };
@@ -93,9 +96,20 @@ public abstract class SyntheticSlotFixture : IDisposable
         _devLauncher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>(), It.IsAny<int>()))
                     .Returns(launch);
 
+    private int Reads(int processId)
+    {
+        lock (_sightings) return _reads.GetValueOrDefault(processId);
+    }
+
+    protected Task ProbedAgain(params int[] processIds)
+    {
+        var before = processIds.Select(Reads).ToArray();
+        return WaitUntilAsync(() => processIds.Select((processId, index) => Reads(processId) >= before[index] + 2).All(x => x));
+    }
+
     protected async Task ExpectSlotHeldThenReleasedAfterExit(Func<bool> triggerAgain, params int[] processIds)
     {
-        await Task.Delay(300);
+        await ProbedAgain(processIds);
         triggerAgain().Should().BeFalse();
         foreach (var processId in processIds) Sight(processId, ProcessSight.Absent);
         await WaitForRelease();
@@ -106,5 +120,15 @@ public abstract class SyntheticSlotFixture : IDisposable
     {
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (_gate.CurrentRunId is not null && DateTime.UtcNow < deadline) await Task.Delay(20);
+    }
+
+    protected static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition())
+        {
+            DateTime.UtcNow.Should().BeBefore(deadline);
+            await Task.Delay(20);
+        }
     }
 }

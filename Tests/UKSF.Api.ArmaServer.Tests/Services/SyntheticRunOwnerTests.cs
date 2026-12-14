@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -77,7 +78,7 @@ public sealed class SyntheticRunOwnerTests : SyntheticSlotFixture
         var runId = sut.Trigger(Sqf, [], 1, null, 1).RunId;
         var (spawning, resume) = await PauseHeadlessClientSpawn(sut, runId);
 
-        await Task.Delay(1500);
+        await WaitUntilAsync(() => _devRuns.Invocations.ToArray().Any(x => x.Arguments.Contains(DevRunStatus.FailedTimeout)));
         Sight(10, ProcessSight.Absent);
         await Task.Delay(300);
         resume.Release();

@@ -1,12 +1,14 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core.Processes;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
@@ -27,14 +29,13 @@ public sealed class SyntheticRunLifecycleTests : SyntheticRestartFixture
         var sut = Exports(1);
         sut.Trigger("5.0.0").Outcome.Should().Be(TriggerOutcome.Started);
 
-        await Task.Delay(1800);
-        _processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.AtLeastOnce);
+        await WaitUntilAsync(() => _processes.Invocations.ToArray().Any(x => x.Method.Name == nameof(IProcessUtilities.KillProcess)));
+        await ProbedAgain(4242);
         File.Exists(Path.Combine(ExportDestination, "config_5.0.0.cpp")).Should().BeFalse();
         sut.Trigger("5.1.0").Outcome.Should().Be(TriggerOutcome.AlreadyRunning);
 
         Sight(4242, ProcessSight.Absent);
-        await Task.Delay(300);
-        File.Exists(Path.Combine(ExportDestination, "config_5.0.0.cpp")).Should().BeTrue();
+        await WaitUntilAsync(() => File.Exists(Path.Combine(ExportDestination, "config_5.0.0.cpp")));
         sut.Trigger("5.1.0").Outcome.Should().Be(TriggerOutcome.AlreadyRunning);
 
         Sight(4242, ProcessSight.Present, Export);

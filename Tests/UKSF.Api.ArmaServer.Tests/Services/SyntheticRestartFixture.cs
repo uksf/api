@@ -212,14 +212,4 @@ public abstract class SyntheticRestartFixture : SyntheticSlotFixture
         foreach (var processId in survivors) Exit(processId);
         await WaitUntilAsync(() => ExportTrigger(api) == TriggerOutcome.Started);
     }
-
-    protected static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            DateTime.UtcNow.Should().BeBefore(deadline);
-            await Task.Delay(20);
-        }
-    }
 }
