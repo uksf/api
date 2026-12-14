@@ -35,7 +35,7 @@ public interface IGameServerHelpers
 public class GameServerHelpers(IVariablesService variablesService, IProcessUtilities processUtilities, IUksfLogger logger, IConfiguration configuration)
     : IGameServerHelpers
 {
-    public string ApiUrl => NormaliseLoopback(configuration["Kestrel:Endpoints:Http:Url"] ?? "http://127.0.0.1:5500");
+    public string ApiUrl => NormaliseLoopback(configuration["GameServers:ApiUrl"] ?? configuration["Kestrel:Endpoints:Http:Url"] ?? "http://127.0.0.1:5500");
 
     private static string NormaliseLoopback(string url) => url.Replace("localhost", "127.0.0.1", StringComparison.OrdinalIgnoreCase);
 
