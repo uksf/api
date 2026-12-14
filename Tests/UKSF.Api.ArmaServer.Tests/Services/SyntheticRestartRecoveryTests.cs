@@ -1,10 +1,12 @@
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core.Processes;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
@@ -41,6 +43,7 @@ public sealed class SyntheticRestartRecoveryTests : SyntheticRestartFixture
         DevRunTrigger(api).Should().Be(DevRunTriggerOutcome.Unavailable);
         ExportTrigger(api).Should().Be(TriggerOutcome.Unavailable);
         _occupancy.FailingReads = 0;
+        await WaitUntilAsync(() => api.Processes.Invocations.Any(x => x.Method.Name == nameof(IProcessUtilities.KillProcess)));
         await ExpectRefusedUntilExit(api, survivor);
         api.Processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Once);
     }
