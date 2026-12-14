@@ -20,10 +20,10 @@ public sealed class LaunchUnitsTests : IDisposable
         _server.Dispose();
     }
 
-    private string Launch(string arguments = "-profiles=/p/DevRun_ab")
+    private string Launch(string profile = "DevRun_ab")
     {
         var unit = _systemctl.Units.NewUnit(Now);
-        _systemctl.Units.Launch(unit, _server.Combine("arma3server_x64"), arguments, ProcessPriorityClass.Normal, Now);
+        _systemctl.Units.Launch(unit, _server.Combine("arma3server_x64"), $"-profiles={_server.Combine(profile)}", ProcessPriorityClass.Normal, Now);
         return unit;
     }
 
@@ -110,9 +110,9 @@ public sealed class LaunchUnitsTests : IDisposable
     [Fact]
     public void RunningContaining_ListsLiveUnitsWhoseSpecNamesAMarker()
     {
-        var devRun = Launch("-profiles=/p/DevRun_ab");
-        Launch("-profiles=/p/Main");
-        var stopped = Launch("-profiles=/p/GameDataExport_cd");
+        var devRun = Launch("DevRun_ab");
+        Launch("Main");
+        var stopped = Launch("GameDataExport_cd");
         _systemctl.Set(stopped, FakeUnitState.Inactive);
         _systemctl.Set("uksf-arma@nospec.service", FakeUnitState.Active);
 
