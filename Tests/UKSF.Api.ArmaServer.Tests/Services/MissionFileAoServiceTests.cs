@@ -145,6 +145,16 @@ public sealed class MissionFileAoServiceTests : IDisposable
             _sut
         );
 
-        controller.GetGameServers().Servers[0].Status.Ao.Should().BeEquivalentTo(new { Name = "Gliniska", Source = MissionAoSource.MissionMarker });
+        controller.GetGameServers()
+        .Servers[0]
+        .Status.Ao.Should()
+        .BeEquivalentTo(
+            new
+            {
+                Name = "Gliniska",
+                Grid = "107 089",
+                Source = MissionAoSource.MissionMarker
+            }
+        );
     }
 }

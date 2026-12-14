@@ -60,6 +60,8 @@ public sealed class MissionAoMongoTests : IDisposable
         markerAo["radius"].AsDouble.Should().Be(750);
         markerAo["source"].AsInt32.Should().Be(0);
         markerAo["worldSize"].AsDouble.Should().Be(20480);
+        markerAo["grid"].AsString.Should().Be("107 089");
+        _harness.StoredMission(fileless)["ao"]["grid"].AsString.Should().Be("107 089");
         _harness.StoredMission(warnoOnly)["ao"]["name"].AsString.Should().Be("Lipová Lhota");
         _harness.StoredMission(warnoOnly)["ao"]["source"].AsInt32.Should().Be(2);
         _harness.StoredMission(fileless)["ao"]["x"].AsDouble.Should().Be(10732.552);
@@ -94,6 +96,28 @@ public sealed class MissionAoMongoTests : IDisposable
         await _harness.Service.Backfill(dryRun: false);
 
         _harness.StoredMission(warnoOnly)["ao"]["name"].AsString.Should().Be("Lipová Lhota");
+    }
+
+    [Fact]
+    public async Task A_legacy_stored_ao_gets_a_grid_when_a_failed_source_is_preserved()
+    {
+        await _harness.PublishExport("5.23.20", CfgWorldsReaderTests.ConfigExport);
+        await _harness.Gazetteer.Import();
+        var (withFile, _, _) = await _harness.SeedOperation();
+        var oldAo = new MissionAo
+        {
+            X = 10732,
+            Y = 8977,
+            Terrain = "brf_sumava",
+            WorldSize = 20480,
+            Source = MissionAoSource.MissionMarker
+        };
+        await _harness.Missions.Update(withFile, Builders<DomainMission>.Update.Set(x => x.Ao, oldAo));
+        await File.WriteAllBytesAsync(_harness.PboPath, [1, 2, 3]);
+
+        await _harness.Service.RefreshMissionsUsingFile(MissionAoMongoHarness.MissionFile);
+
+        _harness.StoredMission(withFile)["ao"]["grid"].AsString.Should().Be("107 089");
     }
 
     [Fact]
