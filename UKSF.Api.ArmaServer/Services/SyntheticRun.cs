@@ -46,13 +46,9 @@ public sealed class SyntheticRun
         lock (_lock) _closed = true;
     }
 
-    internal bool Ending
-    {
-        get
-        {
-            lock (_lock) return _ended is not null;
-        }
-    }
+    private volatile bool _teardownWaitingOnSpawn;
+
+    internal bool TeardownWaitingOnSpawn => _teardownWaitingOnSpawn;
 
     public IReadOnlyList<TrackedProcess> Processes
     {
@@ -88,9 +84,14 @@ public sealed class SyntheticRun
                 return true;
             }
 
-            if (index > 0 && !units.MainActive) return false;
-            start(index == 0 ? units.Main : units.HeadlessClient(index - 1));
-            return true;
+            if (index == 0)
+            {
+                start(units.Main);
+                return true;
+            }
+
+            var unit = units.HeadlessClient(index - 1);
+            return _gate.TryStartHeadlessClient(RunId, unit, () => start(unit));
         }
         finally
         {
@@ -117,7 +118,12 @@ public sealed class SyntheticRun
 
     private async Task ReleaseWhenGoneAsync(Func<Task> afterExit)
     {
-        while (Spawning) await Task.Delay(_pollMs);
+        while (Spawning)
+        {
+            _teardownWaitingOnSpawn = true;
+            await Task.Delay(_pollMs);
+        }
+
         if (_gate.Units is { } units)
         {
             await units.StopOwnAsync(_pollMs, _logger, _owner);

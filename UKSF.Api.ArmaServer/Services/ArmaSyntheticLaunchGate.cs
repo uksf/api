@@ -8,6 +8,7 @@ namespace UKSF.Api.ArmaServer.Services;
 public sealed class ArmaSyntheticLaunchGate : IArmaSyntheticLaunchGate
 {
     private static readonly TimeSpan HostLockWait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan AcceptancePoll = TimeSpan.FromMilliseconds(50);
 
     private readonly string _hostLockPath;
     private readonly TimeSpan _hostLockWait;
@@ -62,8 +63,20 @@ public sealed class ArmaSyntheticLaunchGate : IArmaSyntheticLaunchGate
             {
                 null           => SyntheticAdmission.Unavailable,
                 { Count: > 0 } => SyntheticAdmission.Busy,
-                _              => Admit(runId, launchMain)
+                _              => Admit(runId, () => StartUntilAccepted(Units.Main, launchMain))
             };
+        }
+    }
+
+    public bool TryStartHeadlessClient(string runId, string unit, Action start)
+    {
+        lock (_lock)
+        {
+            if (_held != runId) return false;
+            using var hostLock = TakeHostLock();
+            if (hostLock is null || !Units.MainActive || Units.LivePeers() is not { Count: 0 }) return false;
+            StartUntilAccepted(unit, start);
+            return true;
         }
     }
 
@@ -85,6 +98,19 @@ public sealed class ArmaSyntheticLaunchGate : IArmaSyntheticLaunchGate
         _held = runId;
         launchMain();
         return SyntheticAdmission.Acquired;
+    }
+
+    private void StartUntilAccepted(string unit, Action start)
+    {
+        try
+        {
+            start();
+        }
+        catch (TimeoutException)
+        {
+            while (Units.Query(unit) == LaunchUnitState.Unknown) Thread.Sleep(AcceptancePoll);
+            throw;
+        }
     }
 
     private FileStream TakeHostLock()

@@ -55,15 +55,10 @@ public sealed class SyntheticRunOwnerTests : SyntheticSlotFixture
     private async Task TeardownWaitsOnTheSpawn(DevRunService sut, string runId)
     {
         var run = sut.RunOf(runId);
-        await WaitUntilAsync(() => run.Ending);
-        var heldSince = DateTime.UtcNow;
-        while (DateTime.UtcNow - heldSince < TimeSpan.FromMilliseconds(400))
-        {
-            sut.Trigger(Sqf, [], null).Outcome.Should().Be(DevRunTriggerOutcome.AlreadyRunning);
-            Exports().Trigger("5.0.0").Outcome.Should().Be(TriggerOutcome.AlreadyRunning);
-            await Task.Delay(20);
-        }
+        await WaitUntilAsync(() => run.TeardownWaitingOnSpawn);
 
+        sut.Trigger(Sqf, [], null).Outcome.Should().Be(DevRunTriggerOutcome.AlreadyRunning);
+        Exports().Trigger("5.0.0").Outcome.Should().Be(TriggerOutcome.AlreadyRunning);
         sut.RunOf(runId).Should().BeSameAs(run);
     }
 

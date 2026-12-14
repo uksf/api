@@ -116,8 +116,8 @@ public sealed class LaunchUnitsTests : IDisposable
     public void List_ParsesTheUnitNameFromRealSystemctlOutputWithAJobColumn()
     {
         var output = """
-                     uksf-arma@synthetic-a-main.service  loaded active   running       fix8 probe synthetic-a-main
-                     uksf-arma@synthetic-x-queued.service loaded inactive dead    start fix8 probe synthetic-x-queued
+                     uksf-arma@synthetic-a-main.service  loaded active   running       UKSF Arma synthetic-a-main
+                     uksf-arma@synthetic-x-queued.service loaded inactive dead    start UKSF Arma synthetic-x-queued
                      """;
 
         new LaunchUnits(_ => output, _systemctl.SpecDirectory).List("synthetic-*")

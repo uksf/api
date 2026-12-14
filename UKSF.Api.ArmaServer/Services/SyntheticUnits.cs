@@ -14,13 +14,17 @@ public sealed class SyntheticUnits(LaunchUnits units, string environment)
 
     public bool MainActive => units.IsActive(Main);
 
-    public LaunchUnitState MainState => units.Query(Main);
+    public LaunchUnitState MainState => Query(Main);
+
+    public LaunchUnitState Query(string unit) => units.Query(unit);
 
     public string HeadlessClient(int index) => LaunchUnits.Named(_own + "hc" + index);
 
     public IReadOnlyList<string> LiveOnHost() => Live(Prefix + "*");
 
     public IReadOnlyList<string> LiveOwn() => Live(_own + "*");
+
+    public IReadOnlyList<string> LivePeers() => LiveOnHost()?.Where(unit => !LaunchUnits.InstanceOf(unit).StartsWith(_own, StringComparison.Ordinal)).ToList();
 
     public async Task StopOwnAsync(int pollMs, IUksfLogger logger, string owner, CancellationToken cancellationToken = default)
     {

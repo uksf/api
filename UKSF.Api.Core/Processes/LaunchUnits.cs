@@ -22,7 +22,22 @@ public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, s
 
     public static string Named(string instance) => Template + instance + Suffix;
 
+    public static string InstanceOf(string unit) => unit[Template.Length..^Suffix.Length];
+
     public int Launch(
+        string unit,
+        string executable,
+        string arguments,
+        ProcessPriorityClass priority,
+        DateTime now,
+        IReadOnlyDictionary<string, string> environment = null
+    )
+    {
+        Start(unit, executable, arguments, priority, now, environment);
+        return MainProcessId(unit);
+    }
+
+    public void Start(
         string unit,
         string executable,
         string arguments,
@@ -37,6 +52,10 @@ public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, s
         Directory.CreateDirectory(Path.GetDirectoryName(logPath)!);
         File.WriteAllText(SpecPath(unit), LinuxProcesses.UnitSpec(workingDirectory, logPath, executable, argv, priority, environment));
         systemctl(["start", unit]);
+    }
+
+    public int MainProcessId(string unit)
+    {
         var processId = int.Parse(systemctl(["show", "-P", "MainPID", unit]));
         return processId > 0 ? processId : throw new InvalidOperationException($"{unit} started but has no main process");
     }
@@ -96,7 +115,7 @@ public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, s
         }
     }
 
-    private string SpecPath(string unit) => Path.Combine(specDirectory, unit[Template.Length..^Suffix.Length]);
+    private string SpecPath(string unit) => Path.Combine(specDirectory, InstanceOf(unit));
 
     private static string RunSystemctl(IReadOnlyList<string> arguments)
     {
