@@ -15,13 +15,13 @@ public class OwnedProcessPruneTests
     [Fact]
     public void Probe_NullTrackingEntry_IsUnknown()
     {
-        new Mock<IProcessUtilities>().Object.Probe(null).State.Should().Be(OwnedProcessState.Unknown);
+        OwnedProcesses.Probe(null).Should().Be(OwnedProcessState.Unknown);
     }
 
     [Fact]
     public void Probe_NegativePid_IsUnknown()
     {
-        new Mock<IProcessUtilities>().Object.Probe(new TrackedProcess(-1, Started)).State.Should().Be(OwnedProcessState.Unknown);
+        OwnedProcesses.Probe(new TrackedProcess(-1, Started)).Should().Be(OwnedProcessState.Unknown);
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public class OwnedProcessPruneTests
         OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Unreadable);
         try
         {
-            processes.Object.Probe(new TrackedProcess(4242, Started)).State.Should().Be(OwnedProcessState.Unknown);
+            OwnedProcesses.Probe(new TrackedProcess(4242, Started)).Should().Be(OwnedProcessState.Unknown);
             processes.Verify(x => x.FindProcessById(4242), Times.Never);
         }
         finally

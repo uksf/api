@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Net;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -18,9 +17,12 @@ namespace UKSF.Api.ArmaServer.Tests.Controllers;
 [Collection("telemetry-spool")]
 public class TelemetryControllerTests : IDisposable
 {
+    private static readonly byte[] First = TestSegments.Sealed("run", 1, 2, "first");
+    private static readonly byte[] Second = TestSegments.Sealed("run", 1, 2, "second");
     private readonly string _root = Path.Combine(Path.GetTempPath(), "telemetry-tests", Guid.NewGuid().ToString("N"));
     private readonly TelemetryMemoryIndex _index = new();
-    private static string Hash(string body) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(body)));
+
+    private string FirstPath => Path.Combine(_root, TestSegments.Hash(First));
 
     private IConfiguration Config(string spool = null) =>
         new ConfigurationBuilder().AddInMemoryCollection(
@@ -33,98 +35,135 @@ public class TelemetryControllerTests : IDisposable
                                   )
                                   .Build();
 
-    private TelemetryController Controller()
+    private TelemetryController Controller(ITelemetryIndex index = null)
     {
-        var controller = new TelemetryController(new TelemetryService(_index, Config()));
+        var controller = new TelemetryController(new TelemetryService(index ?? _index, Config()));
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         controller.HttpContext.Connection.RemoteIpAddress = IPAddress.Loopback;
         return controller;
     }
 
-    private static void Body(TelemetryController controller, string body, string hash = null)
+    private static void Body(TelemetryController controller, byte[] body, string hash = null)
     {
-        controller.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
-        controller.Request.Headers["X-Uksf-Sha256"] = hash ?? Hash(body);
+        controller.Request.Body = new MemoryStream(body);
+        controller.Request.Headers["X-Uksf-Sha256"] = hash ?? TestSegments.Hash(body);
     }
+
+    private static string Status(IActionResult result) => ((TelemetryReceipt)((OkObjectResult)result).Value).Status;
 
     [Fact]
     public async Task DuplicateAndConflict_PreserveOneObjectAndIndex()
     {
         var controller = Controller();
-        Body(controller, "first");
-        ((TelemetryReceipt)((OkObjectResult)await controller.PutSegment("run", 1, 2)).Value).Status.Should().Be("committed");
-        Body(controller, "first");
-        ((TelemetryReceipt)((OkObjectResult)await controller.PutSegment("run", 1, 2)).Value).Status.Should().Be("duplicate");
-        Body(controller, "different");
+        Body(controller, First);
+        Status(await controller.PutSegment("run", 1, 2)).Should().Be("committed");
+        Body(controller, First);
+        Status(await controller.PutSegment("run", 1, 2)).Should().Be("duplicate");
+        Body(controller, Second);
         ((ObjectResult)await controller.PutSegment("run", 1, 2)).StatusCode.Should().Be(409);
-        Directory.GetFiles(_root).Should().ContainSingle().Which.Should().Be(Path.Combine(_root, Hash("first")));
-        File.ReadAllText(Path.Combine(_root, Hash("first"))).Should().Be("first");
-        (await _index.Get("run", 1, 2)).Sha256.Should().Be(Hash("first"));
+        Directory.GetFiles(_root).Should().ContainSingle().Which.Should().Be(FirstPath);
+        TestSegments.Unseal(FirstPath).Should().Be(TestSegments.Lines("run", 1, 2, "first"));
+        (await _index.Get("run", 1, 2)).Sha256.Should().Be(TestSegments.Hash(First));
+    }
+
+    [Fact]
+    public async Task HashMatchingBytesThatAreNotASegment_GetNoReceipt()
+    {
+        var controller = Controller();
+        var plain = Encoding.UTF8.GetBytes(TestSegments.Lines("run", 1, 2, "plain"));
+        Body(controller, plain);
+
+        (await controller.PutSegment("run", 1, 2)).Should().BeOfType<BadRequestResult>();
+
+        Directory.Exists(_root).Should().BeTrue();
+        Directory.GetFiles(_root).Should().BeEmpty();
+        (await _index.Get("run", 1, 2)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SegmentWhoseHeaderNamesAnotherIdentity_GetsNoReceipt()
+    {
+        var controller = Controller();
+        Body(controller, TestSegments.Sealed("run", 1, 3, "elsewhere"));
+
+        (await controller.PutSegment("run", 1, 2)).Should().BeOfType<BadRequestResult>();
+
+        (await _index.Get("run", 1, 2)).Should().BeNull();
     }
 
     [Fact]
     public async Task MissingOrCorruptObject_RepairsWithoutReceiptThenNextPutIsDuplicate()
     {
         var controller = Controller();
-        Body(controller, "first");
+        Body(controller, First);
         await controller.PutSegment("run", 1, 2);
-        var path = Path.Combine(_root, Hash("first"));
-        File.Delete(path);
-        Body(controller, "", Hash("first"));
+        File.Delete(FirstPath);
+        Body(controller, [], TestSegments.Hash(First));
         (await controller.PutSegment("run", 1, 2)).Should().BeOfType<BadRequestResult>();
-        File.Exists(path).Should().BeFalse();
-        Body(controller, "first");
+        File.Exists(FirstPath).Should().BeFalse();
+        Body(controller, First);
         var missing = await controller.PutSegment("run", 1, 2);
         ((StatusCodeResult)missing).StatusCode.Should().Be(503);
         controller.Response.Headers.RetryAfter.ToString().Should().Be("1");
-        missing.Should().NotBeOfType<OkObjectResult>();
-        File.ReadAllText(path).Should().Be("first");
-        Body(controller, "first");
-        ((TelemetryReceipt)((OkObjectResult)await controller.PutSegment("run", 1, 2)).Value).Status.Should().Be("duplicate");
-        File.WriteAllText(path, "corrupt");
-        Body(controller, "first");
-        var corrupt = await controller.PutSegment("run", 1, 2);
-        ((StatusCodeResult)corrupt).StatusCode.Should().Be(503);
-        controller.Response.Headers.RetryAfter.ToString().Should().Be("1");
-        File.ReadAllText(path).Should().Be("first");
-        Body(controller, "first");
-        ((TelemetryReceipt)((OkObjectResult)await controller.PutSegment("run", 1, 2)).Value).Status.Should().Be("duplicate");
+        File.ReadAllBytes(FirstPath).Should().Equal(First);
+        Body(controller, First);
+        Status(await controller.PutSegment("run", 1, 2)).Should().Be("duplicate");
+        File.WriteAllText(FirstPath, "corrupt");
+        Body(controller, First);
+        ((StatusCodeResult)await controller.PutSegment("run", 1, 2)).StatusCode.Should().Be(503);
+        File.ReadAllBytes(FirstPath).Should().Equal(First);
+        Body(controller, First);
+        Status(await controller.PutSegment("run", 1, 2)).Should().Be("duplicate");
     }
 
     [Fact]
     public async Task UnconfirmedIndexRow_ReturnsNoReceipt()
     {
-        var controller = new TelemetryController(new TelemetryService(new UnconfirmedIndex(), Config()));
-        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
-        controller.HttpContext.Connection.RemoteIpAddress = IPAddress.Loopback;
-        Body(controller, "first");
+        var controller = Controller(new UnconfirmedIndex());
+        Body(controller, First);
+
         var result = await controller.PutSegment("run", 1, 2);
+
         ((StatusCodeResult)result).StatusCode.Should().Be(503);
         controller.Response.Headers.RetryAfter.ToString().Should().Be("1");
-        result.Should().NotBeOfType<OkObjectResult>();
-        File.ReadAllText(Path.Combine(_root, Hash("first"))).Should().Be("first");
+        File.ReadAllBytes(FirstPath).Should().Equal(First);
     }
 
     [Fact]
-    public async Task InterruptedIndexInsert_LeavesReusableObjectAndRetryCommits()
+    public async Task FailedIndexInsert_Returns503AndARetryCommits()
     {
         var controller = Controller();
         _index.FailInsert = true;
-        Body(controller, "first");
-        await FluentActions.Invoking(() => controller.PutSegment("run", 1, 2)).Should().ThrowAsync<IOException>();
+        Body(controller, First);
+
+        ((StatusCodeResult)await controller.PutSegment("run", 1, 2)).StatusCode.Should().Be(503);
+
         (await _index.Get("run", 1, 2)).Should().BeNull();
-        File.ReadAllText(Path.Combine(_root, Hash("first"))).Should().Be("first");
+        File.ReadAllBytes(FirstPath).Should().Equal(First);
         _index.FailInsert = false;
-        Body(controller, "first");
-        ((TelemetryReceipt)((OkObjectResult)await controller.PutSegment("run", 1, 2)).Value).Status.Should().Be("committed");
+        Body(controller, First);
+        Status(await controller.PutSegment("run", 1, 2)).Should().Be("committed");
         Directory.GetFiles(_root).Should().ContainSingle();
     }
 
     [Fact]
-    public void ArchiveInsideSpool_IsRefused()
+    public async Task FailedPublication_Returns503WithoutAnIndexRow()
     {
-        Action create = () => new TelemetryService(_index, Config(Path.GetDirectoryName(_root)));
-        create.Should().Throw<InvalidOperationException>();
+        var controller = Controller();
+        Directory.CreateDirectory(FirstPath);
+        Body(controller, First);
+
+        ((StatusCodeResult)await controller.PutSegment("run", 1, 2)).StatusCode.Should().Be(503);
+
+        (await _index.Get("run", 1, 2)).Should().BeNull();
+    }
+
+    [Fact]
+    public void ArchiveInsideTheConfiguredSpool_IsRefusedAtAdmission()
+    {
+        var service = new TelemetryService(_index, Config(Path.GetDirectoryName(_root)));
+
+        FluentActions.Invoking(() => service.AdmitConfiguredRoots([])).Should().Throw<InvalidOperationException>();
     }
 
     [Fact]
@@ -132,31 +171,12 @@ public class TelemetryControllerTests : IDisposable
     {
         var first = Controller();
         var second = Controller();
-        Body(first, "first");
-        Body(second, "second");
+        Body(first, First);
+        Body(second, Second);
         var results = await Task.WhenAll(first.PutSegment("run", 1, 2), second.PutSegment("run", 1, 2));
         results.Should().ContainSingle(x => x is OkObjectResult);
         results.Should().ContainSingle(x => x is ObjectResult && ((ObjectResult)x).StatusCode == 409);
         Directory.GetFiles(_root).Should().ContainSingle();
-    }
-
-    [Fact]
-    public void Launch_RecordsDistinctFoldersAndArguments()
-    {
-        var service = new TelemetryService(_index, Config());
-        var executable = Path.Combine(_root + "-exe", "arma.exe");
-        var launch = TelemetryLaunchSession.Begin("server", executable, service);
-        launch.Decorate("-port=1", "dedi").Should().Be($"-port=1 -uksfTelemetryServer=server -uksfTelemetrySlot=dedi -uksfTelemetryLaunch={launch.LaunchId}");
-        launch.Decorate("", "hc-0").Should().Contain($"-uksfTelemetrySlot=hc-0 -uksfTelemetryLaunch={launch.LaunchId}");
-        launch.Folder("dedi").Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "server", "dedi", launch.LaunchId));
-        launch.Folder("hc-0").Should().Be(Path.Combine(_root + "-exe", "uksf_telemetry", "server", "hc-0", launch.LaunchId));
-        launch.Note("dedi", new UKSF.Api.ArmaServer.Models.TrackedProcess(123, DateTime.UnixEpoch, "boot-a", 9));
-        var record = service.Launches.All().Should().ContainSingle().Subject;
-        record.Slot.Should().Be("dedi");
-        record.ProcessId.Should().Be(123);
-        record.BootId.Should().Be("boot-a");
-        record.StartTicks.Should().Be(9);
-        record.Copied.Should().BeFalse();
     }
 
     [Fact]
@@ -167,11 +187,13 @@ public class TelemetryControllerTests : IDisposable
         var token = ((TelemetryTokenResponse)issued.Value).Token;
         var remote = Controller();
         remote.HttpContext.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.1");
-        Body(remote, "body");
+        var body = TestSegments.Sealed("run", 1, 1, "remote");
+        Body(remote, body);
         (await remote.PutSegment("run", 1, 1)).Should().BeOfType<UnauthorizedResult>();
         remote.Request.Headers.Authorization = $"Bearer {token}";
         (await remote.PutSegment("other", 1, 1)).Should().BeOfType<UnauthorizedResult>();
         (await remote.PutSegment("run", 2, 1)).Should().BeOfType<UnauthorizedResult>();
+        Body(remote, body);
         (await remote.PutSegment("run", 1, 1)).Should().BeOfType<OkObjectResult>();
     }
 

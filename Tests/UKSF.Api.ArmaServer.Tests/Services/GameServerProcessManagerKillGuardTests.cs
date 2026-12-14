@@ -3,11 +3,13 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core.Exceptions;
 using Xunit;
+using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
@@ -39,7 +41,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
 
         await act.Should().ThrowAsync<BadRequestException>().WithMessage("*persistence data*");
         _mockProcessUtilities.Verify(x => x.FindProcessById(It.IsAny<int>()), Times.Never);
-        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
     }
 
     [Fact]
@@ -52,7 +54,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
 
         current.ProcessId.Should().BeNull();
         current.Status.StopPhase.Should().Be(StopPhase.None);
-        _mockContext.Verify(x => x.Replace(current), Times.Once);
+        _mockContext.Verify(x => x.Update(current.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
     }
 
     [Fact]
@@ -61,7 +63,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         var process = Process.GetCurrentProcess();
         var server = Server(StopPhase.None);
         server.ProcessId = process.Id;
-        server.ProcessStartedAt = GameServerProcessManager.CanonicalStartTime(process.StartTime).AddMinutes(-10);
+        server.ProcessStartedAt = OwnedProcesses.CanonicalStartTime(process.StartTime).AddMinutes(-10);
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(process.Id)).Returns(process);
 
@@ -77,7 +79,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         var process = Process.GetCurrentProcess();
         var server = Server(StopPhase.None);
         server.ProcessId = process.Id;
-        server.ProcessStartedAt = GameServerProcessManager.CanonicalStartTime(process.StartTime);
+        server.ProcessStartedAt = OwnedProcesses.CanonicalStartTime(process.StartTime);
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(process.Id)).Returns(process);
 
@@ -104,7 +106,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
                         }
                     );
 
-        var act = () => _sut.KillAllAsync(confirmDataLoss: false);
+        var act = () => _sut.KillAllAsync(_sut.KillAllTargets(), confirmDataLoss: false);
 
         await act.Should().ThrowAsync<BadRequestException>().WithMessage("*server list changed*");
     }
@@ -114,7 +116,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     {
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { Server(StopPhase.Delivering) });
 
-        var act = () => _sut.KillAllAsync();
+        var act = () => _sut.KillAllAsync(_sut.KillAllTargets());
 
         await act.Should().ThrowAsync<BadRequestException>().WithMessage("Test still saving*");
     }
@@ -126,7 +128,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { server });
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
 
-        await _sut.KillAllAsync(confirmDataLoss: true);
+        await _sut.KillAllAsync(_sut.KillAllTargets(), confirmDataLoss: true);
 
         server.ProcessId.Should().BeNull();
         server.Status.StopPhase.Should().Be(StopPhase.None);
@@ -151,7 +153,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { server });
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
 
-        await _sut.KillAllAsync();
+        await _sut.KillAllAsync(_sut.KillAllTargets());
 
         server.ProcessId.Should().BeNull();
         server.Status.StopPhase.Should().Be(StopPhase.None);
@@ -195,7 +197,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
 
         server.ProcessId.Should().Be(999999);
         server.Status.StopPhase.Should().Be(StopPhase.Saving);
-        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
         _mockLogger.Verify(x => x.LogWarning(It.Is<string>(m => m.Contains("already stopping"))), Times.Once);
     }
 
@@ -208,7 +210,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         await _sut.StopServerAsync(Server(StopPhase.None, running: false));
 
         current.ProcessId.Should().Be(999999);
-        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
         _mockLogger.Verify(x => x.LogWarning(It.Is<string>(m => m.Contains("already stopping"))), Times.Once);
     }
 }

@@ -24,7 +24,7 @@ public class DevRunServiceCleanupTests
         launcher.Setup(x => x.CleanUpPreviousRuns()).Callback(() => calls.Add("cleanup")).Returns(["C:/configs/DevRun_old00001.cfg: locked"]);
         launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), null, 0))
                 .Callback(() => calls.Add("launch"))
-                .Returns(new SyntheticLaunchResult(4321, "profile", "mission"));
+                .Returns(new SyntheticLaunchResult(TestProcess.Launched(4321), "profile", "mission"));
         var gate = new Mock<IArmaSyntheticLaunchGate>();
         gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
         var context = new Mock<IDevRunsContext>();

@@ -64,6 +64,8 @@ public class GameDataExportRecoveryStartupTests
         _context.Setup(x => x.Get(It.IsAny<Func<DomainGameDataExport, bool>>())).Returns(new List<DomainGameDataExport> { interrupted });
         SetupVariable("SERVER_PATH_CONFIG_EXPORT", Path.Combine(Path.GetTempPath(), "nonexistent-" + Guid.NewGuid()));
 
+        TestProcess.Sight(interrupted.Processes[0]);
+
         await CreateSut().StartAsync(CancellationToken.None);
 
         _processUtilities.Verify(x => x.FindProcessById(9999), Times.Once);

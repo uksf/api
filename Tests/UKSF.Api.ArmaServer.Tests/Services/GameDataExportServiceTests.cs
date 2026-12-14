@@ -91,7 +91,8 @@ public partial class GameDataExportServiceTests
             outDir,
             ConfigGlob: $"config_*_uksf-{version}.cpp",
             CbaSettingsGlob: $"cba_settings_*_uksf-{version}.sqf",
-            CbaSettingsReferenceGlob: $"cba_settings_reference_*_uksf-{version}.json"
+            CbaSettingsReferenceGlob: $"cba_settings_reference_*_uksf-{version}.json",
+            TestProcess.Launched(processId).Tracked
         );
 
     private async Task<DomainGameDataExport> WaitForPersistedRecord(int maxWaitMs = 5000)

@@ -65,9 +65,6 @@ public class LinuxProcessStartTimeTests : IDisposable
         second.Identity!.Value.StartTicks.Should().Be(16438451);
         second.Identity.Value.BootId.Should().Be("boot-a");
         second.Identity.Value.WallTime.Should().NotBe(first.Identity.Value.WallTime);
-        LinuxProcessStartTime.SameIncarnation("boot-a", 16438451, second.Identity).Should().BeTrue();
-        LinuxProcessStartTime.SameIncarnation("boot-a", 100, second.Identity).Should().BeFalse();
-        LinuxProcessStartTime.SameIncarnation("boot-b", 16438451, second.Identity).Should().BeFalse();
     }
 
     [Fact]

@@ -16,6 +16,7 @@ using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
 using Xunit;
+using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Integration;
 
@@ -38,7 +39,7 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
     public async Task Cleanup_WarnsAndDoesNotKillALaunchThatNeverLoadedAMissionAfterThirtyMinutes()
     {
         var process = Process.GetCurrentProcess();
-        var started = OwnedProcesses.StartTimeOf(process)!.Value;
+        var started = TestProcess.StartedAt(process)!.Value;
         var context = CreateContext();
         var server = new DomainGameServer
         {
@@ -91,7 +92,7 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
             Name = "Idle",
             ApiPort = 2309,
             ProcessId = process.Id,
-            ProcessStartedAt = OwnedProcesses.StartTimeOf(process),
+            ProcessStartedAt = TestProcess.StartedAt(process),
             Status = new GameServerStatus
             {
                 Running = true,

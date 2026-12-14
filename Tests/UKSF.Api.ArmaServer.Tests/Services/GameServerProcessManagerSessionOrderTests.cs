@@ -8,6 +8,7 @@ using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core.Processes;
 using Xunit;
+using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
@@ -26,7 +27,7 @@ public class GameServerProcessManagerSessionOrderTests : GameServerProcessManage
             Port = 2302,
             ApiPort = 2303,
             ProcessId = _process.Id,
-            ProcessStartedAt = GameServerProcessManager.CanonicalStartTime(_process.StartTime),
+            ProcessStartedAt = OwnedProcesses.CanonicalStartTime(_process.StartTime),
             Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "B" }
         };
         _servers.Add(_server);

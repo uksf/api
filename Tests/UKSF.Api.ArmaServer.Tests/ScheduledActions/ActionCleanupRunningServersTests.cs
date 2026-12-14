@@ -54,7 +54,6 @@ public class ActionCleanupRunningServersTests
                 StopPhaseEnteredAt = DateTime.UtcNow
             }
         };
-        _processManager.Setup(x => x.GetAllServerStatusesAsync()).ReturnsAsync([idle, stopping]);
         _rows.Add(idle);
         _rows.Add(stopping);
 
@@ -63,14 +62,13 @@ public class ActionCleanupRunningServersTests
         _processManager.Verify(x => x.StopServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
         _processManager.Verify(x => x.StopIfIdleAsync(It.IsAny<string>()), Times.Never);
         _processManager.Verify(x => x.KillServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
-        _processManager.Verify(x => x.KillAllAsync(), Times.Never);
+        _processManager.Verify(x => x.KillAllAsync(It.IsAny<IReadOnlyCollection<TrackedProcess>>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]
     public async Task Run_WithOnlyIdleUnpopulatedServers_StopsThemAndKillsNothing()
     {
         var idle = new DomainGameServer { Id = "idle", Status = new GameServerStatus { Running = true } };
-        _processManager.Setup(x => x.GetAllServerStatusesAsync()).ReturnsAsync([idle]);
         _rows.Add(idle);
 
         await _action.Run();
@@ -78,16 +76,6 @@ public class ActionCleanupRunningServersTests
         _processManager.Verify(x => x.StopIfIdleAsync(idle.Id), Times.Once);
         _processManager.Verify(x => x.StopServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
         _processManager.Verify(x => x.KillServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
-        _processManager.Verify(x => x.KillAllAsync(), Times.Never);
-    }
-
-    [Fact]
-    public async Task Run_WithNoTrackedProcesses_DoesNotReadServerStatuses()
-    {
-        _processManager.Setup(x => x.GetInstanceCount()).Returns(0);
-
-        await _action.Run();
-
-        _processManager.Verify(x => x.GetAllServerStatusesAsync(), Times.Never);
+        _processManager.Verify(x => x.KillAllAsync(It.IsAny<IReadOnlyCollection<TrackedProcess>>(), It.IsAny<bool>()), Times.Never);
     }
 }

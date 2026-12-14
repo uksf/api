@@ -15,6 +15,7 @@ using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Processes;
 using Xunit;
+using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Integration;
 
@@ -44,41 +45,19 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
         outcome.Stored.ProcessId.Should().Be(outcome.ProcessId);
     }
 
-    [Fact]
-    public async Task Blank_SendsNothingAndDoesNotKill()
+    [Theory]
+    [InlineData("   ")]
+    [InlineData("{")]
+    [InlineData("[[\"map\",\"Altis\"]]")]
+    [InlineData("[[\"players\",[1]]]")]
+    [InlineData("[[\"players\",[\"Ada\"]],[\"players\",[]]]")]
+    [InlineData("[[\"players\",[]],[\"players\",[]]]")]
+    [InlineData("[[\"players\",[]],[\"map\"]]")]
+    [InlineData("[[\"players\",[]],5]")]
+    [InlineData("[[\"players\",\"none\"]]")]
+    public async Task UnconfirmedRoster_SendsNothingAndDoesNotKill(string body)
     {
-        var outcome = await Decide(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("   ") });
-
-        outcome.Posts.Should().BeEmpty();
-        outcome.Killed.Should().BeFalse();
-        outcome.Stored.Status.StopPhase.Should().Be(StopPhase.None);
-    }
-
-    [Fact]
-    public async Task Malformed_SendsNothingAndDoesNotKill()
-    {
-        var outcome = await Decide(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{") });
-
-        outcome.Posts.Should().BeEmpty();
-        outcome.Killed.Should().BeFalse();
-        outcome.Stored.Status.StopPhase.Should().Be(StopPhase.None);
-    }
-
-    [Fact]
-    public async Task NoRoster_SendsNothingAndDoesNotKill()
-    {
-        var outcome = await Decide(_ => Ok("[[\"map\",\"Altis\"]]"));
-
-        outcome.Posts.Should().BeEmpty();
-        outcome.Killed.Should().BeFalse();
-        outcome.Stored.Status.StopPhase.Should().Be(StopPhase.None);
-        outcome.Stored.Status.Players.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task NonStringRosterEntry_SendsNothingAndDoesNotKill()
-    {
-        var outcome = await Decide(_ => Ok("[[\"players\",[1]]]"));
+        var outcome = await Decide(_ => Ok(body));
 
         outcome.Posts.Should().BeEmpty();
         outcome.Killed.Should().BeFalse();
@@ -188,7 +167,7 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
             Name = "Night",
             ApiPort = 2330,
             ProcessId = process.Id,
-            ProcessStartedAt = OwnedProcesses.StartTimeOf(process),
+            ProcessStartedAt = TestProcess.StartedAt(process),
             Status = status
         };
         await context.Add(server);

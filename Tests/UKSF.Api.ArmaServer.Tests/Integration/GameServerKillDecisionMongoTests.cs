@@ -13,6 +13,7 @@ using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Processes;
 using Xunit;
+using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Integration;
 
@@ -28,7 +29,7 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
             Name = "Live",
             ApiPort = 2303,
             ProcessId = process.Id,
-            ProcessStartedAt = OwnedProcesses.StartTimeOf(process),
+            ProcessStartedAt = TestProcess.StartedAt(process),
             Status = new GameServerStatus { Running = false }
         };
         await context.Add(server);
@@ -79,7 +80,7 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
             Name = "Night",
             ApiPort = 2303,
             ProcessId = process.Id,
-            ProcessStartedAt = OwnedProcesses.StartTimeOf(process),
+            ProcessStartedAt = TestProcess.StartedAt(process),
             Status = new GameServerStatus
             {
                 Running = true,
@@ -130,7 +131,7 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
 
     private sealed class RenameAfterStopRead : GameServersContext
     {
-        private const int ReadThatFeedsTheStopWrite = 2;
+        private const int ReadThatFeedsTheStopWrite = 1;
         private readonly MongoDB.Driver.IMongoCollection<DomainGameServer> _stored;
         private int _reads;
 

@@ -10,6 +10,7 @@ using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Tests.Controllers;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
 using Xunit;
 
@@ -22,12 +23,17 @@ public class GameServerLaunchRecordFailureTests : GameServerProcessManagerTestBa
     private readonly string _spool = Path.Combine(Path.GetTempPath(), "uksf-launch-spool-" + Guid.NewGuid().ToString("N"));
     private readonly string _previousSpool = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
 
-    public GameServerLaunchRecordFailureTests() : base(Telemetry())
+    private readonly Mock<IUksfLogger> _telemetryLogger;
+
+    public GameServerLaunchRecordFailureTests() : this(new Mock<IUksfLogger>()) { }
+
+    private GameServerLaunchRecordFailureTests(Mock<IUksfLogger> telemetryLogger) : base(Telemetry(telemetryLogger.Object))
     {
+        _telemetryLogger = telemetryLogger;
         Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", _spool);
     }
 
-    private static TelemetryService Telemetry() =>
+    private static TelemetryService Telemetry(IUksfLogger logger) =>
         new(
             new TelemetryMemoryIndex(),
             new ConfigurationBuilder().AddInMemoryCollection(
@@ -36,7 +42,8 @@ public class GameServerLaunchRecordFailureTests : GameServerProcessManagerTestBa
                                                   ["Telemetry:StateRoot"] = StateRoot, ["Telemetry:StorageRoot"] = StateRoot + "-store"
                                               }
                                       )
-                                      .Build()
+                                      .Build(),
+            logger: logger
         );
 
     [Fact]
@@ -76,13 +83,14 @@ public class GameServerLaunchRecordFailureTests : GameServerProcessManagerTestBa
                              .Returns(5001);
         _mockProcessUtilities.Setup(x => x.FindProcessById(5001)).Returns(Process.GetCurrentProcess());
 
+        TestProcess.Sight(new TrackedProcess(1234, HeadlessClientStart, "boot", 1), new TrackedProcess(5001, HeadlessClientStart, "boot", 2));
+
         await _sut.LaunchServerAsync(server, "mission.Altis.pbo", "user1", 40);
 
         server.ProcessId.Should().Be(1234);
         server.HeadlessClients.Select(client => client.ProcessId).Should().Contain(5001);
-        _mockContext.Verify(x => x.Replace(It.Is<DomainGameServer>(saved => saved.ProcessId == 1234)), Times.AtLeastOnce);
-        _mockContext.Verify(x => x.Replace(It.Is<DomainGameServer>(saved => saved.HeadlessClients.Any(client => client.ProcessId == 5001))), Times.AtLeastOnce);
-        _mockLogger.Verify(x => x.LogError(It.Is<string>(message => message.Contains("launch record")), It.IsAny<Exception>()), Times.AtLeastOnce);
+        _mockContext.Verify(x => x.Update(server.Id, It.IsAny<MongoDB.Driver.UpdateDefinition<DomainGameServer>>()), Times.AtLeast(2));
+        _telemetryLogger.Verify(x => x.LogError(It.Is<string>(message => message.Contains("launch record")), It.IsAny<Exception>()), Times.AtLeastOnce);
     }
 
     private static void BlockLaunchRecord()

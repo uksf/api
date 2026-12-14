@@ -12,6 +12,7 @@ using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core.Processes;
 using Xunit;
+using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Integration;
 
@@ -26,7 +27,7 @@ public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
         var unknown = new TrackedProcess(4242, Started);
         var dead = new TrackedProcess(4243, Started);
         var context = CreateContext();
-        var server = Server(serverProcess.Id, OwnedProcesses.StartTimeOf(serverProcess)!.Value, [unknown, dead], 2512);
+        var server = Server(serverProcess.Id, TestProcess.StartedAt(serverProcess)!.Value, [unknown, dead], 2512);
         await context.Add(server);
         var processes = LiveServer(serverProcess);
         OwnedProcesses.SightingReader.Value = pid =>
@@ -52,7 +53,7 @@ public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
     public async Task Monitor_PrunesReusedClientAndKeepsMatchingOne()
     {
         var serverProcess = Process.GetCurrentProcess();
-        var serverStarted = OwnedProcesses.StartTimeOf(serverProcess)!.Value;
+        var serverStarted = TestProcess.StartedAt(serverProcess)!.Value;
         var reused = new TrackedProcess(4242, Started, "boot-a", 100);
         var matching = new TrackedProcess(4243, Started, "boot-a", 200);
         var context = CreateContext();

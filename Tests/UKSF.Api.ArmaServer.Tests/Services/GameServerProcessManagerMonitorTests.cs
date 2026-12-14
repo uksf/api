@@ -9,6 +9,7 @@ using System.Net.Http;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -32,12 +33,14 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
             Id = "s1",
             Name = "Test",
             ProcessId = 1234,
+            ProcessStartedAt = HeadlessClientStart,
             HeadlessClients = [],
             Status = new GameServerStatus { Running = true }
         };
         _servers.Add(server);
 
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns((Process)null);
+        TestProcess.Sight();
         var callCount = 0;
         _mockContext.Setup(x => x.Get())
                     .Returns(() =>
@@ -63,12 +66,14 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
             Id = "s1",
             Name = "Test",
             ProcessId = 1234,
+            ProcessStartedAt = HeadlessClientStart,
             HeadlessClients = [new(5001, HeadlessClientStart), new(5002, HeadlessClientStart)],
             Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "sess-1" }
         };
         _servers.Add(server);
 
-        _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((Process)null);
+        var live = TestProcess.Sight([.. server.HeadlessClients]);
+        _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Callback<int>(live.Exit).Returns((Process)null);
         var callCount = 0;
         _mockContext.Setup(x => x.Get())
                     .Returns(() =>
@@ -86,7 +91,7 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
         server.HeadlessClients.Should().BeEmpty();
         _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync("sess-1"), Times.Once);
         _mockOpSessionCaptureService.Verify(x => x.CaptureEndedAsync("sess-1"), Times.Once);
-        _mockContext.Verify(x => x.Replace(server), Times.Once);
+        _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
     }
 
     [Fact]

@@ -24,7 +24,7 @@ public class DevRunServiceTeardownTests
         var launcher = new Mock<IDevRunLauncher>();
         launcher.Setup(x => x.CleanUpPreviousRuns()).Callback(() => calls.Add("cleanup")).Returns(["C:/profiles/DevRun_abcdef01/x: locked"]);
         launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), null, 0))
-                .Returns(new SyntheticLaunchResult(4321, "profile", "mission"));
+                .Returns(new SyntheticLaunchResult(TestProcess.Launched(4321), "profile", "mission"));
         var gate = new Mock<IArmaSyntheticLaunchGate>();
         gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
         gate.Setup(x => x.Release())

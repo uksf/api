@@ -26,7 +26,7 @@ public class GameDataExportProcessLauncherModsTests : IDisposable
 
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => _captured = s)
-                              .Returns(new SyntheticLaunchResult(4242, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
     }
 
     public void Dispose()

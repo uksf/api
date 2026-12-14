@@ -5,11 +5,13 @@ using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core.Processes;
 using Xunit;
+using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
@@ -20,7 +22,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
 
     public GameServerProcessManagerGenerationTests()
     {
-        _processStart = OwnedProcesses.StartTimeOf(_process)!.Value;
+        _processStart = TestProcess.StartedAt(_process)!.Value;
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
     }
 
@@ -50,7 +52,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
         await Task.Delay(1000);
 
         current.ProcessId.Should().Be(_process.Id);
-        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
     }
 
     [Fact]
@@ -73,7 +75,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
     {
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer>());
 
-        var killed = await _sut.KillAllAsync();
+        var killed = await _sut.KillAllAsync(_sut.KillAllTargets());
 
         killed.Should().Be(0);
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
@@ -89,7 +91,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
         await _sut.RecordMissionSessionAsync(2303, "A", started: false, null, () => Task.CompletedTask);
 
         server.Status.CurrentMissionSessionId.Should().Be("B");
-        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
     }
 
     [Fact]

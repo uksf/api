@@ -14,6 +14,7 @@ using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Processes;
 using Xunit;
+using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Integration;
 
@@ -172,7 +173,7 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
             Name = name,
             ApiPort = port,
             ProcessId = process?.Id ?? 4242,
-            ProcessStartedAt = process is null ? null : OwnedProcesses.StartTimeOf(process),
+            ProcessStartedAt = process is null ? null : TestProcess.StartedAt(process),
             Status = status
         };
         await context.Add(server);

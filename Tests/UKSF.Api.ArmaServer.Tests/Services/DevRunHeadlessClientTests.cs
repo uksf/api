@@ -49,7 +49,7 @@ public class DevRunHeadlessClientTests : IDisposable
         SyntheticLaunchSpec captured = null;
         synthetic.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                  .Callback<SyntheticLaunchSpec>(spec => captured = spec)
-                 .Returns(new SyntheticLaunchResult(1, "p", "m"));
+                 .Returns(new SyntheticLaunchResult(TestProcess.Launched(1), "p", "m"));
 
         new DevRunLauncher(synthetic.Object, variables.Object).Launch("8c1f9d22-1234", "diag_log 1;", [], null, headlessClients);
         return captured;
@@ -132,13 +132,27 @@ public class DevRunHeadlessClientTests : IDisposable
         var launcher = new Mock<IDevRunLauncher>();
         launcher.Setup(x => x.CleanUpPreviousRuns()).Returns([]);
         launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>(), 2))
-                .Returns(new SyntheticLaunchResult(10, "p", "m", [new ProcessLaunch("exe", "hc1"), new ProcessLaunch("exe", "hc2")]));
+                .Returns(
+                    new SyntheticLaunchResult(
+                        TestProcess.Launched(10),
+                        "p",
+                        "m",
+                        UKSF.Api.ArmaServer.Telemetry.TelemetryLaunch.Without("s", "exe"),
+                        [new ProcessLaunch("exe", "hc1", "hc1"), new ProcessLaunch("exe", "hc2", "hc2")]
+                    )
+                );
         _processUtilities.Setup(x => x.LaunchManagedProcess("exe", "hc1", ProcessPriorityClass.Normal, It.IsAny<IReadOnlyDictionary<string, string>>()))
                          .Returns(11);
         _processUtilities.Setup(x => x.LaunchManagedProcess("exe", "hc2", ProcessPriorityClass.Normal, It.IsAny<IReadOnlyDictionary<string, string>>()))
                          .Returns(12);
         var serverAlive = true;
         _processUtilities.Setup(x => x.IsProcessAlive(10)).Returns(() => serverAlive);
+        var live = TestProcess.Sight(
+            TestProcess.Launched(10).Tracked,
+            new TrackedProcess(11, DateTime.UnixEpoch, "test-boot", 11),
+            new TrackedProcess(12, DateTime.UnixEpoch, "test-boot", 12)
+        );
+        _processUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Callback<int>(live.Exit).Returns((System.Diagnostics.Process)null);
         var released = new TaskCompletionSource();
         var gate = new Mock<IArmaSyntheticLaunchGate>();
         gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
@@ -171,12 +185,13 @@ public class DevRunHeadlessClientTests : IDisposable
             Times.Once
         );
 
+        live.Exit(10);
         serverAlive = false;
         await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        _processUtilities.Verify(x => x.FindProcessById(11), Times.Exactly(2));
-        _processUtilities.Verify(x => x.FindProcessById(12), Times.Exactly(2));
-        _processUtilities.Verify(x => x.FindProcessById(10), Times.Once);
+        _processUtilities.Verify(x => x.FindProcessById(11), Times.Once);
+        _processUtilities.Verify(x => x.FindProcessById(12), Times.Once);
+        _processUtilities.Verify(x => x.FindProcessById(10), Times.Never);
     }
 
     [Theory]

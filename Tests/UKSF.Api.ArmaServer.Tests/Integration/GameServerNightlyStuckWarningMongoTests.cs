@@ -13,6 +13,7 @@ using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
 using Xunit;
+using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Integration;
 
@@ -22,7 +23,7 @@ public sealed class GameServerNightlyStuckWarningMongoTests : GameServerMongoHar
     public async Task OldStuckLaunch_IsWarnedAndNotKilled()
     {
         var process = Process.GetCurrentProcess();
-        var started = OwnedProcesses.StartTimeOf(process)!.Value;
+        var started = TestProcess.StartedAt(process)!.Value;
         var context = CreateContext();
         var server = await Add(context, "StuckLaunch", 2331, process, new GameServerStatus { Launching = true, Running = false }, started);
         var processes = Owned(process);
@@ -44,7 +45,7 @@ public sealed class GameServerNightlyStuckWarningMongoTests : GameServerMongoHar
     public async Task OverdueSaving_WithOwnedLaunchAndNoSession_IsWarnedAndNotKilled()
     {
         var process = Process.GetCurrentProcess();
-        var started = OwnedProcesses.StartTimeOf(process)!.Value;
+        var started = TestProcess.StartedAt(process)!.Value;
         var now = started.AddMinutes(31);
         var context = CreateContext();
         var server = await Add(

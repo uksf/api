@@ -31,7 +31,7 @@ public class DevRunLauncherTests
         SyntheticLaunchSpec captured = null;
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
-                              .Returns(new SyntheticLaunchResult(9001, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(9001), "p", "m"));
 
         var modPath = Path.Combine(Path.GetTempPath(), "@cba_a3");
         Directory.CreateDirectory(modPath);

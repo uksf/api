@@ -13,6 +13,7 @@ using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Tests.Common;
 using Xunit;
+using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
@@ -45,7 +46,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         set["status.stopRequestedAt"].ToUniversalTime().Should().BeCloseTo(server.Status.StopRequestedAt!.Value, TimeSpan.FromMilliseconds(1));
         set["status.stopPhaseEnteredAt"].IsBsonNull.Should().BeTrue();
         set["status.killAllowedAt"].ToUniversalTime().Should().BeCloseTo(server.Status.KillAllowedAt!.Value, TimeSpan.FromMilliseconds(1));
-        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Once);
     }
 
@@ -58,13 +58,14 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
             Name = "Test",
             ApiPort = 2303,
             ProcessId = 1234,
-            ProcessStartedAt = OwnedProcesses.StartTimeOf(Process.GetCurrentProcess())!.Value,
+            ProcessStartedAt = TestProcess.StartedAt(Process.GetCurrentProcess())!.Value,
             Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "sess-1" }
         };
         _servers.Add(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns(Process.GetCurrentProcess());
         var httpClient = new HttpClient(new MockHttpMessageHandler(HttpStatusCode.OK));
         _mockHttpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(httpClient);
+        TestProcess.Sight(server.ServerProcess);
 
         await _sut.StopServerAsync(server);
 
@@ -116,7 +117,7 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         server.HeadlessClients.Select(x => x.ProcessId).Should().Contain(5001);
         server.Status.CurrentMissionSessionId.Should().Be("sess-1");
         _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync(It.IsAny<string>()), Times.Never);
-        _mockContext.Verify(x => x.Replace(server), Times.Once);
+        _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Once);
     }
 
@@ -161,7 +162,7 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
 
         server.Status.StopPhase.Should().Be(StopPhase.Saving);
         server.Status.StopPhaseEnteredAt.Should().Be(enteredAt);
-        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Never);
     }
 
@@ -232,7 +233,7 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         await _sut.HandleStopStoppingAsync(9999);
 
         _mockLogger.Verify(x => x.LogWarning(It.Is<string>(s => s.Contains("9999"))), Times.Once);
-        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
     }
 
     [Fact]
@@ -250,7 +251,7 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         await _sut.HandleStopDeliveringAsync(2303);
 
         server.Status.StopPhase.Should().Be(StopPhase.Delivering);
-        _mockContext.Verify(x => x.Replace(server), Times.Once);
+        _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
     }
 
     [Fact]
@@ -270,7 +271,7 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
 
         server.Status.StopPhase.Should().Be(StopPhase.Stopping);
         server.Status.StopPhaseEnteredAt.Should().Be(enteredAt);
-        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
     }
 
     [Fact]
@@ -288,6 +289,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         await _sut.HandleStopStoppingAsync(2303);
 
         server.Status.StopPhase.Should().Be(StopPhase.Stopping);
-        _mockContext.Verify(x => x.Replace(server), Times.Once);
+        _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
     }
 }

@@ -20,7 +20,7 @@ public class GameDataExportProcessLauncherTests
         SetupVariable("SERVER_COMMAND_PASSWORD", "testcmdpass");
 
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
-                              .Returns(new SyntheticLaunchResult(4242, "/profiles/GameDataExport", "/missions/GameDataExport.VR"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "/profiles/GameDataExport", "/missions/GameDataExport.VR"));
     }
 
     private static DomainVariableItem CreateVariable(string key, object item) => new() { Key = key, Item = item };
@@ -44,7 +44,7 @@ public class GameDataExportProcessLauncherTests
         SyntheticLaunchSpec captured = null;
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
-                              .Returns(new SyntheticLaunchResult(4242, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
         CreateSut().Launch("5.23.8");
 
@@ -60,7 +60,7 @@ public class GameDataExportProcessLauncherTests
         SyntheticLaunchSpec captured = null;
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
-                              .Returns(new SyntheticLaunchResult(4242, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
         CreateSut().Launch("5.23.8");
 
@@ -74,7 +74,7 @@ public class GameDataExportProcessLauncherTests
         SyntheticLaunchSpec captured = null;
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
-                              .Returns(new SyntheticLaunchResult(4242, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
         CreateSut().Launch("5.23.8");
 
@@ -87,7 +87,7 @@ public class GameDataExportProcessLauncherTests
         SyntheticLaunchSpec captured = null;
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
-                              .Returns(new SyntheticLaunchResult(4242, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
         CreateSut().Launch("5.23.8");
 
@@ -102,7 +102,7 @@ public class GameDataExportProcessLauncherTests
         SyntheticLaunchSpec captured = null;
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
-                              .Returns(new SyntheticLaunchResult(4242, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
         CreateSut().Launch("5.23.8");
 
@@ -119,7 +119,7 @@ public class GameDataExportProcessLauncherTests
         SyntheticLaunchSpec captured = null;
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
-                              .Returns(new SyntheticLaunchResult(4242, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
         CreateSut().Launch("5.23.8");
 
@@ -134,7 +134,7 @@ public class GameDataExportProcessLauncherTests
         SyntheticLaunchSpec captured = null;
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
-                              .Returns(new SyntheticLaunchResult(4242, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
         CreateSut().Launch("5.23.8");
 

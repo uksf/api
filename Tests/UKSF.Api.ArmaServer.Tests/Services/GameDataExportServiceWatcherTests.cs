@@ -232,7 +232,8 @@ public partial class GameDataExportServiceTests
         await File.WriteAllTextAsync(outFile, TruncatedConfig(2048));
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
         _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(true);
-        _processUtilities.Setup(x => x.FindProcessById(4242)).Returns((System.Diagnostics.Process)null);
+        var live = TestProcess.Sight(TestProcess.Launched(4242).Tracked);
+        _processUtilities.Setup(x => x.FindProcessById(4242)).Callback(() => live.Exit(4242)).Returns((System.Diagnostics.Process)null);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 100, timeoutSeconds: 1);
         sut.Trigger("5.23.9");
@@ -242,7 +243,7 @@ public partial class GameDataExportServiceTests
         persisted.Status.Should().Be(GameDataExportStatus.FailedTimeout);
         persisted.HasConfig.Should().BeFalse();
         File.Exists(Path.Combine(tempConfig, "config_5.23.9.cpp")).Should().BeFalse();
-        _processUtilities.Verify(x => x.FindProcessById(4242), Times.Exactly(2));
+        _processUtilities.Verify(x => x.FindProcessById(4242), Times.Once);
 
         try
         {

@@ -55,12 +55,13 @@ public sealed class TelemetryHttpTests : IAsyncLifetime
         var issued = await _client.PostAsync("/telemetry/runs/run/producers", new StringContent("{\"producerId\":7}", Encoding.UTF8, "application/json"));
         issued.StatusCode.Should().Be(HttpStatusCode.OK);
         var token = JsonDocument.Parse(await issued.Content.ReadAsStringAsync()).RootElement.GetProperty("token").GetString();
-        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("{}")));
+        var body = TestSegments.Sealed("run", 7, 1, "row");
+        var hash = TestSegments.Hash(body);
         using var request = new HttpRequestMessage(HttpMethod.Put, "/telemetry/runs/run/producers/7/segments/1");
         request.Headers.Add("Test-Remote", "1");
         request.Headers.Add("Authorization", $"Bearer {token}");
         request.Headers.Add("X-Uksf-Sha256", hash);
-        request.Content = new ByteArrayContent(Encoding.UTF8.GetBytes("{}"));
+        request.Content = new ByteArrayContent(body);
         var uploaded = await _client.SendAsync(request);
         uploaded.StatusCode.Should().Be(HttpStatusCode.OK);
         (await uploaded.Content.ReadAsStringAsync()).Should()
@@ -75,8 +76,8 @@ public sealed class TelemetryHttpTests : IAsyncLifetime
     [Fact]
     public async Task Segment_AcceptsNineMegabyteBody()
     {
-        var bytes = new byte[9 * 1024 * 1024];
-        bytes[0] = 42;
+        var bytes = TestSegments.SealedOfAtLeast("run", 7, 1, 9 * 1024 * 1024);
+        bytes.Length.Should().BeGreaterThan(9 * 1024 * 1024);
         using var request = new HttpRequestMessage(HttpMethod.Put, "/telemetry/runs/run/producers/7/segments/1");
         request.Headers.Add("X-Uksf-Sha256", Convert.ToHexStringLower(SHA256.HashData(bytes)));
         request.Content = new ByteArrayContent(bytes);

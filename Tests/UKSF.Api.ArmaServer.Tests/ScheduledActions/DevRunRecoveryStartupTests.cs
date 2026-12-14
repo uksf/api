@@ -73,7 +73,7 @@ public class DevRunRecoveryStartupTests
     }
 
     [Fact]
-    public async Task StartAsync_OpensOnlyTheProcessesRecordedOnRunningRecords()
+    public async Task StartAsync_OpensOnlyRecordedProcessesWhoseIdentityStillMatches()
     {
         var startedAt = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         _processUtilities.Setup(x => x.GetProcessesWithCommandLine("arma3server"))
@@ -93,10 +93,12 @@ public class DevRunRecoveryStartupTests
                     }
                 );
 
+        TestProcess.Sight(new TrackedProcess(123, startedAt), new TrackedProcess(124, startedAt.AddMinutes(-10)));
+
         await CreateSut().StartAsync(CancellationToken.None);
 
         _processUtilities.Verify(x => x.FindProcessById(123), Times.Once);
-        _processUtilities.Verify(x => x.FindProcessById(124), Times.Once);
+        _processUtilities.Verify(x => x.FindProcessById(124), Times.Never);
         _processUtilities.Verify(x => x.FindProcessById(789), Times.Never);
         _context.Verify(x => x.Update("id1", It.IsAny<Expression<Func<DomainDevRun, DevRunStatus>>>(), DevRunStatus.FailedLaunch), Times.Once);
     }
