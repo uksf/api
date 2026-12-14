@@ -14,12 +14,12 @@ public sealed class SyntheticRun
     private readonly string _owner;
     private readonly Lock _lock = new();
     private readonly List<TrackedProcess> _processes = [];
-    private readonly List<string> _units = [];
     private Task _ended;
     private int _spawning;
+    private int _spawned;
     private bool _closed;
 
-    private SyntheticRun(string runId, IArmaSyntheticLaunchGate gate, IProcessUtilities processUtilities, IUksfLogger logger, int pollMs, string owner)
+    public SyntheticRun(string runId, IArmaSyntheticLaunchGate gate, IProcessUtilities processUtilities, IUksfLogger logger, int pollMs, string owner)
     {
         RunId = runId;
         _gate = gate;
@@ -31,37 +31,7 @@ public sealed class SyntheticRun
 
     public string RunId { get; }
 
-    public static SyntheticAdmission TryBegin(
-        string runId,
-        string marker,
-        IArmaSyntheticLaunchGate gate,
-        IProcessUtilities processUtilities,
-        IUksfLogger logger,
-        int pollMs,
-        string owner,
-        out SyntheticRun run
-    )
-    {
-        var admission = gate.TryAcquire(runId, marker);
-        run = admission == SyntheticAdmission.Acquired ? new SyntheticRun(runId, gate, processUtilities, logger, pollMs, owner) : null;
-        return admission;
-    }
-
-    public static SyntheticRun Recovered(
-        string runId,
-        IEnumerable<TrackedProcess> processes,
-        IEnumerable<string> units,
-        IArmaSyntheticLaunchGate gate,
-        IProcessUtilities processUtilities,
-        IUksfLogger logger,
-        int pollMs
-    )
-    {
-        var run = new SyntheticRun(runId, gate, processUtilities, logger, pollMs, "Interrupted synthetic run");
-        run._processes.AddRange(processes.Where(x => x is not null));
-        run._units.AddRange(units);
-        return run;
-    }
+    public SyntheticAdmission Begin(Func<string, LaunchedProcess> startMain) => _gate.TryAcquire(RunId, () => TrySpawn(startMain));
 
     public bool IsClosed
     {
@@ -76,6 +46,14 @@ public sealed class SyntheticRun
         lock (_lock) _closed = true;
     }
 
+    internal bool Ending
+    {
+        get
+        {
+            lock (_lock) return _ended is not null;
+        }
+    }
+
     public IReadOnlyList<TrackedProcess> Processes
     {
         get
@@ -84,38 +62,34 @@ public sealed class SyntheticRun
         }
     }
 
-    public IReadOnlyList<string> Units
-    {
-        get
-        {
-            lock (_lock) return [.. _units];
-        }
-    }
+    public bool MainExited =>
+        _gate.Units is { } units ? units.MainState == LaunchUnitState.Gone : OwnedProcesses.Probe(Processes.FirstOrDefault()) == OwnedProcessState.Gone;
 
     public bool TrySpawn(Func<string, LaunchedProcess> start)
     {
+        int index;
         lock (_lock)
         {
             if (_closed) return false;
             _spawning++;
+            index = _spawned++;
         }
 
         try
         {
-            var unit = _processUtilities.Units?.NewSyntheticUnit(DateTime.Now);
-            if (unit is not null)
+            var units = _gate.Units;
+            if (units is null)
             {
-                _gate.HoldUnit(RunId, unit);
-                lock (_lock) _units.Add(unit);
+                if (OwnedProcesses.Held(start(null)) is { } held)
+                {
+                    lock (_lock) _processes.Add(held);
+                }
+
+                return true;
             }
 
-            var held = OwnedProcesses.Held(start(unit));
-            if (held is not null)
-            {
-                lock (_lock) _processes.Add(held);
-                _gate.Register(RunId, held);
-            }
-
+            if (index > 0 && !units.MainActive) return false;
+            start(index == 0 ? units.Main : units.HeadlessClient(index - 1));
             return true;
         }
         finally
@@ -144,12 +118,17 @@ public sealed class SyntheticRun
     private async Task ReleaseWhenGoneAsync(Func<Task> afterExit)
     {
         while (Spawning) await Task.Delay(_pollMs);
-        var processes = Processes;
-        var units = Units;
-        Signal(processes);
-        Stop(units);
-        await OwnedProcesses.WaitUntilGoneAsync(processes, _pollMs, _logger, _owner);
-        await WaitUntilUnitsGoneAsync(units);
+        if (_gate.Units is { } units)
+        {
+            await units.StopOwnAsync(_pollMs, _logger, _owner);
+        }
+        else
+        {
+            var processes = Processes;
+            Signal(processes);
+            await OwnedProcesses.WaitUntilGoneAsync(processes, _pollMs, _logger, _owner);
+        }
+
         try
         {
             if (afterExit is not null) await afterExit();
@@ -159,37 +138,7 @@ public sealed class SyntheticRun
             _logger.LogError(exception);
         }
 
-        await _gate.ReleaseAsync(RunId);
-    }
-
-    private void Stop(IEnumerable<string> units)
-    {
-        foreach (var unit in units)
-        {
-            try
-            {
-                _processUtilities.Units.Stop(unit);
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(exception);
-            }
-        }
-    }
-
-    private async Task WaitUntilUnitsGoneAsync(IReadOnlyList<string> units)
-    {
-        var warned = false;
-        while (!units.All(unit => _processUtilities.Units?.Query(unit) == LaunchUnitState.Gone))
-        {
-            if (!warned)
-            {
-                _logger.LogWarning($"{_owner} units {string.Join(", ", units)} are not proven stopped; the launch slot stays held until they are");
-                warned = true;
-            }
-
-            await Task.Delay(_pollMs);
-        }
+        _gate.Release(RunId);
     }
 
     private void Signal(IEnumerable<TrackedProcess> processes)

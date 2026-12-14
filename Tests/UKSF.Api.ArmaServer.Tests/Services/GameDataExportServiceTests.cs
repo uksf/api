@@ -36,7 +36,13 @@ public partial class GameDataExportServiceTests : IDisposable
                 .Callback<DomainGameDataExport>(record => _persistedRecords.Add(record))
                 .Returns(Task.CompletedTask);
 
-        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Acquired);
+        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<Action>()))
+             .Returns((string _, Action launch) =>
+                 {
+                     launch();
+                     return SyntheticAdmission.Acquired;
+                 }
+             );
         OwnedProcesses.SightingReader.Value = processId => _alive.TryGetValue(processId, out var alive) && alive()
             ? new ProcessSighting(ProcessSight.Present, DateTime.UnixEpoch, "test-boot", -1)
             : new ProcessSighting(ProcessSight.Absent);
@@ -129,7 +135,7 @@ public partial class GameDataExportServiceTests : IDisposable
     [Fact]
     public void Trigger_returns_AlreadyRunning_when_gate_is_held()
     {
-        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Busy);
+        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<Action>())).Returns(SyntheticAdmission.Busy);
         _gate.SetupGet(x => x.CurrentRunId).Returns("active-run");
 
         var sut = CreateSut();
@@ -146,13 +152,14 @@ public partial class GameDataExportServiceTests : IDisposable
     {
         var capturedRunId = "";
         var callCount = 0;
-        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>()))
-             .Returns((string id, string _) =>
+        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<Action>()))
+             .Returns((string id, Action launch) =>
                  {
                      callCount++;
                      if (callCount == 1)
                      {
                          capturedRunId = id;
+                         launch();
                          return SyntheticAdmission.Acquired;
                      }
 

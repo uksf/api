@@ -153,8 +153,14 @@ public class DevRunHeadlessClientTests : IDisposable
         _processUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Callback<int>(live.Exit).Returns((System.Diagnostics.Process)null);
         var released = new TaskCompletionSource();
         var gate = new Mock<IArmaSyntheticLaunchGate>();
-        gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Acquired);
-        gate.Setup(x => x.ReleaseAsync(It.IsAny<string>())).Callback(() => released.TrySetResult());
+        gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<Action>()))
+            .Returns((string _, Action launch) =>
+                {
+                    launch();
+                    return SyntheticAdmission.Acquired;
+                }
+            );
+        gate.Setup(x => x.Release(It.IsAny<string>())).Callback(() => released.TrySetResult());
         var context = new Mock<IDevRunsContext>();
         context.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(new DomainDevRun { Id = "id", Status = DevRunStatus.Running });

@@ -35,6 +35,14 @@ public sealed class TelemetryLaunch
     {
         var environment = SpoolRoot is null ? null : new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = SpoolRoot };
         var decorated = Decorate(arguments, slot);
+        if (SpoolRoot is not null && processes.Units is { Available: true } units)
+        {
+            unit ??= LaunchUnits.NewUnit(DateTime.Now);
+            _service.Launches.Save(NewRecord(slot, unit));
+            var unitProcessId = units.Launch(unit, executable, decorated, priority, DateTime.Now, environment);
+            return new LaunchedProcess(unitProcessId, OwnedProcesses.Track(unitProcessId));
+        }
+
         var processId = unit is null
             ? processes.LaunchManagedProcess(executable, decorated, priority, environment)
             : processes.Units.Launch(unit, executable, decorated, priority, DateTime.Now, environment);
@@ -46,25 +54,28 @@ public sealed class TelemetryLaunch
     private string Decorate(string arguments, string slot) =>
         SpoolRoot is null ? arguments : $"{arguments} -uksfTelemetryServer={_serverId} -uksfTelemetrySlot={slot} -uksfTelemetryLaunch={_launchId}";
 
+    private TelemetryLaunchRecord NewRecord(string slot, string unit = null) =>
+        new()
+        {
+            ServerId = _serverId,
+            LaunchId = _launchId,
+            Slot = slot,
+            Unit = unit,
+            SpoolRoot = SpoolRoot
+        };
+
     private void Record(string slot, int processId, TrackedProcess tracked)
     {
         if (SpoolRoot is null) return;
         try
         {
             if (tracked is null) throw new InvalidOperationException($"process {processId} could not be identified");
-            _service.Launches.Save(
-                new TelemetryLaunchRecord
-                {
-                    ServerId = _serverId,
-                    LaunchId = _launchId,
-                    Slot = slot,
-                    ProcessId = tracked.ProcessId,
-                    StartedAt = tracked.StartedAt,
-                    BootId = tracked.BootId,
-                    StartTicks = tracked.StartTicks,
-                    SpoolRoot = SpoolRoot
-                }
-            );
+            var record = NewRecord(slot);
+            record.ProcessId = tracked.ProcessId;
+            record.StartedAt = tracked.StartedAt;
+            record.BootId = tracked.BootId;
+            record.StartTicks = tracked.StartTicks;
+            _service.Launches.Save(record);
         }
         catch (Exception exception)
         {

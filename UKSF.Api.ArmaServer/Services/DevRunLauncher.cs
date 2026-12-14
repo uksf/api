@@ -63,7 +63,7 @@ public class DevRunLauncher(ISyntheticServerLauncher syntheticLauncher, IVariabl
         return syntheticLauncher.Launch(spec);
     }
 
-    public const string ProfilePrefix = "DevRun_";
+    private const string ProfilePrefix = "DevRun_";
 
     public static string ProfileName(string runId) => ProfilePrefix + (runId.Length >= 8 ? runId[..8] : runId);
 

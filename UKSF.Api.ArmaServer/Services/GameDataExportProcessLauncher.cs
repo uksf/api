@@ -14,7 +14,7 @@ public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLau
     private const int GamePort = 3302;
     private const int ApiPort = SyntheticApiPorts.GameDataExport;
 
-    public const string ProfilePrefix = "GameDataExport_";
+    private const string ProfilePrefix = "GameDataExport_";
 
     public static string ProfileName(string runId) => ProfilePrefix + (runId.Length >= 8 ? runId[..8] : runId);
 

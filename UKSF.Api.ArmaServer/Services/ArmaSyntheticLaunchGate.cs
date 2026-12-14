@@ -1,118 +1,110 @@
-using UKSF.Api.ArmaServer.DataContext;
-using UKSF.Api.ArmaServer.Models;
+using Microsoft.Extensions.Options;
 using UKSF.Api.Core;
+using UKSF.Api.Core.Configuration;
+using UKSF.Api.Core.Processes;
 
 namespace UKSF.Api.ArmaServer.Services;
 
 public sealed class ArmaSyntheticLaunchGate : IArmaSyntheticLaunchGate
 {
-    private const int DefaultRetryMs = 2000;
+    private static readonly TimeSpan HostLockWait = TimeSpan.FromSeconds(10);
 
-    private readonly ISyntheticOccupancyContext _occupancy;
+    private readonly string _hostLockPath;
+    private readonly TimeSpan _hostLockWait;
     private readonly IUksfLogger _logger;
-    private readonly int _retryMs;
     private readonly Lock _lock = new();
     private bool _open;
-    private DomainSyntheticOccupancy _held;
+    private string _held;
 
-    public ArmaSyntheticLaunchGate(ISyntheticOccupancyContext occupancy, IUksfLogger logger) : this(occupancy, logger, DefaultRetryMs) { }
+    public ArmaSyntheticLaunchGate(IProcessUtilities processUtilities, IOptions<AppSettings> options, IUksfLogger logger) : this(
+        processUtilities.Units,
+        options.Value.Environment,
+        options.Value.SyntheticLockPath,
+        HostLockWait,
+        logger
+    ) { }
 
-    internal ArmaSyntheticLaunchGate(ISyntheticOccupancyContext occupancy, IUksfLogger logger, int retryMs)
+    internal ArmaSyntheticLaunchGate(LaunchUnits units, string environment, string hostLockPath, TimeSpan hostLockWait, IUksfLogger logger)
     {
-        _occupancy = occupancy;
+        Units = units is null ? null : new SyntheticUnits(units, environment);
+        _hostLockPath = hostLockPath;
+        _hostLockWait = hostLockWait;
         _logger = logger;
-        _retryMs = retryMs;
     }
+
+    public SyntheticUnits Units { get; }
 
     public string CurrentRunId
     {
         get
         {
-            lock (_lock) return _held?.RunId;
+            lock (_lock) return _held;
         }
     }
 
-    public SyntheticAdmission TryAcquire(string runId, string marker)
+    public SyntheticAdmission TryAcquire(string runId, Action launchMain)
     {
         lock (_lock)
         {
             if (!_open) return SyntheticAdmission.Unavailable;
             if (_held is not null) return SyntheticAdmission.Busy;
-
-            var record = new DomainSyntheticOccupancy { RunId = runId, Marker = marker };
-            try
+            if (Units is null) return Admit(runId, launchMain);
+            if (!Units.Available)
             {
-                _occupancy.Add(record).GetAwaiter().GetResult();
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(exception);
+                _logger.LogWarning("Synthetic launches need the uksf-arma@ unit template, which is not installed");
                 return SyntheticAdmission.Unavailable;
             }
 
-            _held = record;
-            return SyntheticAdmission.Acquired;
+            using var hostLock = TakeHostLock();
+            if (hostLock is null) return SyntheticAdmission.Unavailable;
+
+            return Units.LiveOnHost() switch
+            {
+                null           => SyntheticAdmission.Unavailable,
+                { Count: > 0 } => SyntheticAdmission.Busy,
+                _              => Admit(runId, launchMain)
+            };
         }
     }
 
-    public void HoldUnit(string runId, string unit)
+    public void Release(string runId)
     {
         lock (_lock)
         {
-            if (_held?.RunId != runId) throw new InvalidOperationException($"Synthetic run {runId} does not hold the launch slot");
-
-            _occupancy.Update(_held.Id, x => x.Units, [.. _held.Units, unit]).GetAwaiter().GetResult();
-            _held.Units.Add(unit);
-        }
-    }
-
-    public void Register(string runId, TrackedProcess process)
-    {
-        lock (_lock)
-        {
-            if (_held?.RunId != runId) return;
-
-            _held.Processes.Add(process);
-            try
-            {
-                _occupancy.Update(_held.Id, x => x.Processes, [.. _held.Processes]).GetAwaiter().GetResult();
-            }
-            catch (Exception exception)
-            {
-                _logger.LogError(exception);
-            }
-        }
-    }
-
-    public async Task ReleaseAsync(string runId)
-    {
-        var logged = false;
-        await SyntheticBackoff.UntilAsync(
-            async () =>
-            {
-                try
-                {
-                    await _occupancy.DeleteMany(x => x.RunId == runId);
-                    return true;
-                }
-                catch (Exception exception)
-                {
-                    if (!logged) _logger.LogError(exception);
-                    logged = true;
-                    return false;
-                }
-            },
-            _retryMs
-        );
-
-        lock (_lock)
-        {
-            if (_held?.RunId == runId) _held = null;
+            if (_held == runId) _held = null;
         }
     }
 
     public void Open()
     {
         lock (_lock) _open = true;
+    }
+
+    private SyntheticAdmission Admit(string runId, Action launchMain)
+    {
+        _held = runId;
+        launchMain();
+        return SyntheticAdmission.Acquired;
+    }
+
+    private FileStream TakeHostLock()
+    {
+        var deadline = DateTime.UtcNow + _hostLockWait;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(_hostLockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (DateTime.UtcNow < deadline && File.Exists(_hostLockPath))
+            {
+                Thread.Sleep(50);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogError($"Synthetic host lock {_hostLockPath} could not be taken", exception);
+                return null;
+            }
+        }
     }
 }

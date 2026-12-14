@@ -13,18 +13,14 @@ public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, s
 {
     private const string Template = "uksf-arma@";
     private const string Suffix = ".service";
-    private const string SyntheticPrefix = Template + "synthetic-";
 
     public static LaunchUnits System { get; } = new(RunSystemctl, "/run/uksf-arma");
 
     public bool Available => Directory.Exists(specDirectory);
 
-    public static string NewUnit(DateTime now) => Template + LinuxProcesses.UnitInstance(now, Guid.NewGuid()) + Suffix;
+    public static string NewUnit(DateTime now) => Named(LinuxProcesses.UnitInstance(now, Guid.NewGuid()));
 
-    public string NewSyntheticUnit(DateTime now) =>
-        Available
-            ? SyntheticPrefix + LinuxProcesses.UnitInstance(now, Guid.NewGuid()) + Suffix
-            : throw new InvalidOperationException($"Synthetic launches need the {Template} unit template, but {specDirectory} does not exist");
+    public static string Named(string instance) => Template + instance + Suffix;
 
     public int Launch(
         string unit,
@@ -47,21 +43,9 @@ public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, s
 
     public LaunchUnitState Query(string unit)
     {
-        string output;
-        try
-        {
-            output = systemctl(["show", "-p", "LoadState,ActiveState,Job", unit]);
-        }
-        catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or IOException)
-        {
-            return LaunchUnitState.Unknown;
-        }
-
-        var properties = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                               .Select(line => line.Split('=', 2))
-                               .Where(pair => pair.Length == 2)
-                               .ToDictionary(pair => pair[0], pair => pair[1]);
-        if (!properties.TryGetValue("LoadState", out var load) ||
+        var properties = Properties(unit);
+        if (properties is null ||
+            !properties.TryGetValue("LoadState", out var load) ||
             !properties.TryGetValue("ActiveState", out var active) ||
             !properties.TryGetValue("Job", out var job) ||
             load.Length == 0)
@@ -82,20 +66,34 @@ public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, s
         };
     }
 
+    public bool IsActive(string unit) =>
+        Properties(unit) is { } properties &&
+        properties.GetValueOrDefault("ActiveState") == "active" &&
+        properties.TryGetValue("Job", out var job) &&
+        job.Length == 0;
+
     public void Stop(string unit) => systemctl(["stop", "--no-block", unit]);
 
-    public IReadOnlyList<string> RunningSynthetic()
-    {
-        if (!Available)
-        {
-            return [];
-        }
+    public IReadOnlyList<string> List(string instancePattern) =>
+        systemctl(["list-units", "--all", "--plain", "--no-legend", "--no-pager", Named(instancePattern)])
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split(' ', 2)[0])
+            .ToList();
 
-        return systemctl(["list-units", SyntheticPrefix + "*", "--plain", "--no-legend", "--no-pager"])
-               .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-               .Select(line => line.Split(' ', 2)[0])
-               .Where(unit => unit.StartsWith(SyntheticPrefix, StringComparison.Ordinal) && unit.EndsWith(Suffix, StringComparison.Ordinal))
-               .ToList();
+    private Dictionary<string, string> Properties(string unit)
+    {
+        try
+        {
+            return systemctl(["show", "-p", "LoadState,ActiveState,Job", unit])
+                   .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                   .Select(line => line.Split('=', 2))
+                   .Where(pair => pair.Length == 2)
+                   .ToDictionary(pair => pair[0], pair => pair[1]);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or TimeoutException or IOException)
+        {
+            return null;
+        }
     }
 
     private string SpecPath(string unit) => Path.Combine(specDirectory, unit[Template.Length..^Suffix.Length]);

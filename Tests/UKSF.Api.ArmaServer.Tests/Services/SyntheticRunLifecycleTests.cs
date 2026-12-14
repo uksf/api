@@ -13,8 +13,10 @@ using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public sealed class SyntheticRunLifecycleTests : SyntheticRestartFixture
+public sealed class SyntheticRunLifecycleTests : SyntheticSlotFixture
 {
+    private static readonly TrackedProcess Export = new(4242, DateTime.UnixEpoch, "test-boot", 420);
+
     [Fact]
     public async Task TimedOutExport_CopiesOnlyAfterExitAndHoldsTheSlotUntilItsTerminalWriteFinishes()
     {
@@ -48,55 +50,5 @@ public sealed class SyntheticRunLifecycleTests : SyntheticRestartFixture
 
         Sight(4242, ProcessSight.Absent);
         await WaitForRelease();
-    }
-
-    [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 0)]
-    public async Task InterruptedDevRunWithASurvivingHeadlessClient_RefusesBothTriggersUntilTheClientIsGone(bool readable, int signals)
-    {
-        DevRunLaunches();
-        var sut = DevRuns();
-        var runId = sut.Trigger("diag_log 1;", [], null).RunId;
-        await sut.AppendLogAsync(runId, DevRunLauncher.MissionRunningLogLine);
-        StopApi();
-        Exit(Dedicated.ProcessId);
-        Live(HeadlessClient, DevRunCommandLine(runId, "hc1"), readable ? ProcessSight.Present : ProcessSight.Unreadable);
-
-        var api = await RestartAsync();
-
-        await ExpectRefusedUntilExit(api, HeadlessClient.ProcessId);
-        api.Processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Exactly(signals));
-        _devRuns.Verify(x => x.Update("id", It.IsAny<Expression<Func<DomainDevRun, DevRunStatus>>>(), DevRunStatus.FailedLaunch), Times.Once);
-    }
-
-    [Theory]
-    [InlineData(true, 1)]
-    [InlineData(false, 0)]
-    public async Task InterruptedExportWithASurvivingProcess_RefusesBothTriggersUntilItIsGone(bool readable, int signals)
-    {
-        var record = new DomainGameDataExport { ModpackVersion = "5.0.0", Status = GameDataExportStatus.Running };
-        _exports.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameDataExport, bool>>())).Returns(record);
-        ExportLaunches();
-        Exports().Trigger("5.0.0");
-        StopApi();
-        Live(Export, ExportCommandLine(FirstRunId), readable ? ProcessSight.Present : ProcessSight.Unreadable);
-
-        var api = await RestartAsync();
-
-        await RecoveryHoldsSurvivors(api);
-        record.Status.Should().Be(GameDataExportStatus.Running);
-        await ExpectRefusedUntilExit(api, Export.ProcessId);
-        api.Processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Exactly(signals));
-        record.Status.Should().Be(GameDataExportStatus.FailedLaunch);
-    }
-
-    [Fact]
-    public async Task NoOccupancyRecord_OpensTheGateWithoutSignalling()
-    {
-        var api = await RestartAsync();
-
-        await WaitUntilAsync(() => ExportTrigger(api) == TriggerOutcome.Started);
-        api.Processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 }

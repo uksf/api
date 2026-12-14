@@ -1,72 +1,111 @@
 using System;
-using System.Threading.Tasks;
+using System.IO;
 using FluentAssertions;
 using Moq;
-using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
+using UKSF.Api.Core.Processes;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public class ArmaSyntheticLaunchGateTests
+public sealed class ArmaSyntheticLaunchGateTests : IDisposable
 {
-    private readonly OccupancyStore _store = new();
+    private const string OtherMain = "uksf-arma@synthetic-development-main.service";
+    private readonly FakeSystemctl _systemctl = new();
+    private readonly TempDirectory _temp = new("uksf-synthetic-gate");
+    private int _launches;
 
-    private ArmaSyntheticLaunchGate Gate(OccupancyStore.OccupancyView view = null) => new((view ?? _store.View()).Context, new Mock<IUksfLogger>().Object, 20);
+    public void Dispose()
+    {
+        _systemctl.Dispose();
+        _temp.Dispose();
+    }
+
+    private ArmaSyntheticLaunchGate Gate(LaunchUnits units, bool open = true)
+    {
+        var gate = new ArmaSyntheticLaunchGate(
+            units,
+            "Production",
+            _temp.Combine("synthetic.lock"),
+            TimeSpan.FromMilliseconds(100),
+            new Mock<IUksfLogger>().Object
+        );
+        if (open) gate.Open();
+        return gate;
+    }
+
+    private SyntheticAdmission Acquire(ArmaSyntheticLaunchGate gate, string runId) => gate.TryAcquire(runId, () => _launches++);
 
     [Fact]
-    public void A_gate_that_was_never_opened_refuses_without_writing_a_record()
+    public void AGateThatWasNeverOpened_RefusesWithoutLaunching()
     {
-        var gate = Gate();
+        Acquire(Gate(_systemctl.Units, false), "run-A").Should().Be(SyntheticAdmission.Unavailable);
 
-        gate.TryAcquire("run-A", "DevRun_A").Should().Be(SyntheticAdmission.Unavailable);
-
-        gate.CurrentRunId.Should().BeNull();
-        _store.Records.Should().BeEmpty();
+        _launches.Should().Be(0);
     }
 
     [Fact]
-    public async Task The_record_holds_the_marker_before_any_spawn_and_each_registered_process_until_release()
+    public void WithoutUnits_AdmitsOneRunAtATimeUntilItIsReleased()
     {
-        var gate = Gate();
-        gate.Open();
-        var process = new TrackedProcess(10, DateTime.UnixEpoch, "boot", 100);
+        var gate = Gate(null);
 
-        gate.TryAcquire("run-A", "DevRun_A").Should().Be(SyntheticAdmission.Acquired);
-        _store.Records.Should()
-              .BeEquivalentTo(
-                  [
-                      new
-                      {
-                          RunId = "run-A",
-                          Marker = "DevRun_A",
-                          Processes = Array.Empty<TrackedProcess>()
-                      }
-                  ]
-              );
-        gate.TryAcquire("run-B", "DevRun_B").Should().Be(SyntheticAdmission.Busy);
+        Acquire(gate, "run-A").Should().Be(SyntheticAdmission.Acquired);
+        Acquire(gate, "run-B").Should().Be(SyntheticAdmission.Busy);
         gate.CurrentRunId.Should().Be("run-A");
+        gate.Release("run-B");
+        gate.CurrentRunId.Should().Be("run-A");
+        gate.Release("run-A");
 
-        gate.Register("run-A", process);
-        _store.Records.Should().BeEquivalentTo([new { RunId = "run-A", Processes = new[] { process } }]);
+        Acquire(gate, "run-B").Should().Be(SyntheticAdmission.Acquired);
+        _launches.Should().Be(2);
+    }
 
-        await gate.ReleaseAsync("run-A");
-        _store.Records.Should().BeEmpty();
-        gate.TryAcquire("run-B", "DevRun_B").Should().Be(SyntheticAdmission.Acquired);
-        gate.CurrentRunId.Should().Be("run-B");
+    [Theory]
+    [InlineData(FakeUnitState.Queued, SyntheticAdmission.Busy)]
+    [InlineData(FakeUnitState.Activating, SyntheticAdmission.Busy)]
+    [InlineData(FakeUnitState.Active, SyntheticAdmission.Busy)]
+    [InlineData(FakeUnitState.Inactive, SyntheticAdmission.Acquired)]
+    [InlineData(FakeUnitState.Failed, SyntheticAdmission.Acquired)]
+    [InlineData(FakeUnitState.QueryError, SyntheticAdmission.Unavailable)]
+    public void ASyntheticUnitAnywhereOnTheHost_DecidesAdmissionByItsStateAndJob(FakeUnitState state, SyntheticAdmission expected)
+    {
+        _systemctl.Set(OtherMain, state);
+
+        Acquire(Gate(_systemctl.Units), "run-A").Should().Be(expected);
+
+        _launches.Should().Be(expected == SyntheticAdmission.Acquired ? 1 : 0);
     }
 
     [Fact]
-    public void A_failed_record_write_refuses_the_trigger_and_leaves_the_gate_free()
+    public void AUnitListThatCannotBeRead_RefusesWithoutLaunching()
     {
-        var view = _store.View();
-        var gate = Gate(view);
-        gate.Open();
-        view.Stop();
+        _systemctl.ListFails = true;
 
-        gate.TryAcquire("run-A", "DevRun_A").Should().Be(SyntheticAdmission.Unavailable);
+        Acquire(Gate(_systemctl.Units), "run-A").Should().Be(SyntheticAdmission.Unavailable);
 
-        gate.CurrentRunId.Should().BeNull();
+        _launches.Should().Be(0);
+    }
+
+    [Fact]
+    public void WithoutTheUnitTemplate_RefusesWithoutCallingSystemctl()
+    {
+        var units = new LaunchUnits(_ => throw new InvalidOperationException("must not run"), Path.Combine(_temp, "missing"));
+
+        Acquire(Gate(units), "run-A").Should().Be(SyntheticAdmission.Unavailable);
+
+        _launches.Should().Be(0);
+    }
+
+    [Fact]
+    public void ALaunchThatThrows_KeepsTheRunHeldForItsTeardown()
+    {
+        var gate = Gate(_systemctl.Units);
+
+        FluentActions.Invoking(() => gate.TryAcquire("run-A", () => throw new TimeoutException())).Should().Throw<TimeoutException>();
+
+        gate.CurrentRunId.Should().Be("run-A");
+        Acquire(gate, "run-B").Should().Be(SyntheticAdmission.Busy);
     }
 }

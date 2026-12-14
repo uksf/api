@@ -8,6 +8,7 @@ public class AppSettings
     public string ApiUrl { get; set; }
     public string RedirectUrl { get; set; }
     public string RedirectApiUrl { get; set; }
+    public string SyntheticLockPath { get; set; } = "/run/uksf-arma/synthetic.lock";
     public WebConfig Web { get; set; } = new();
     public PasskeysConfig Passkeys { get; set; } = new();
     public EmailsConfig Emails { get; set; } = new();

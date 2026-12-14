@@ -1,4 +1,5 @@
 using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core.Processes;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
@@ -45,6 +46,9 @@ internal static class TelemetryPendingCopy
         }
     }
 
+    private static bool Exited(TelemetryService service, TelemetryLaunchRecord record) =>
+        record.Unit is null ? OwnedProcesses.Probe(record.Identity) == OwnedProcessState.Gone : service.Units?.Query(record.Unit) == LaunchUnitState.Gone;
+
     private static Action<string> Warn(TelemetryService service) => message => service.Logger?.LogWarning(message);
 
     private static async Task<bool> CopyOne(
@@ -61,7 +65,7 @@ internal static class TelemetryPendingCopy
             return false;
         }
 
-        if (OwnedProcesses.Probe(record.Identity) != OwnedProcessState.Gone) return false;
+        if (!Exited(service, record)) return false;
         if (record.ExitSeenAt is null)
         {
             record.ExitSeenAt = service.Clock.GetUtcNow().UtcDateTime;

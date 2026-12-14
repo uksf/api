@@ -22,7 +22,7 @@ public sealed class LaunchUnitsTests : IDisposable
 
     private string Launch(string profile = "DevRun_ab")
     {
-        var unit = _systemctl.Units.NewSyntheticUnit(Now);
+        var unit = LaunchUnits.Named("synthetic-production-main");
         _systemctl.Units.Launch(unit, _server.Combine("arma3server_x64"), $"-profiles={_server.Combine(profile)}", ProcessPriorityClass.Normal, Now);
         return unit;
     }
@@ -99,33 +99,42 @@ public sealed class LaunchUnitsTests : IDisposable
     }
 
     [Fact]
-    public void NewSyntheticUnit_IsANameThePolkitRuleAllowsUnderTheSyntheticPrefix()
+    public void List_ReturnsEveryMatchingUnitWhateverItsStateOrJobColumn()
     {
-        _systemctl.Units.NewSyntheticUnit(Now).Should().MatchRegex("^uksf-arma@synthetic-20261110170509042-[0-9a-f]{8}\\.service$");
-    }
-
-    [Fact]
-    public void NewSyntheticUnit_WithoutTheTemplateDirectory_RefusesWithOneClearError()
-    {
-        var units = new LaunchUnits(_ => throw new InvalidOperationException("must not run"), Path.Combine(_server, "missing"));
-
-        units.Available.Should().BeFalse();
-        FluentActions.Invoking(() => units.NewSyntheticUnit(Now))
-                     .Should()
-                     .Throw<InvalidOperationException>()
-                     .WithMessage("*uksf-arma@ unit template*does not exist");
-    }
-
-    [Fact]
-    public void RunningSynthetic_ListsLiveSyntheticUnitsByNameWithoutReadingTheirSpec()
-    {
-        var running = Launch("DevRun_ab");
-        var stopped = Launch("GameDataExport_cd");
-        _systemctl.Set(stopped, FakeUnitState.Inactive);
+        _systemctl.Set("uksf-arma@synthetic-production-main.service", FakeUnitState.Queued);
+        _systemctl.Set("uksf-arma@synthetic-production-hc0.service", FakeUnitState.Failed);
+        _systemctl.Set("uksf-arma@synthetic-development-main.service", FakeUnitState.Activating);
         _systemctl.Set("uksf-arma@20261110170509042-01234567.service", FakeUnitState.Active);
-        _systemctl.Set("uksf-arma@synthetic-queued.service", FakeUnitState.Queued);
 
-        Directory.GetFiles(_systemctl.SpecDirectory).Should().BeEmpty();
-        _systemctl.Units.RunningSynthetic().Should().BeEquivalentTo([running, "uksf-arma@synthetic-queued.service"]);
+        _systemctl.Units.List("synthetic-production-*")
+                  .Should()
+                  .BeEquivalentTo(["uksf-arma@synthetic-production-main.service", "uksf-arma@synthetic-production-hc0.service"]);
+        _systemctl.Units.List("synthetic-*").Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void List_ParsesTheUnitNameFromRealSystemctlOutputWithAJobColumn()
+    {
+        var output = """
+                     uksf-arma@synthetic-a-main.service  loaded active   running       fix8 probe synthetic-a-main
+                     uksf-arma@synthetic-x-queued.service loaded inactive dead    start fix8 probe synthetic-x-queued
+                     """;
+
+        new LaunchUnits(_ => output, _systemctl.SpecDirectory).List("synthetic-*")
+                                                              .Should()
+                                                              .Equal("uksf-arma@synthetic-a-main.service", "uksf-arma@synthetic-x-queued.service");
+    }
+
+    [Theory]
+    [InlineData(FakeUnitState.Active, true)]
+    [InlineData(FakeUnitState.Activating, false)]
+    [InlineData(FakeUnitState.Queued, false)]
+    [InlineData(FakeUnitState.Failed, false)]
+    [InlineData(FakeUnitState.QueryError, false)]
+    public void IsActive_OnlyForAnActiveUnitWithNoJob(FakeUnitState state, bool expected)
+    {
+        _systemctl.Set("uksf-arma@x.service", state);
+
+        _systemctl.Units.IsActive("uksf-arma@x.service").Should().Be(expected);
     }
 }

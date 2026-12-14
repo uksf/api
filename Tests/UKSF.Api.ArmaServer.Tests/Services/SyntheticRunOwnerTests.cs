@@ -52,6 +52,21 @@ public sealed class SyntheticRunOwnerTests : SyntheticSlotFixture
         return (spawning, resume);
     }
 
+    private async Task TeardownWaitsOnTheSpawn(DevRunService sut, string runId)
+    {
+        var run = sut.RunOf(runId);
+        await WaitUntilAsync(() => run.Ending);
+        var heldSince = DateTime.UtcNow;
+        while (DateTime.UtcNow - heldSince < TimeSpan.FromMilliseconds(400))
+        {
+            sut.Trigger(Sqf, [], null).Outcome.Should().Be(DevRunTriggerOutcome.AlreadyRunning);
+            Exports().Trigger("5.0.0").Outcome.Should().Be(TriggerOutcome.AlreadyRunning);
+            await Task.Delay(20);
+        }
+
+        sut.RunOf(runId).Should().BeSameAs(run);
+    }
+
     [Fact]
     public async Task HeadlessClientSpawnPausedAcrossCompletion_HoldsTheSlotUntilThatClientIsGone()
     {
@@ -62,7 +77,7 @@ public sealed class SyntheticRunOwnerTests : SyntheticSlotFixture
 
         await sut.FinishAsync(runId);
         Sight(10, ProcessSight.Absent);
-        await Task.Delay(300);
+        await TeardownWaitsOnTheSpawn(sut, runId);
         resume.Release();
         await spawning;
 
@@ -80,7 +95,7 @@ public sealed class SyntheticRunOwnerTests : SyntheticSlotFixture
 
         await WaitUntilAsync(() => _devRuns.Invocations.ToArray().Any(x => x.Arguments.Contains(DevRunStatus.FailedTimeout)));
         Sight(10, ProcessSight.Absent);
-        await Task.Delay(300);
+        await TeardownWaitsOnTheSpawn(sut, runId);
         resume.Release();
         await spawning;
 

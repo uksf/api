@@ -1,5 +1,3 @@
-using UKSF.Api.ArmaServer.Models;
-
 namespace UKSF.Api.ArmaServer.Services;
 
 public enum SyntheticAdmission
@@ -11,10 +9,9 @@ public enum SyntheticAdmission
 
 public interface IArmaSyntheticLaunchGate
 {
-    SyntheticAdmission TryAcquire(string runId, string marker);
-    void HoldUnit(string runId, string unit);
-    void Register(string runId, TrackedProcess process);
-    Task ReleaseAsync(string runId);
-    void Open();
+    SyntheticUnits Units { get; }
     string CurrentRunId { get; }
+    SyntheticAdmission TryAcquire(string runId, Action launchMain);
+    void Release(string runId);
+    void Open();
 }

@@ -20,8 +20,6 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public abstract class SyntheticSlotFixture : IDisposable
 {
     protected readonly TempDirectory _temp = new("uksf-synthetic");
-    protected readonly OccupancyStore _occupancy = new();
-    protected readonly OccupancyStore.OccupancyView _apiOccupancy;
     protected readonly ArmaSyntheticLaunchGate _gate;
     protected readonly Mock<IProcessUtilities> _processes = new();
     protected readonly Mock<IDevRunLauncher> _devLauncher = new();
@@ -33,8 +31,7 @@ public abstract class SyntheticSlotFixture : IDisposable
 
     protected SyntheticSlotFixture()
     {
-        _apiOccupancy = _occupancy.View();
-        _gate = new ArmaSyntheticLaunchGate(_apiOccupancy.Context, new Mock<IUksfLogger>().Object, 20);
+        _gate = new ArmaSyntheticLaunchGate(null, "test", _temp.Combine("synthetic.lock"), TimeSpan.FromMilliseconds(200), new Mock<IUksfLogger>().Object);
         _gate.Open();
         OwnedProcesses.SightingReader.Value = processId =>
         {

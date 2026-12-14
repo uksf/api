@@ -63,39 +63,40 @@ public partial class DevRunService : IDevRunService
     public DevRunTriggerResult Trigger(string sqf, IReadOnlyList<string> mods, int? timeoutSeconds, string worldName = null, int headlessClients = 0)
     {
         var runId = Guid.NewGuid().ToString();
-        var admission = SyntheticRun.TryBegin(runId, DevRunLauncher.ProfileName(runId), _gate, _processUtilities, _logger, _pollMs, "Dev run", out var run);
-        if (admission != SyntheticAdmission.Acquired)
+        var run = new SyntheticRun(runId, _gate, _processUtilities, _logger, _pollMs, "Dev run");
+        var effectiveTimeout = Math.Min(timeoutSeconds ?? _defaultTimeoutSeconds, MaxTimeoutSeconds);
+        var record = new DomainDevRun
         {
-            var outcome = admission == SyntheticAdmission.Busy ? DevRunTriggerOutcome.AlreadyRunning : DevRunTriggerOutcome.Unavailable;
-            return new DevRunTriggerResult(outcome, _gate.CurrentRunId ?? "");
-        }
-
-        _runs[runId] = run;
+            RunId = runId,
+            Sqf = sqf,
+            Mods = mods,
+            StartedAt = DateTime.UtcNow,
+            Status = DevRunStatus.Running
+        };
+        SyntheticLaunchResult launch = null;
         try
         {
-            var effectiveTimeout = Math.Min(timeoutSeconds ?? _defaultTimeoutSeconds, MaxTimeoutSeconds);
-
-            var record = new DomainDevRun
+            var admission = run.Begin(unit =>
+                {
+                    _runs[runId] = run;
+                    _context.Add(record).GetAwaiter().GetResult();
+                    CleanUpArtifacts();
+                    launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients, unit);
+                    return launch.Server;
+                }
+            );
+            if (admission != SyntheticAdmission.Acquired)
             {
-                RunId = runId,
-                Sqf = sqf,
-                Mods = mods,
-                StartedAt = DateTime.UtcNow,
-                Status = DevRunStatus.Running
-            };
-            _context.Add(record).GetAwaiter().GetResult();
+                var outcome = admission == SyntheticAdmission.Busy ? DevRunTriggerOutcome.AlreadyRunning : DevRunTriggerOutcome.Unavailable;
+                return new DevRunTriggerResult(outcome, _gate.CurrentRunId ?? "");
+            }
 
-            CleanUpArtifacts();
-
-            SyntheticLaunchResult launch = null;
-            run.TrySpawn(unit => (launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients, unit)).Server);
-            var dedicated = run.Processes.FirstOrDefault();
             if (launch.PendingHeadlessClients is { Count: > 0 })
             {
                 _pendingHeadlessClients[runId] = launch;
             }
 
-            _ = Task.Run(() => RunWatcherAsync(run, dedicated, record, effectiveTimeout));
+            _ = Task.Run(() => RunWatcherAsync(run, record, effectiveTimeout));
 
             return new DevRunTriggerResult(DevRunTriggerOutcome.Started, runId);
         }
@@ -110,6 +111,8 @@ public partial class DevRunService : IDevRunService
             throw;
         }
     }
+
+    internal SyntheticRun RunOf(string runId) => _runs.GetValueOrDefault(runId);
 
     public DevRunStatusResponse GetStatus(string runId)
     {
@@ -194,7 +197,7 @@ public partial class DevRunService : IDevRunService
         }
     }
 
-    private async Task RunWatcherAsync(SyntheticRun run, TrackedProcess dedicated, DomainDevRun record, int timeoutSeconds)
+    private async Task RunWatcherAsync(SyntheticRun run, DomainDevRun record, int timeoutSeconds)
     {
         var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
 
@@ -208,7 +211,7 @@ public partial class DevRunService : IDevRunService
                     return;
                 }
 
-                if (OwnedProcesses.Probe(dedicated) == OwnedProcessState.Gone)
+                if (run.MainExited)
                 {
                     await FailIfRunningAsync(record.RunId, DevRunStatus.FailedNoOutput, "Process exited without signalling completion.");
                     return;

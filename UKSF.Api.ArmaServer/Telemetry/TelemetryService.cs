@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
+using UKSF.Api.Core.Processes;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
@@ -31,6 +32,7 @@ public sealed partial class TelemetryService
     internal TelemetryDailyGate Diagnostics { get; } = new();
     internal Lock RootLock { get; } = new();
     internal TimeSpan LaunchAttempt { get; set; } = TimeSpan.FromMinutes(2);
+    internal LaunchUnits Units { get; set; } = OperatingSystem.IsLinux() ? LaunchUnits.System : null;
 
     private TelemetryStores ResolveStores()
     {

@@ -59,7 +59,6 @@ public static class ApiArmaServerExtensions
                            .AddContext<IPersistenceSessionsContext, PersistenceSessionsContext>()
                            .AddContext<IGameDataExportsContext, GameDataExportsContext>()
                            .AddContext<IDevRunsContext, DevRunsContext>()
-                           .AddContext<ISyntheticOccupancyContext, SyntheticOccupancyContext>()
                            .AddContext<INpcSessionsContext, NpcSessionsContext>()
                            .AddContext<INpcAudioClipsContext, NpcAudioClipsContext>()
                            .AddContext<INpcVoicesContext, NpcVoicesContext>()

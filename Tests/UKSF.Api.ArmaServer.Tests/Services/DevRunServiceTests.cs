@@ -35,7 +35,13 @@ public partial class DevRunServiceTests : IDisposable
         Directory.CreateDirectory(_tempResultsDir);
 
         _launcher.Setup(x => x.CleanUpPreviousRuns()).Returns([]);
-        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Acquired);
+        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<Action>()))
+             .Returns((string _, Action launch) =>
+                 {
+                     launch();
+                     return SyntheticAdmission.Acquired;
+                 }
+             );
 
         _context.Setup(x => x.Add(It.IsAny<DomainDevRun>()))
                 .Callback<DomainDevRun>(r =>
@@ -72,7 +78,7 @@ public partial class DevRunServiceTests : IDisposable
     [Fact]
     public void Trigger_returns_AlreadyRunning_when_gate_held()
     {
-        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Busy);
+        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<Action>())).Returns(SyntheticAdmission.Busy);
         _gate.SetupGet(x => x.CurrentRunId).Returns("existing-run-id");
 
         var sut = BuildService();
@@ -87,7 +93,7 @@ public partial class DevRunServiceTests : IDisposable
     public async Task Trigger_returns_BadModPaths_when_launcher_throws_InvalidModPathException()
     {
         var released = new TaskCompletionSource();
-        _gate.Setup(x => x.ReleaseAsync(It.IsAny<string>())).Callback(() => released.TrySetResult());
+        _gate.Setup(x => x.Release(It.IsAny<string>())).Callback(() => released.TrySetResult());
         var missingPaths = new List<string> { "/missing/mod1", "/missing/mod2" };
         _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
                  .Throws(new InvalidModPathException(missingPaths));
@@ -98,7 +104,7 @@ public partial class DevRunServiceTests : IDisposable
         result.Outcome.Should().Be(DevRunTriggerOutcome.BadModPaths);
         result.MissingPaths.Should().BeEquivalentTo(missingPaths);
         await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        _gate.Verify(x => x.ReleaseAsync(It.IsAny<string>()), Times.Once);
+        _gate.Verify(x => x.Release(It.IsAny<string>()), Times.Once);
     }
 
     [Fact]

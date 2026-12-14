@@ -1,15 +1,20 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Text.Json.Serialization;
 using UKSF.Api.ArmaServer.Models;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
-public sealed class TelemetryLaunchRecord
+public sealed partial class TelemetryLaunchRecord
 {
+    [GeneratedRegex("^uksf-arma@[A-Za-z0-9_-]+\\.service$")]
+    private static partial Regex UnitName();
+
     public string Id { get; set; }
     public string LaunchId { get; set; }
     public string ServerId { get; set; }
     public string Slot { get; set; }
+    public string Unit { get; set; }
     public int ProcessId { get; set; }
     public DateTime StartedAt { get; set; }
     public string BootId { get; set; }
@@ -29,8 +34,7 @@ public sealed class TelemetryLaunchRecord
         TelemetryLaunchStore.Component(ServerId) &&
         TelemetryLaunchStore.Component(Slot) &&
         TelemetryLaunchStore.Component(LaunchId) &&
-        ProcessId > 0 &&
-        StartedAt != default &&
+        (Unit is null ? ProcessId > 0 && StartedAt != default : UnitName().IsMatch(Unit)) &&
         !string.IsNullOrEmpty(SpoolRoot) &&
         Path.IsPathFullyQualified(SpoolRoot);
 }

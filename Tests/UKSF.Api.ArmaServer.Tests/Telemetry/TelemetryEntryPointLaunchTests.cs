@@ -52,7 +52,13 @@ public sealed class TelemetryEntryPointLaunchTests : IDisposable
                     new SyntheticLaunchResult(started, "p", "m", launch, [new ProcessLaunch("exe", "hc1", "hc-0"), new ProcessLaunch("exe", "hc2", "hc-1")])
                 );
         var gate = new Mock<IArmaSyntheticLaunchGate>();
-        gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Acquired);
+        gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<Action>()))
+            .Returns((string _, Action launch) =>
+                {
+                    launch();
+                    return SyntheticAdmission.Acquired;
+                }
+            );
         var context = new Mock<IDevRunsContext>();
         context.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(new DomainDevRun { Id = "id", Status = DevRunStatus.Running });

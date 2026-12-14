@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using FluentAssertions;
 using UKSF.Api.Core.Processes;
 using Xunit;
@@ -98,8 +99,10 @@ public class LinuxProcessesTests : IDisposable
         $"uksf-arma@{instance}.service".Should().MatchRegex("^uksf-arma@[A-Za-z0-9_-]+\\.service$");
     }
 
-    [Fact]
-    public void LaunchDetached_passes_shell_metacharacters_literally()
+    [Theory]
+    [InlineData("")]
+    [InlineData("sleep 0.5\n")]
+    public void LaunchDetached_passes_shell_metacharacters_literally(string beforeWriting)
     {
         if (!OperatingSystem.IsLinux())
         {
@@ -109,22 +112,17 @@ public class LinuxProcessesTests : IDisposable
         Directory.CreateDirectory(_procRoot);
         var marker = Path.Combine(_procRoot, "marker");
         var printer = Path.Combine(_procRoot, "printargs");
-        File.WriteAllText(printer, "#!/bin/sh\nfor a in \"$@\"; do echo \"[$a]\"; done\n");
+        File.WriteAllText(printer, "#!/bin/sh\n" + beforeWriting + "for a in \"$@\"; do echo \"[$a]\"; done\necho end\n");
         File.SetUnixFileMode(printer, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         var profiles = Path.Combine(_procRoot, "my profiles");
+        var log = Path.Combine(profiles, "printargs_2026-11-10_17-05-09-042.rpt");
 
-        var pid = LinuxProcesses.LaunchDetached(
-            printer,
-            $"\"-password=$(touch {marker})\" -x=`id`;$HOME&* -profiles=\"{profiles}\"",
-            ProcessPriorityClass.Normal,
-            Now
-        );
-        Process.GetProcessById(pid).WaitForExit(5000);
+        LinuxProcesses.LaunchDetached(printer, $"\"-password=$(touch {marker})\" -x=`id`;$HOME&* -profiles=\"{profiles}\"", ProcessPriorityClass.Normal, Now);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!(File.Exists(log) && File.ReadAllText(log).EndsWith("end\n")) && DateTime.UtcNow < deadline) Thread.Sleep(20);
 
         File.Exists(marker).Should().BeFalse();
-        File.ReadAllText(Path.Combine(profiles, "printargs_2026-11-10_17-05-09-042.rpt"))
-            .Should()
-            .Be($"[-password=$(touch {marker})]\n[-x=`id`;$HOME&*]\n[-profiles={profiles}]\n");
+        File.ReadAllText(log).Should().Be($"[-password=$(touch {marker})]\n[-x=`id`;$HOME&*]\n[-profiles={profiles}]\nend\n");
     }
 
     [Fact]

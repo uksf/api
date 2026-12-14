@@ -64,23 +64,22 @@ public class GameDataExportService : IGameDataExportService
     public TriggerResult Trigger(string modpackVersion)
     {
         var runId = Guid.NewGuid().ToString();
-        var marker = GameDataExportProcessLauncher.ProfileName(runId);
-        var admission = SyntheticRun.TryBegin(runId, marker, _gate, _processUtilities, _logger, _pollMs, "Game data export", out var run);
-        if (admission != SyntheticAdmission.Acquired)
-        {
-            var outcome = admission == SyntheticAdmission.Busy ? TriggerOutcome.AlreadyRunning : TriggerOutcome.Unavailable;
-            return new TriggerResult(outcome, _gate.CurrentRunId ?? "");
-        }
-
+        var run = new SyntheticRun(runId, _gate, _processUtilities, _logger, _pollMs, "Game data export");
         try
         {
             GameDataExportLaunchResult launch = null;
-            run.TrySpawn(unit =>
+            var admission = run.Begin(unit =>
                 {
                     launch = _launcher.Launch(runId, modpackVersion, unit);
                     return new LaunchedProcess(launch.ProcessId, launch.Tracked);
                 }
             );
+            if (admission != SyntheticAdmission.Acquired)
+            {
+                var outcome = admission == SyntheticAdmission.Busy ? TriggerOutcome.AlreadyRunning : TriggerOutcome.Unavailable;
+                return new TriggerResult(outcome, _gate.CurrentRunId ?? "");
+            }
+
             var current = new CurrentRun(runId, launch.ProcessId, launch, DateTime.UtcNow, GameDataExportStatus.Running);
             Volatile.Write(ref _current, current);
             var record = new DomainGameDataExport
@@ -112,11 +111,11 @@ public class GameDataExportService : IGameDataExportService
 
     private async Task RunWatcherAsync(SyntheticRun run, CurrentRun current, DomainGameDataExport record, GameDataExportLaunchResult launch)
     {
-        var (status, failureDetail) = await AwaitExitAsync(run.Processes.FirstOrDefault());
+        var (status, failureDetail) = await AwaitExitAsync(run);
         await run.EndAsync(() => FinishAsync(current, record, launch, status, failureDetail));
     }
 
-    private async Task<(GameDataExportStatus Status, string FailureDetail)> AwaitExitAsync(TrackedProcess export)
+    private async Task<(GameDataExportStatus Status, string FailureDetail)> AwaitExitAsync(SyntheticRun run)
     {
         var deadline = DateTime.UtcNow.AddSeconds(_timeoutSeconds);
         try
@@ -124,7 +123,7 @@ public class GameDataExportService : IGameDataExportService
             while (DateTime.UtcNow < deadline)
             {
                 await Task.Delay(_pollMs);
-                if (OwnedProcesses.Probe(export) == OwnedProcessState.Gone)
+                if (run.MainExited)
                 {
                     return (GameDataExportStatus.Success, null);
                 }
