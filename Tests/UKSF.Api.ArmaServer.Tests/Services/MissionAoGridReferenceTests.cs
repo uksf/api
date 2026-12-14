@@ -28,6 +28,23 @@ public class MissionAoGridReferenceTests
     }
 
     [Fact]
+    public void Six_figure_precision_uses_the_terrain_format_width()
+    {
+        var grid = new TerrainGrid(0, 20480, 10, -10, 4, 4);
+        var point = MissionAoGrid.CellCentre(grid, 20480, "010020");
+
+        MissionAoGrid.Reference(grid, 20480, point.X, point.Y).Should().Be("010 020");
+    }
+
+    [Theory]
+    [InlineData(0, -100)]
+    [InlineData(100, 0)]
+    public void Invalid_grid_steps_do_not_produce_a_reference(double stepX, double stepY)
+    {
+        MissionAoGrid.Reference(new TerrainGrid(0, 20480, stepX, stepY, 3, 3), 20480, 1050, 2050).Should().BeNull();
+    }
+
+    [Fact]
     public void A_position_without_terrain_grid_data_has_no_grid_reference()
     {
         var terrain = new DomainTerrain { Name = "testmap", WorldSize = 20480 };

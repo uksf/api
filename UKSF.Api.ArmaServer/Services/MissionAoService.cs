@@ -137,7 +137,15 @@ public class MissionAoService(ICampaignMissionsContext missionsContext, ITerrain
             logger.LogWarning($"AO sources failed for mission '{computation.Mission.Title}': {string.Join("; ", computation.Failures)}");
         }
 
-        return MissionAoInputs.Keep(computed, stored, computation.Failures);
+        var ao = MissionAoInputs.Keep(computed, stored, computation.Failures);
+        if (ao is { Grid: null, Source: not MissionAoSource.Terrain } &&
+            computation.Input.TerrainRecord is { } terrain &&
+            string.Equals(ao.Terrain, terrain.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            ao.Grid = MissionAoGrid.Reference(terrain.Grid, terrain.WorldSize, ao.X, ao.Y);
+        }
+
+        return ao;
     }
 
     private Task Apply(DomainMission mission, MissionAo ao) => missionsContext.Update(mission.Id, Builders<DomainMission>.Update.Set(x => x.Ao, ao));
