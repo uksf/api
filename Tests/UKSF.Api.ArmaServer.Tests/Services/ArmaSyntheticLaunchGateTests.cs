@@ -168,41 +168,39 @@ public sealed class ArmaSyntheticLaunchGateTests : IDisposable
         StartHeadlessClient(gate).Should().BeFalse();
     }
 
-    [Fact]
-    public void HeadlessClientStartThatTimesOut_KeepsTheHostLockUntilSystemdShowsTheUnit()
+    [Theory]
+    [InlineData(OwnMain)]
+    [InlineData(OwnHeadlessClient)]
+    public void StartThatTimesOut_KeepsTheHostLockUntilSystemdShowsTheUnit(string unit)
     {
         var shows = 0;
         bool? lockFreeWhileUnknown = null;
         var units = new LaunchUnits(
             arguments =>
             {
-                if (arguments[0] == "show" && arguments[^1] == OwnHeadlessClient && ++shows == 3)
+                if (arguments[0] == "show" && arguments[^1] == unit && _systemctl.StateOf(unit) == FakeUnitState.QueryError && ++shows == 3)
                 {
                     lockFreeWhileUnknown = HostLockFree();
-                    _systemctl.Set(OwnHeadlessClient, FakeUnitState.Active);
+                    _systemctl.Set(unit, FakeUnitState.Active);
                 }
 
                 return _systemctl.Run(arguments);
             },
             _systemctl.SpecDirectory
         );
-        var gate = GateHoldingARun(units);
+        Action start = () =>
+        {
+            _systemctl.Set(unit, FakeUnitState.QueryError);
+            throw new TimeoutException();
+        };
 
-        FluentActions.Invoking(() => gate.TryStartHeadlessClient(
-                                   "run-A",
-                                   OwnHeadlessClient,
-                                   () =>
-                                   {
-                                       _systemctl.Set(OwnHeadlessClient, FakeUnitState.QueryError);
-                                       throw new TimeoutException();
-                                   }
-                               )
-                     )
-                     .Should()
-                     .Throw<TimeoutException>();
+        Action startUnit = unit == OwnMain
+            ? () => Gate(units).TryAcquire("run-A", start)
+            : () => GateHoldingARun(units).TryStartHeadlessClient("run-A", unit, start);
+        startUnit.Should().Throw<TimeoutException>();
 
-        lockFreeWhileUnknown.Should().BeFalse();
         shows.Should().Be(3);
+        lockFreeWhileUnknown.Should().BeFalse();
         HostLockFree().Should().BeTrue();
     }
 
