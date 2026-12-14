@@ -64,14 +64,21 @@ public class GameDataExportService : IGameDataExportService
     public TriggerResult Trigger(string modpackVersion)
     {
         var runId = Guid.NewGuid().ToString();
-        if (!_gate.TryAcquire(runId))
+        var run = SyntheticRun.TryBegin(runId, _gate, _processUtilities, _logger, _pollMs, "Game data export");
+        if (run is null)
         {
             return new TriggerResult(TriggerOutcome.AlreadyRunning, _gate.CurrentRunId ?? "");
         }
 
         try
         {
-            var launch = _launcher.Launch(modpackVersion);
+            GameDataExportLaunchResult launch = null;
+            run.TrySpawn(() =>
+                {
+                    launch = _launcher.Launch(modpackVersion);
+                    return new LaunchedProcess(launch.ProcessId, launch.Tracked);
+                }
+            );
             _current = new CurrentRun(runId, launch.ProcessId, launch, DateTime.UtcNow, GameDataExportStatus.Running);
             var record = new DomainGameDataExport
             {
@@ -79,15 +86,15 @@ public class GameDataExportService : IGameDataExportService
                 GameVersion = "unknown",
                 TriggeredAt = _current.StartedAt,
                 Status = GameDataExportStatus.Running,
-                Processes = OwnedProcesses.Held(new LaunchedProcess(launch.ProcessId, launch.Tracked)) is { } held ? [held] : []
+                Processes = [.. run.Processes]
             };
             _context.Add(record).GetAwaiter().GetResult();
-            _ = Task.Run(() => RunWatcherAsync(record, launch));
+            _ = Task.Run(() => RunWatcherAsync(run, record, launch));
             return new TriggerResult(TriggerOutcome.Started, runId);
         }
         catch
         {
-            _gate.Release();
+            _ = run.EndAsync();
             throw;
         }
     }
@@ -100,8 +107,9 @@ public class GameDataExportService : IGameDataExportService
             : new GameDataExportStatusResponse(current.RunId, current.Status, current.StartedAt);
     }
 
-    private async Task RunWatcherAsync(DomainGameDataExport record, GameDataExportLaunchResult launch)
+    private async Task RunWatcherAsync(SyntheticRun run, DomainGameDataExport record, GameDataExportLaunchResult launch)
     {
+        var export = record.Processes.FirstOrDefault();
         var deadline = DateTime.UtcNow.AddSeconds(_timeoutSeconds);
 
         try
@@ -110,13 +118,13 @@ public class GameDataExportService : IGameDataExportService
             {
                 await Task.Delay(_pollMs);
 
-                if (_processUtilities.IsProcessAlive(launch.ProcessId)) continue;
+                if (OwnedProcesses.Probe(export) != OwnedProcessState.Gone) continue;
 
                 await FinishAsync(record, launch, GameDataExportStatus.Success);
                 return;
             }
 
-            KillProcess(record.Processes.FirstOrDefault());
+            _ = run.EndAsync();
             await FinishAsync(record, launch, GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.");
         }
         catch (Exception ex)
@@ -126,23 +134,7 @@ public class GameDataExportService : IGameDataExportService
         }
         finally
         {
-            await OwnedProcesses.WaitUntilGoneAsync(record.Processes, _pollMs, _logger, "Game data export");
-            _gate.Release();
-        }
-    }
-
-    private void KillProcess(TrackedProcess tracked)
-    {
-        try
-        {
-            if (_processUtilities.KillOwned(tracked) is null)
-            {
-                _logger.LogWarning($"Not killing game data export PID {tracked?.ProcessId}: it is gone or its identity could not be confirmed");
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex);
+            await run.EndAsync();
         }
     }
 

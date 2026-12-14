@@ -42,7 +42,6 @@ public partial class GameDataExportServiceTests
             CbaSettingsReferenceGlob: "cba_settings_reference_*_uksf-5-23-9.json"
         );
 
-        _processUtilities.Setup(x => x.IsProcessAlive(999)).Returns(false);
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(launch);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 10, timeoutSeconds: 5);
@@ -104,7 +103,6 @@ public partial class GameDataExportServiceTests
             "cba_settings_reference_*_uksf-5-23-9.json"
         );
 
-        _processUtilities.Setup(x => x.IsProcessAlive(999)).Returns(false);
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(launch);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 10, timeoutSeconds: 5);
@@ -163,7 +161,6 @@ public partial class GameDataExportServiceTests
             "cba_settings_reference_*_uksf-5-23-9.json"
         );
 
-        _processUtilities.Setup(x => x.IsProcessAlive(999)).Returns(false);
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(launch);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 10, timeoutSeconds: 5);
@@ -220,7 +217,6 @@ public partial class GameDataExportServiceTests
             "cba_settings_reference_*_uksf-5-23-9.json"
         );
 
-        _processUtilities.Setup(x => x.IsProcessAlive(999)).Returns(false);
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(launch);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 10, timeoutSeconds: 5);

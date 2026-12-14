@@ -56,7 +56,6 @@ public sealed class TelemetryEntryPointLaunchTests : IDisposable
         var context = new Mock<IDevRunsContext>();
         context.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(new DomainDevRun { Id = "id", Status = DevRunStatus.Running });
-        _processes.Setup(x => x.IsProcessAlive(Server.ProcessId)).Returns(true);
         var service = new DevRunService(
             launcher.Object,
             context.Object,

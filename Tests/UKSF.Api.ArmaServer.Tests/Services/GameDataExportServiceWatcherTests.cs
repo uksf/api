@@ -37,7 +37,7 @@ public partial class GameDataExportServiceTests
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
         var processAlive = true;
-        _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(() => processAlive);
+        Alive(4242, () => processAlive);
 
         _ = Task.Run(async () =>
             {
@@ -99,8 +99,6 @@ public partial class GameDataExportServiceTests
 
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
-        _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(false);
-
         var sut = CreateFastSut();
         sut.Trigger("5.23.9");
 
@@ -139,7 +137,7 @@ public partial class GameDataExportServiceTests
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
         var processAlive = true;
-        _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(() => processAlive);
+        Alive(4242, () => processAlive);
 
         _ = Task.Run(async () =>
             {
@@ -194,7 +192,7 @@ public partial class GameDataExportServiceTests
 
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
-        _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(true);
+        Alive(4242, () => true);
         _processUtilities.Setup(x => x.FindProcessById(4242)).Returns((System.Diagnostics.Process)null);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 100, timeoutSeconds: 1);
@@ -231,7 +229,7 @@ public partial class GameDataExportServiceTests
         var outFile = Path.Combine(outDir, "config_2.20_uksf-5-23-9.cpp");
         await File.WriteAllTextAsync(outFile, TruncatedConfig(2048));
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
-        _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(true);
+        Alive(4242, () => true);
         var live = TestProcess.Sight(TestProcess.Launched(4242).Tracked);
         _processUtilities.Setup(x => x.FindProcessById(4242)).Callback(() => live.Exit(4242)).Returns((System.Diagnostics.Process)null);
 

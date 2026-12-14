@@ -37,7 +37,6 @@ public class DevRunServiceTeardownTests
         var context = new Mock<IDevRunsContext>();
         context.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         var processUtilities = new Mock<IProcessUtilities>();
-        processUtilities.Setup(x => x.IsProcessAlive(4321)).Returns(false);
         var logger = new Mock<IUksfLogger>();
 
         var sut = new DevRunService(

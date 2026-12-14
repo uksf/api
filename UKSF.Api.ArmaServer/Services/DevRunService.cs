@@ -29,7 +29,7 @@ public partial class DevRunService : IDevRunService
     private readonly IUksfLogger _logger;
     private readonly int _pollMs;
     private readonly int _defaultTimeoutSeconds;
-    private readonly ConcurrentDictionary<string, IReadOnlyList<TrackedProcess>> _activeProcesses = new();
+    private readonly ConcurrentDictionary<string, SyntheticRun> _runs = new();
     private readonly ConcurrentDictionary<string, SyntheticLaunchResult> _pendingHeadlessClients = new();
 
     public DevRunService(
@@ -65,11 +65,13 @@ public partial class DevRunService : IDevRunService
     public DevRunTriggerResult Trigger(string sqf, IReadOnlyList<string> mods, int? timeoutSeconds, string worldName = null, int headlessClients = 0)
     {
         var runId = Guid.NewGuid().ToString();
-        if (!_gate.TryAcquire(runId))
+        var run = SyntheticRun.TryBegin(runId, _gate, _processUtilities, _logger, _pollMs, "Dev run", () => Retire(runId));
+        if (run is null)
         {
             return new DevRunTriggerResult(DevRunTriggerOutcome.AlreadyRunning, _gate.CurrentRunId ?? "");
         }
 
+        _runs[runId] = run;
         try
         {
             var effectiveTimeout = Math.Min(timeoutSeconds ?? _defaultTimeoutSeconds, MaxTimeoutSeconds);
@@ -86,27 +88,27 @@ public partial class DevRunService : IDevRunService
 
             CleanUpArtifacts();
 
-            var launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients);
-            TrackedProcess[] started = OwnedProcesses.Held(launch.Server) is { } held ? [held] : [];
-            _activeProcesses[runId] = started;
-            RecordProcessesAsync(record.Id, started).GetAwaiter().GetResult();
+            SyntheticLaunchResult launch = null;
+            run.TrySpawn(() => (launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients)).Server);
+            var dedicated = run.Processes.FirstOrDefault();
+            RecordProcessesAsync(record.Id, run).GetAwaiter().GetResult();
             if (launch.PendingHeadlessClients is { Count: > 0 })
             {
                 _pendingHeadlessClients[runId] = launch;
             }
 
-            _ = Task.Run(() => RunWatcherAsync(launch, record, effectiveTimeout));
+            _ = Task.Run(() => RunWatcherAsync(run, dedicated, record, effectiveTimeout));
 
             return new DevRunTriggerResult(DevRunTriggerOutcome.Started, runId);
         }
         catch (InvalidModPathException ex)
         {
-            _gate.Release();
+            _ = run.EndAsync();
             return new DevRunTriggerResult(DevRunTriggerOutcome.BadModPaths, runId, ex.MissingPaths);
         }
         catch
         {
-            _gate.Release();
+            _ = run.EndAsync();
             throw;
         }
     }
@@ -188,10 +190,13 @@ public partial class DevRunService : IDevRunService
         }
 
         _pendingHeadlessClients.TryRemove(runId, out _);
-        KillProcesses(ActiveProcesses(runId));
+        if (_runs.TryGetValue(runId, out var run))
+        {
+            _ = run.EndAsync();
+        }
     }
 
-    private async Task RunWatcherAsync(SyntheticLaunchResult launch, DomainDevRun record, int timeoutSeconds)
+    private async Task RunWatcherAsync(SyntheticRun run, TrackedProcess dedicated, DomainDevRun record, int timeoutSeconds)
     {
         var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
 
@@ -201,38 +206,34 @@ public partial class DevRunService : IDevRunService
             {
                 await Task.Delay(_pollMs);
 
-                if (_processUtilities.IsProcessAlive(launch.ProcessId))
+                if (OwnedProcesses.Probe(dedicated) == OwnedProcessState.Gone)
                 {
-                    continue;
+                    await FailIfRunningAsync(record.RunId, DevRunStatus.FailedNoOutput, "Process exited without signalling completion.");
+                    return;
                 }
-
-                KillProcesses(ActiveProcesses(record.RunId));
-
-                var current = _context.GetSingle(x => x.RunId == record.RunId);
-                if (current?.Status == DevRunStatus.Running)
-                {
-                    await SetStatusAsync(current, DevRunStatus.FailedNoOutput, "Process exited without signalling completion.");
-                }
-
-                return;
             }
 
-            KillProcesses(ActiveProcesses(record.RunId));
-
-            var afterKill = _context.GetSingle(x => x.RunId == record.RunId);
-            if (afterKill?.Status == DevRunStatus.Running)
-            {
-                await SetStatusAsync(afterKill, DevRunStatus.FailedTimeout, $"Dev run did not complete within {timeoutSeconds} s.");
-            }
+            await FailIfRunningAsync(record.RunId, DevRunStatus.FailedTimeout, $"Dev run did not complete within {timeoutSeconds} s.");
         }
         finally
         {
-            var processes = ActiveProcesses(record.RunId).Prepend(OwnedProcesses.Held(launch.Server)).Where(tracked => tracked is not null).Distinct().ToList();
-            _activeProcesses.TryRemove(record.RunId, out _);
-            _pendingHeadlessClients.TryRemove(record.RunId, out _);
-            await OwnedProcesses.WaitUntilGoneAsync(processes, _pollMs, _logger, "Dev run");
-            CleanUpArtifacts();
-            _gate.Release();
+            await run.EndAsync();
+        }
+    }
+
+    private void Retire(string runId)
+    {
+        _runs.TryRemove(runId, out _);
+        _pendingHeadlessClients.TryRemove(runId, out _);
+        CleanUpArtifacts();
+    }
+
+    private async Task FailIfRunningAsync(string runId, DevRunStatus status, string failureDetail)
+    {
+        var current = _context.GetSingle(x => x.RunId == runId);
+        if (current?.Status == DevRunStatus.Running)
+        {
+            await SetStatusAsync(current, status, failureDetail);
         }
     }
 

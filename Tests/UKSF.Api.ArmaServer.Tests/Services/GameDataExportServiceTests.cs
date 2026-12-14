@@ -36,7 +36,14 @@ public partial class GameDataExportServiceTests
                 .Returns(Task.CompletedTask);
 
         _gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
+        OwnedProcesses.SightingReader.Value = processId => _alive.TryGetValue(processId, out var alive) && alive()
+            ? new ProcessSighting(ProcessSight.Present, DateTime.UnixEpoch, "test-boot", -1)
+            : new ProcessSighting(ProcessSight.Absent);
     }
+
+    private readonly Dictionary<int, Func<bool>> _alive = [];
+
+    private void Alive(int processId, Func<bool> alive) => _alive[processId] = alive;
 
     private GameDataExportService CreateSut()
     {

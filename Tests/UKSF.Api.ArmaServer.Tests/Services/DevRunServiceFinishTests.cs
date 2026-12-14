@@ -14,7 +14,6 @@ public partial class DevRunServiceTests
     {
         _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
                  .Returns(new SyntheticLaunchResult(TestProcess.Launched(4321), "profile", "mission"));
-        _processUtilities.Setup(x => x.IsProcessAlive(It.IsAny<int>())).Returns(true);
         var live = TestProcess.Sight(TestProcess.Launched(4321).Tracked);
         _processUtilities.Setup(x => x.FindProcessById(4321)).Callback(() => live.Exit(4321)).Returns((System.Diagnostics.Process)null);
 
@@ -28,7 +27,6 @@ public partial class DevRunServiceTests
     {
         _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
                  .Returns(new SyntheticLaunchResult(TestProcess.Launched(4321), "profile", "mission"));
-        _processUtilities.Setup(x => x.IsProcessAlive(It.IsAny<int>())).Returns(true);
         TestProcess.Sight(TestProcess.Reused(TestProcess.Launched(4321).Tracked));
 
         await FinishTriggeredRun();

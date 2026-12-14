@@ -1,0 +1,97 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq.Expressions;
+using System.Threading.Tasks;
+using FluentAssertions;
+using Moq;
+using UKSF.Api.ArmaServer.DataContext;
+using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core;
+using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Processes;
+using UKSF.Api.Core.Services;
+
+namespace UKSF.Api.ArmaServer.Tests.Services;
+
+public abstract class SyntheticSlotFixture
+{
+    protected readonly ArmaSyntheticLaunchGate _gate = new();
+    protected readonly Mock<IProcessUtilities> _processes = new();
+    protected readonly Mock<IDevRunLauncher> _devLauncher = new();
+    protected readonly Mock<IDevRunsContext> _devRuns = new();
+    protected readonly Mock<IGameDataExportProcessLauncher> _exportLauncher = new();
+    protected readonly Mock<IGameDataExportsContext> _exports = new();
+    private readonly Dictionary<int, ProcessSighting> _sightings = [];
+
+    protected SyntheticSlotFixture()
+    {
+        OwnedProcesses.SightingReader.Value = processId =>
+        {
+            lock (_sightings)
+            {
+                return _sightings.GetValueOrDefault(processId, new ProcessSighting(ProcessSight.Absent));
+            }
+        };
+        _devLauncher.Setup(x => x.CleanUpPreviousRuns()).Returns([]);
+        _devRuns.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
+        _devRuns.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(new DomainDevRun { Id = "id", Status = DevRunStatus.Running });
+        _exportLauncher.Setup(x => x.Launch(It.IsAny<string>()))
+                       .Returns(() => new GameDataExportLaunchResult(4242, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), "c*", "s*", "r*"));
+    }
+
+    private ProcessSighting Sighting(int processId)
+    {
+        lock (_sightings)
+        {
+            return _sightings.GetValueOrDefault(processId, new ProcessSighting(ProcessSight.Absent));
+        }
+    }
+
+    private protected void Sight(int processId, ProcessSight sight, TrackedProcess identity = null)
+    {
+        lock (_sightings)
+        {
+            _sightings[processId] = new ProcessSighting(sight, identity?.StartedAt, identity?.BootId, identity?.StartTicks);
+        }
+    }
+
+    protected DevRunService DevRuns() =>
+        new(_devLauncher.Object, _devRuns.Object, _processes.Object, _gate, new Mock<IVariablesService>().Object, new Mock<IUksfLogger>().Object, 20, 30);
+
+    protected GameDataExportService Exports()
+    {
+        var variables = new Mock<IVariablesService>();
+        variables.Setup(x => x.GetVariable(It.IsAny<string>())).Returns(new DomainVariableItem { Item = Path.GetTempPath() });
+        return new GameDataExportService(
+            _exportLauncher.Object,
+            _exports.Object,
+            _processes.Object,
+            variables.Object,
+            new Mock<IUksfLogger>().Object,
+            _gate,
+            20,
+            30
+        );
+    }
+
+    protected void LaunchDevRun(SyntheticLaunchResult launch) =>
+        _devLauncher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>(), It.IsAny<int>()))
+                    .Returns(launch);
+
+    protected async Task ExpectSlotHeldThenReleasedAfterExit(Func<bool> triggerAgain, params int[] processIds)
+    {
+        await Task.Delay(300);
+        triggerAgain().Should().BeFalse();
+        foreach (var processId in processIds) Sight(processId, ProcessSight.Absent);
+        await WaitForRelease();
+        triggerAgain().Should().BeTrue();
+    }
+
+    protected async Task WaitForRelease()
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (_gate.CurrentRunId is not null && DateTime.UtcNow < deadline) await Task.Delay(20);
+    }
+}

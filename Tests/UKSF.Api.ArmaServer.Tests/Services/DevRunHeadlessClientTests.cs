@@ -145,8 +145,6 @@ public class DevRunHeadlessClientTests : IDisposable
                          .Returns(11);
         _processUtilities.Setup(x => x.LaunchManagedProcess("exe", "hc2", ProcessPriorityClass.Normal, It.IsAny<IReadOnlyDictionary<string, string>>()))
                          .Returns(12);
-        var serverAlive = true;
-        _processUtilities.Setup(x => x.IsProcessAlive(10)).Returns(() => serverAlive);
         var live = TestProcess.Sight(
             TestProcess.Launched(10).Tracked,
             new TrackedProcess(11, DateTime.UnixEpoch, "test-boot", 11),
@@ -186,7 +184,6 @@ public class DevRunHeadlessClientTests : IDisposable
         );
 
         live.Exit(10);
-        serverAlive = false;
         await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         _processUtilities.Verify(x => x.FindProcessById(11), Times.Once);
