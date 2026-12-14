@@ -1,8 +1,11 @@
 using System.Globalization;
-using System.Linq.Expressions;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
@@ -15,41 +18,134 @@ namespace UKSF.Api.Controllers;
 public class CommandRequestsHistoryController(
     ICommandRequestArchiveContext archiveContext,
     ICommandRequestService commandRequestService,
-    IDisplayNameService displayNameService
+    IAccountContext accountContext,
+    IDisplayNameService displayNameService,
+    IHttpContextService httpContextService
 ) : ControllerBase
 {
-    private static readonly IEnumerable<Expression<Func<DomainCommandRequest, object>>> FilterProperties =
-    [
-        x => x.Type, x => x.DisplayRecipient, x => x.DisplayRequester, x => x.DisplayFrom, x => x.DisplayValue, x => x.Reason
-    ];
+    public const int DefaultPageSize = 15;
+    public const int MaxPageSize = 100;
+    public const int MaxOffset = 10_000;
+    public const int MaxQueryLength = 100;
+
+    private static readonly ProjectionDefinition<DomainAccount> NameFields = Builders<DomainAccount>.Projection.Include(x => x.Firstname)
+                                                                                                    .Include(x => x.Lastname)
+                                                                                                    .Include(x => x.Rank)
+                                                                                                    .Include(x => x.MembershipState);
 
     [HttpGet]
-    public PagedResult<CommandRequestHistoryDataset> Get([FromQuery] int page, [FromQuery] int pageSize, [FromQuery] string query)
+    public PagedResult<CommandRequestHistoryDataset> Get([FromQuery] int page = 1, [FromQuery] int pageSize = DefaultPageSize, [FromQuery] string query = null)
     {
-        var result = archiveContext.GetPaged(Math.Max(page, 1), Math.Clamp(pageSize, 1, 100), SortDirection.Descending, "dateCreated", FilterProperties, query);
-        return new PagedResult<CommandRequestHistoryDataset>(result.TotalCount, result.Data.Select(BuildItem).ToList());
+        var search = ValidateBudget(page, pageSize, query);
+        var hiddenReasonTypes = ReasonVisibility.HiddenRequestReasonTypes(httpContextService);
+        var sort = Builders<DomainCommandRequest>.Sort.Descending(x => x.DateCreated).Descending(x => x.Id);
+        var result = archiveContext.GetPaged(page, pageSize, collection => collection.Aggregate(), sort, BuildFilter(search, hiddenReasonTypes));
+
+        var requests = result.Data.ToList();
+        var names = ResolveNames(requests);
+        return new PagedResult<CommandRequestHistoryDataset>(result.TotalCount, requests.Select(x => BuildItem(x, names, hiddenReasonTypes)).ToList());
     }
 
-    private CommandRequestHistoryDataset BuildItem(DomainCommandRequest request)
+    private static string ValidateBudget(int page, int pageSize, string query)
+    {
+        if (pageSize is < 1 or > MaxPageSize)
+        {
+            throw new BadRequestException($"pageSize must be between 1 and {MaxPageSize}");
+        }
+
+        if (page < 1 || ((long)page - 1) * pageSize > MaxOffset)
+        {
+            throw new BadRequestException($"page must start at 1 and skip at most {MaxOffset} requests");
+        }
+
+        var search = query?.Trim() ?? string.Empty;
+        if (search.Length > MaxQueryLength)
+        {
+            throw new BadRequestException($"query must be at most {MaxQueryLength} characters");
+        }
+
+        return search;
+    }
+
+    private static FilterDefinition<DomainCommandRequest> BuildFilter(string search, List<string> hiddenReasonTypes)
+    {
+        if (search.Length == 0)
+        {
+            return Builders<DomainCommandRequest>.Filter.Empty;
+        }
+
+        var filter = Builders<DomainCommandRequest>.Filter;
+        var regex = new BsonRegularExpression(new Regex(Regex.Escape(search), RegexOptions.IgnoreCase));
+        return filter.Or(
+            filter.Regex(x => x.Type, regex),
+            filter.Regex(x => x.DisplayRecipient, regex),
+            filter.Regex(x => x.DisplayRequester, regex),
+            filter.Regex(x => x.DisplayFrom, regex),
+            filter.Regex(x => x.DisplayValue, regex),
+            filter.And(filter.Nin(x => x.Type, hiddenReasonTypes), filter.Regex(x => x.Reason, regex))
+        );
+    }
+
+    private Dictionary<string, string> ResolveNames(List<DomainCommandRequest> requests)
+    {
+        var ids = requests.SelectMany(x => x.Reviews.Keys.Append(x.OverriddenBy)).Where(x => !string.IsNullOrEmpty(x)).ToHashSet();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var accounts = accountContext.GetByIds(ids, NameFields).ToDictionary(x => x.Id, displayNameService.GetDisplayName);
+        return ids.ToDictionary(x => x, x => accounts.GetValueOrDefault(x, x));
+    }
+
+    private CommandRequestHistoryDataset BuildItem(DomainCommandRequest request, Dictionary<string, string> names, List<string> hiddenReasonTypes)
     {
         var overridden = request.OverriddenState is ReviewState.Approved or ReviewState.Rejected;
+        var reasonHidden = hiddenReasonTypes.Contains(request.Type);
         return new CommandRequestHistoryDataset
         {
-            Data = request,
-            DisplayReason = string.IsNullOrEmpty(request.Reason) ? "None given" : request.Reason,
+            Data = new CommandRequestHistoryData
+            {
+                Id = request.Id,
+                Type = request.Type,
+                DateCreated = request.DateCreated,
+                DisplayRecipient = request.DisplayRecipient,
+                DisplayRequester = request.DisplayRequester,
+                DisplayFrom = request.DisplayFrom,
+                DisplayValue = request.DisplayValue
+            },
+            DisplayReason = reasonHidden             ? null :
+                string.IsNullOrEmpty(request.Reason) ? "None given" : request.Reason,
+            ReasonHidden = reasonHidden,
             DisplayType = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(request.Type.ToLower()),
             ColorKey = CommandRequestsController.ResolveColorKey(request.Type),
-            State = commandRequestService.IsRequestApproved(request) ? ReviewState.Approved : ReviewState.Rejected,
+            State = ResolveOutcome(request),
             Overridden = overridden,
-            OverriddenBy = overridden ? displayNameService.GetDisplayName(request.OverriddenBy) : null,
-            Reviews = request.Reviews.Select(review => new CommandRequestReviewDataset
+            OverriddenBy = overridden ? names.GetValueOrDefault(request.OverriddenBy ?? string.Empty) : null,
+            Reviews = request.Reviews
+                             .Select(review => new CommandRequestReviewDataset
                                  {
                                      Id = review.Key,
-                                     Name = displayNameService.GetDisplayName(review.Key),
+                                     Name = names.GetValueOrDefault(review.Key, review.Key),
                                      State = review.Value
                                  }
                              )
                              .ToList()
         };
+    }
+
+    private ReviewState? ResolveOutcome(DomainCommandRequest request)
+    {
+        if (request.Outcome is ReviewState.Approved or ReviewState.Rejected)
+        {
+            return request.Outcome;
+        }
+
+        if (commandRequestService.IsRequestApproved(request))
+        {
+            return ReviewState.Approved;
+        }
+
+        return commandRequestService.IsRequestRejected(request) ? ReviewState.Rejected : null;
     }
 }

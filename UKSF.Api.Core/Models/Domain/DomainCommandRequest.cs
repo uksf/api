@@ -46,6 +46,8 @@ public class DomainCommandRequest : MongoObject
 
     public ReviewState? OverriddenState { get; set; }
 
+    public ReviewState? Outcome { get; set; }
+
     [BsonRepresentation(BsonType.ObjectId)]
     public string OverriddenBy { get; set; }
 

@@ -81,6 +81,11 @@ public abstract class MongoContextBase<T>(IMongoCollectionFactory mongoCollectio
         return _mongoCollection.GetPaged(page, pageSize, aggregator, sortDefinition, filterDefinition);
     }
 
+    public List<T> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<T> projection)
+    {
+        return _mongoCollection.GetByIds(ids, projection);
+    }
+
     public virtual T GetSingle(string id)
     {
         return _mongoCollection.GetSingle(id);

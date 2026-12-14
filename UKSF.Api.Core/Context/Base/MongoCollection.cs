@@ -18,6 +18,7 @@ public interface IMongoCollection<T> where T : MongoObject
         FilterDefinition<TOut> filterDefinition
     );
 
+    List<T> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<T> projection);
     T GetSingle(string id);
     T GetSingle(Func<T, bool> predicate);
     T FindFirst(Expression<Func<T, bool>> filter, Expression<Func<T, object>> sortDescending = null);
@@ -67,13 +68,16 @@ public class MongoCollection<T>(IMongoDatabase database, string collectionName) 
 
         var aggregateFluent = aggregator(GetCollection());
         var filter = aggregateFluent.Match(filterDefinition);
-        var aggregation = filter.Facet(countFacet, dataFacet);
-        var aggregateCountResults = aggregation.First().Facets.First(x => x.Name == "count").Output<AggregateCountResult>();
-        var count = (int)(aggregateCountResults.FirstOrDefault()?.Count ?? 0);
-
-        var data = aggregation.First().Facets.First(x => x.Name == "data").Output<TOut>();
+        var facets = filter.Facet(countFacet, dataFacet).First().Facets;
+        var count = (int)(facets.First(x => x.Name == "count").Output<AggregateCountResult>().FirstOrDefault()?.Count ?? 0);
+        var data = facets.First(x => x.Name == "data").Output<TOut>();
 
         return new PagedResult<TOut>(count, data);
+    }
+
+    public List<T> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<T> projection)
+    {
+        return GetCollection().Find(Builders<T>.Filter.In(x => x.Id, ids)).Project<T>(projection).ToList();
     }
 
     public T GetSingle(string id)

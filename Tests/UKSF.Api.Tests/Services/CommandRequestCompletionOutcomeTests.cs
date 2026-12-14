@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using EphemeralMongo;
+using FluentAssertions;
+using Microsoft.AspNetCore.SignalR;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using Moq;
+using UKSF.Api.Core;
+using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Context.Base;
+using UKSF.Api.Core.Events;
+using UKSF.Api.Core.Models;
+using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Services;
+using UKSF.Api.Services;
+using UKSF.Api.Signalr.Clients;
+using UKSF.Api.Signalr.Hubs;
+using UKSF.Api.Tests.Common;
+using Xunit;
+
+namespace UKSF.Api.Tests.Services;
+
+public sealed class CommandRequestCompletionOutcomeTests : IDisposable
+{
+    private readonly string _reviewerId = ObjectId.GenerateNewId().ToString();
+    private readonly string _loaId = ObjectId.GenerateNewId().ToString();
+    private readonly IMongoRunner _runner = TestMongo.Start();
+    private readonly IMongoDatabase _database;
+    private readonly CommandRequestContext _commandRequestContext;
+    private readonly Mock<ILoaService> _loaService = new();
+    private readonly CommandRequestCompletionService _subject;
+
+    public CommandRequestCompletionOutcomeTests()
+    {
+        _database = new MongoClient(_runner.ConnectionString).GetDatabase($"completion-{ObjectId.GenerateNewId()}");
+        var factory = new MongoCollectionFactory(_database);
+        Mock<IVariablesService> variables = new();
+        variables.Setup(x => x.GetFeatureState("USE_MEMORY_DATA_CACHE")).Returns(false);
+        _commandRequestContext = new CommandRequestContext(factory, new Mock<IEventBus>().Object, variables.Object);
+        var archiveContext = new CommandRequestArchiveContext(factory, new Mock<IEventBus>().Object);
+        var commandRequestService = new CommandRequestService(null, null, _commandRequestContext, archiveContext, null, null, null, null, null, null);
+
+        Mock<ICommandRequestsClient> hubClients = new();
+        hubClients.Setup(x => x.ReceiveRequestUpdate()).Returns(Task.CompletedTask);
+        Mock<IHubContext<CommandRequestsHub, ICommandRequestsClient>> hub = new();
+        hub.Setup(x => x.Clients.All).Returns(hubClients.Object);
+
+        _subject = new CommandRequestCompletionService(
+            null,
+            _commandRequestContext,
+            null,
+            null,
+            commandRequestService,
+            null,
+            _loaService.Object,
+            null,
+            hub.Object,
+            null,
+            new Mock<IHttpContextService>().Object,
+            new Mock<IDisplayNameService>().Object,
+            new Mock<IUksfLogger>().Object,
+            null
+        );
+    }
+
+    public void Dispose()
+    {
+        _runner.Dispose();
+    }
+
+    private async Task<string> SeedLoaRequest(ReviewState vote)
+    {
+        var request = new DomainCommandRequest
+        {
+            Type = CommandRequestType.Loa,
+            Value = _loaId,
+            DisplayFrom = "2026-03-01",
+            DisplayValue = "2026-03-05",
+            Reviews = new Dictionary<string, ReviewState> { [_reviewerId] = vote }
+        };
+        await _database.GetCollection<DomainCommandRequest>("commandRequests").InsertOneAsync(request);
+        return request.Id;
+    }
+
+    private void VoteChangesWhileApplying(string requestId, ReviewState newVote)
+    {
+        _loaService.Setup(x => x.SetLoaState(_loaId, It.IsAny<LoaReviewState>()))
+                   .Returns(() => _commandRequestContext.Update(requestId, Builders<DomainCommandRequest>.Update.Set($"reviews.{_reviewerId}", newVote)));
+    }
+
+    private DomainCommandRequest Archived(string requestId)
+    {
+        return _database.GetCollection<DomainCommandRequest>("commandRequestsArchive").Find(x => x.Id == requestId).Single();
+    }
+
+    [Theory]
+    [InlineData(ReviewState.Approved, LoaReviewState.Approved)]
+    [InlineData(ReviewState.Rejected, LoaReviewState.Rejected)]
+    public async Task The_applied_outcome_is_archived_even_when_a_vote_changes_before_archival(ReviewState decision, LoaReviewState applied)
+    {
+        var requestId = await SeedLoaRequest(decision);
+        VoteChangesWhileApplying(requestId, ReviewState.Pending);
+
+        await _subject.Resolve(requestId);
+
+        _loaService.Verify(x => x.SetLoaState(_loaId, applied), Times.Once);
+        _loaService.Verify(x => x.SetLoaState(_loaId, It.IsAny<LoaReviewState>()), Times.Once);
+        var archived = Archived(requestId);
+        archived.Outcome.Should().Be(decision);
+        archived.Reviews[_reviewerId].Should().Be(ReviewState.Pending);
+        _database.GetCollection<DomainCommandRequest>("commandRequests").CountDocuments(x => x.Id == requestId).Should().Be(0);
+    }
+}

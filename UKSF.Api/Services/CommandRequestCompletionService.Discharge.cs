@@ -7,9 +7,9 @@ namespace UKSF.Api.Services;
 
 public partial class CommandRequestCompletionService
 {
-    private async Task Discharge(DomainCommandRequest request)
+    private async Task Discharge(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             var account = accountContext.GetSingle(request.Recipient);
             DomainDischarge discharge = new()
@@ -53,6 +53,6 @@ public partial class CommandRequestCompletionService
             await assignmentService.UnassignAllUnits(account.Id);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 }
