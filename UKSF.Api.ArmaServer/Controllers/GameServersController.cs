@@ -116,7 +116,10 @@ public class GameServersController(
     public async Task KillServer(string id, [FromQuery] bool confirmDataLoss = false)
     {
         var gameServer = gameServersService.GetServer(id);
-        if (!gameServer.Status.Launching && !gameServer.Status.Running && gameServer.Status.StopPhase == StopPhase.None)
+        if (!gameServer.Status.Launching &&
+            !gameServer.Status.Running &&
+            gameServer.Status.StopPhase == StopPhase.None &&
+            gameServer.HeadlessClients.Count == 0)
         {
             throw new BadRequestException("Server is not running. This shouldn't happen so please contact an admin");
         }

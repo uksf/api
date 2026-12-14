@@ -137,13 +137,20 @@ public partial class GameServerProcessManager(
             throw new BadRequestException($"Server '{server.Name}' cannot launch until its previous process PID {server.ProcessId} is proven to have exited");
         }
 
+        if (server.HeadlessClients.FirstOrDefault(headlessClient => !Gone(headlessClient)) is { } surviving)
+        {
+            throw new BadRequestException(
+                $"Server '{server.Name}' cannot launch until its headless client PID {surviving.ProcessId} is proven to have exited. Kill it from the server row"
+            );
+        }
+
         await File.WriteAllTextAsync(
             gameServerHelpers.GetGameServerConfigPath(server),
             gameServerHelpers.FormatGameServerConfig(server, playerCount, missionName)
         );
 
         server.Status = new GameServerStatus { Launching = true };
-        server.HeadlessClients = server.HeadlessClients.Where(headlessClient => OwnedProcesses.Probe(headlessClient) != OwnedProcessState.Gone).ToList();
+        server.HeadlessClients = [];
 
         if (missionName is not null)
         {

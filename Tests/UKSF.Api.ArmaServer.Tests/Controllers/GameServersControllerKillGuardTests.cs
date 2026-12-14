@@ -64,6 +64,23 @@ public class GameServersControllerKillGuardTests
     }
 
     [Fact]
+    public async Task KillServer_OfARowWithOnlyASurvivingHeadlessClient_Kills()
+    {
+        var gameServer = new DomainGameServer
+        {
+            Id = "s1",
+            Name = "Test",
+            HeadlessClients = [new TrackedProcess(5002, DateTime.UnixEpoch, "boot-a", 101)],
+            Status = new GameServerStatus()
+        };
+        _mockGameServersService.Setup(x => x.GetServer("s1")).Returns(gameServer);
+
+        await _sut.KillServer("s1");
+
+        _mockProcessManager.Verify(x => x.KillServerAsync(gameServer, false), Times.Once);
+    }
+
+    [Fact]
     public async Task KillServer_WhenStopExceedsNormalTime_Kills()
     {
         var gameServer = new DomainGameServer
