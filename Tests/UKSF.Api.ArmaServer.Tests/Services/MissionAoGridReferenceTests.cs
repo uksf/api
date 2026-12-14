@@ -28,6 +28,24 @@ public class MissionAoGridReferenceTests
     }
 
     [Fact]
+    public void A_position_without_terrain_grid_data_has_no_grid_reference()
+    {
+        var terrain = new DomainTerrain { Name = "testmap", WorldSize = 20480 };
+        var sibling = new MissionAo
+        {
+            X = 1050,
+            Y = 2050,
+            Terrain = "testmap",
+            WorldSize = 20480,
+            Source = MissionAoSource.MissionMarker
+        };
+        var ao = MissionAoExtractor.Extract(new MissionAoInput("testmap", terrain, null, "", sibling), DateTime.UtcNow);
+
+        ao.Source.Should().Be(MissionAoSource.SameOperation);
+        JsonSerializer.SerializeToElement(ao).GetProperty("Grid").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
     public void Terrain_centre_has_no_grid_reference()
     {
         var terrain = new DomainTerrain
