@@ -61,7 +61,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
         var server = Server(new GameServerStatus());
         server.ProcessId = null;
         server.ProcessStartedAt = null;
-        server.HeadlessClients = [new TrackedProcess(_process.Id, _processStart.AddMinutes(-10))];
+        server.HeadlessClients = [TestProcess.Reused(TestProcess.Current())];
         _servers.Add(server);
 
         await _sut.KillServerAsync(server);

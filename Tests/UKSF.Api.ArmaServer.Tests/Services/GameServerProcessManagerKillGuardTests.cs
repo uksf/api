@@ -106,7 +106,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
                         }
                     );
 
-        var act = () => _sut.KillAllAsync(_sut.KillAllTargets(), confirmDataLoss: false);
+        var act = () => _sut.KillAllAsync([], confirmDataLoss: false);
 
         await act.Should().ThrowAsync<BadRequestException>().WithMessage("*server list changed*");
     }
