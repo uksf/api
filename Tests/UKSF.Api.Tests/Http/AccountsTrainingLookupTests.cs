@@ -1,0 +1,112 @@
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading.Tasks;
+using FluentAssertions;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using Moq;
+using UKSF.Api.Core;
+using UKSF.Api.Core.Commands;
+using UKSF.Api.Core.Models.Domain;
+using Xunit;
+
+namespace UKSF.Api.Tests.Http;
+
+public sealed class AccountsTrainingLookupTests : IAsyncLifetime
+{
+    private readonly string _held = ObjectId.GenerateNewId().ToString();
+    private readonly string _nullTraining = ObjectId.GenerateNewId().ToString();
+    private readonly string _unselected = ObjectId.GenerateNewId().ToString();
+    private readonly string _trainingA = ObjectId.GenerateNewId().ToString();
+    private readonly string _trainingB = ObjectId.GenerateNewId().ToString();
+    private ApiHost _host;
+    private HttpClient _client;
+
+    public async Task InitializeAsync()
+    {
+        _host = await ApiHost.Start(services => ApiHost.Replace(services, new Mock<IUpdateAccountTrainingCommandHandler>().Object));
+        var accounts = _host.Database.GetCollection<DomainAccount>("accounts");
+        await accounts.InsertManyAsync(
+            [
+                new DomainAccount { Id = _held, Trainings = [_trainingA, _trainingB] },
+                new DomainAccount { Id = _unselected, Trainings = [_trainingA] }
+            ]
+        );
+        await _host.Database.GetCollection<BsonDocument>("accounts")
+                   .InsertOneAsync(new BsonDocument { ["_id"] = ObjectId.Parse(_nullTraining), ["trainings"] = BsonNull.Value });
+        _client = _host.As(ObjectId.GenerateNewId().ToString(), Permissions.Member, Permissions.Command);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _host.DisposeAsync();
+    }
+
+    private async Task<(HttpStatusCode Status, string Body)> Lookup(params string[] ids)
+    {
+        _host.ClearCommands();
+        var query = string.Join("&", ids.Select(id => $"ids={id}"));
+        var response = await _client.GetAsync($"/accounts/training?{query}");
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Returns_held_training_for_selected_accounts_only_with_one_projected_id_query()
+    {
+        var unknown = ObjectId.GenerateNewId().ToString();
+
+        var (status, body) = await Lookup(_held, _nullTraining, _held, unknown);
+
+        status.Should().Be(HttpStatusCode.OK);
+        var rows = JsonDocument.Parse(body).RootElement.EnumerateArray().ToDictionary(x => x.GetProperty("id").GetString(), x => x.GetProperty("trainings"));
+        rows.Keys.Should().BeEquivalentTo(_held, _nullTraining);
+        rows[_held].EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo(_trainingA, _trainingB);
+        rows[_nullTraining].GetArrayLength().Should().Be(0);
+        _host.CommandCount("find", "accounts").Should().Be(1);
+        _host.IdBatchReads("accounts").Should().Be(1);
+        _host.CommandCount("aggregate", "accounts").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task An_empty_batch_returns_an_empty_list_without_reading()
+    {
+        var (status, body) = await Lookup();
+
+        status.Should().Be(HttpStatusCode.OK);
+        body.Should().Be("[]");
+        _host.CommandCount("find", "accounts").Should().Be(0);
+        _host.CommandCount("aggregate", "accounts").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_malformed_id_is_rejected_without_reading()
+    {
+        var (status, _) = await Lookup(_held, "not-an-object-id");
+
+        status.Should().Be(HttpStatusCode.BadRequest);
+        _host.IdBatchReads("accounts").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_batch_over_the_cap_is_rejected_and_the_cap_itself_is_served()
+    {
+        var atCap = Enumerable.Range(0, 200).Select(_ => ObjectId.GenerateNewId().ToString()).ToArray();
+
+        var (overStatus, _) = await Lookup([..atCap, ObjectId.GenerateNewId().ToString()]);
+        var (capStatus, capBody) = await Lookup(atCap);
+
+        overStatus.Should().Be(HttpStatusCode.BadRequest);
+        capStatus.Should().Be(HttpStatusCode.OK);
+        capBody.Should().Be("[]");
+    }
+
+    [Fact]
+    public async Task A_member_without_command_is_forbidden()
+    {
+        var response = await _host.As(ObjectId.GenerateNewId().ToString(), Permissions.Member).GetAsync($"/accounts/training?ids={_held}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+}
