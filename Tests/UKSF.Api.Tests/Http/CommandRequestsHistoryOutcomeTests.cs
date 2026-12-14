@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using MongoDB.Bson;
+using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
@@ -79,6 +80,31 @@ public sealed class CommandRequestsHistoryOutcomeTests : IAsyncLifetime
         var items = await Seed(Reviewed("pending", new Dictionary<string, ReviewState> { [_reviewerId] = ReviewState.Pending }));
 
         Row(items, "pending").GetProperty("state").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task A_legacy_row_with_omitted_or_empty_reviews_and_no_terminal_evidence_is_unknown()
+    {
+        var omitted = Reviewed("omitted", []);
+        var empty = Reviewed("empty", []);
+        var overridden = Reviewed("overridden", []);
+        overridden.OverriddenState = ReviewState.Approved;
+        overridden.OverriddenBy = _overriderId;
+        await _host.Archive().InsertManyAsync([omitted, empty, overridden]);
+        await _host.Archive().UpdateOneAsync(x => x.Id == omitted.Id, Builders<DomainCommandRequest>.Update.Unset(x => x.Reviews));
+
+        var items = (await _client.GetHistory("?pageSize=100")).GetProperty("data");
+
+        _host.Archive()
+             .Find(x => x.Id == omitted.Id)
+             .Project(Builders<DomainCommandRequest>.Projection.Include(x => x.Reviews))
+             .Single()
+             .ElementCount.Should()
+             .Be(1);
+        Row(items, "omitted").GetProperty("state").ValueKind.Should().Be(JsonValueKind.Null);
+        Row(items, "omitted").GetProperty("reviews").GetArrayLength().Should().Be(0);
+        Row(items, "empty").GetProperty("state").ValueKind.Should().Be(JsonValueKind.Null);
+        Row(items, "overridden").GetProperty("state").GetInt32().Should().Be((int)ReviewState.Approved);
     }
 
     [Fact]

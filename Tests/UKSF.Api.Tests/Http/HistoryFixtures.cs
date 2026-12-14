@@ -23,7 +23,7 @@ public static class HistoryFixtures
         return ApiHost.Start(services =>
             {
                 services.AddSingleton<ICommandRequestArchiveContext, CommandRequestArchiveContext>();
-                services.AddSingleton<ICommandRequestService>(new CommandRequestService(null, null, null, null, null, null, null, null, null, null));
+                services.AddHostedService<CommandRequestHistoryIndexes>();
             }
         );
     }

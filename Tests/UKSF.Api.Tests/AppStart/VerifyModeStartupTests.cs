@@ -42,7 +42,8 @@ public class VerifyModeStartupTests
         typeof(NpcWarmKeeper),
         typeof(NpcTraceMaintenance),
         typeof(NpcIndexes),
-        typeof(MissionStatsIndexes)
+        typeof(MissionStatsIndexes),
+        typeof(CommandRequestHistoryIndexes)
     ];
 
     private static readonly Type[] AllowedInVerifyMode = [typeof(NpcTraceWriter)];
@@ -135,7 +136,9 @@ public class VerifyModeStartupTests
     [Fact]
     public void ForcedFeaturesDescription_ListsTheForcedFeatures()
     {
-        VerifyModeServices.ForcedFeaturesDescription(new FeatureOverrides(null, "notifications", true)).Should().Be("verify mode: features forced on: NOTIFICATIONS");
+        VerifyModeServices.ForcedFeaturesDescription(new FeatureOverrides(null, "notifications", true))
+                          .Should()
+                          .Be("verify mode: features forced on: NOTIFICATIONS");
     }
 
     [Fact]

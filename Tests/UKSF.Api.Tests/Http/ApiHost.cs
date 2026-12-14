@@ -37,11 +37,11 @@ namespace UKSF.Api.Tests.Http;
 public sealed class ApiHost : IAsyncDisposable
 {
     private const string TokenKey = "test-key-that-is-definitely-long-enough-for-hmac-sha-256-algorithm-minimum-128-bits!";
-    private readonly ConcurrentQueue<(string Name, string Target, bool IdBatch)> _commands;
+    private readonly ConcurrentQueue<(string Name, string Target, bool IdBatch, BsonDocument Command)> _commands;
     private readonly IMongoRunner _runner;
     private WebApplication _app;
 
-    private ApiHost(IMongoRunner runner, IMongoDatabase database, ConcurrentQueue<(string Name, string Target, bool IdBatch)> commands)
+    private ApiHost(IMongoRunner runner, IMongoDatabase database, ConcurrentQueue<(string Name, string Target, bool IdBatch, BsonDocument Command)> commands)
     {
         _runner = runner;
         Database = database;
@@ -53,7 +53,7 @@ public sealed class ApiHost : IAsyncDisposable
     public static async Task<ApiHost> Start(Action<IServiceCollection> configure = null)
     {
         var runner = TestMongo.Start();
-        ConcurrentQueue<(string Name, string Target, bool IdBatch)> commands = new();
+        ConcurrentQueue<(string Name, string Target, bool IdBatch, BsonDocument Command)> commands = new();
         var settings = MongoClientSettings.FromConnectionString(runner.ConnectionString);
         settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(x => commands.Enqueue(Describe(x)));
         var database = new MongoClient(settings).GetDatabase($"api-{ObjectId.GenerateNewId()}");
@@ -136,7 +136,7 @@ public sealed class ApiHost : IAsyncDisposable
         return client;
     }
 
-    private static (string Name, string Target, bool IdBatch) Describe(CommandStartedEvent started)
+    private static (string Name, string Target, bool IdBatch, BsonDocument Command) Describe(CommandStartedEvent started)
     {
         var command = BsonDocument.Parse(started.Command.ToJson());
         var target = command.TryGetValue(started.CommandName, out var value) && value.IsString ? value.AsString : null;
@@ -145,7 +145,7 @@ public sealed class ApiHost : IAsyncDisposable
                       filter.AsBsonDocument.TryGetValue("_id", out var id) &&
                       id.IsBsonDocument &&
                       id.AsBsonDocument.Contains("$in");
-        return (started.CommandName, target, idBatch);
+        return (started.CommandName, target, idBatch, command);
     }
 
     public void ClearCommands()
@@ -156,6 +156,11 @@ public sealed class ApiHost : IAsyncDisposable
     public int CommandCount(string commandName, string collection)
     {
         return _commands.Count(x => x.Name == commandName && x.Target == collection);
+    }
+
+    public BsonDocument LastCommand(string commandName, string collection)
+    {
+        return _commands.Last(x => x.Name == commandName && x.Target == collection).Command;
     }
 
     public int IdBatchReads(string collection)

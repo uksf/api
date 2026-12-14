@@ -36,28 +36,46 @@ public partial class CommandRequestCompletionService(
     public async Task Resolve(string id)
     {
         var approved = commandRequestService.IsRequestApproved(id);
-        if (approved || commandRequestService.IsRequestRejected(id))
+        if ((approved || commandRequestService.IsRequestRejected(id)) && await ClaimOutcome(id, approved))
         {
-            var request = commandRequestContext.GetSingle(id);
-            switch (request.Type)
+            try
             {
-                case CommandRequestType.Promotion:
-                case CommandRequestType.Demotion: await Rank(request, approved); break;
-                case CommandRequestType.Loa:                    await Loa(request, approved); break;
-                case CommandRequestType.Discharge:              await Discharge(request, approved); break;
-                case CommandRequestType.Role:                   await IndividualRole(request, approved); break;
-                case CommandRequestType.ChainOfCommandPosition: await ChainOfCommandPosition(request, approved); break;
-                case CommandRequestType.Transfer:
-                case CommandRequestType.AuxiliaryTransfer:
-                case CommandRequestType.SecondaryTransfer: await Transfer(request, approved); break;
-                case CommandRequestType.UnitRemoval:     await UnitRemoval(request, approved); break;
-                case CommandRequestType.ReinstateMember: await Reinstate(request, approved); break;
-                case CommandRequestType.MedicAttachment: await MedicAttachment(request, approved); break;
-                default:                                 throw new BadRequestException($"Request type not recognized: '{request.Type}'");
+                await Apply(commandRequestContext.GetSingle(id), approved);
+            }
+            catch
+            {
+                await commandRequestContext.Update(id, Builders<DomainCommandRequest>.Update.Unset(x => x.Outcome));
+                throw;
             }
         }
 
         await commandRequestsHub.Clients.All.ReceiveRequestUpdate();
+    }
+
+    private async Task Apply(DomainCommandRequest request, bool approved)
+    {
+        switch (request.Type)
+        {
+            case CommandRequestType.Promotion:
+            case CommandRequestType.Demotion: await Rank(request, approved); break;
+            case CommandRequestType.Loa:                    await Loa(request, approved); break;
+            case CommandRequestType.Discharge:              await Discharge(request, approved); break;
+            case CommandRequestType.Role:                   await IndividualRole(request, approved); break;
+            case CommandRequestType.ChainOfCommandPosition: await ChainOfCommandPosition(request, approved); break;
+            case CommandRequestType.Transfer:
+            case CommandRequestType.AuxiliaryTransfer:
+            case CommandRequestType.SecondaryTransfer: await Transfer(request, approved); break;
+            case CommandRequestType.UnitRemoval:     await UnitRemoval(request, approved); break;
+            case CommandRequestType.ReinstateMember: await Reinstate(request, approved); break;
+            case CommandRequestType.MedicAttachment: await MedicAttachment(request, approved); break;
+            default:                                 throw new BadRequestException($"Request type not recognized: '{request.Type}'");
+        }
+    }
+
+    private Task<bool> ClaimOutcome(string id, bool approved)
+    {
+        var outcome = approved ? ReviewState.Approved : ReviewState.Rejected;
+        return commandRequestContext.FindAndUpdate(x => x.Id == id && x.Outcome == null, Builders<DomainCommandRequest>.Update.Set(x => x.Outcome, outcome));
     }
 
     private async Task Rank(DomainCommandRequest request, bool approved)
@@ -200,7 +218,6 @@ public partial class CommandRequestCompletionService(
         var displayFrom = isLoa ? FormatDate(request.DisplayFrom) : request.DisplayFrom;
         var displayValue = isLoa ? FormatDate(request.DisplayValue) : request.DisplayValue;
         var reasonClause = approved && !string.IsNullOrEmpty(request.Reason) ? $" because '{request.Reason}'" : string.Empty;
-        await commandRequestContext.Update(request.Id, x => x.Outcome, approved ? ReviewState.Approved : ReviewState.Rejected);
         await commandRequestService.ArchiveRequest(request.Id);
         logger.LogAudit($"{request.Type} request {verbClause} for {request.DisplayRecipient} from {displayFrom} to {displayValue}{reasonClause}");
     }

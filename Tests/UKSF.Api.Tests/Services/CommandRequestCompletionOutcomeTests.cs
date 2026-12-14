@@ -84,6 +84,57 @@ public sealed class CommandRequestCompletionOutcomeTests : IDisposable
         return request.Id;
     }
 
+    private DomainCommandRequest Live(string requestId)
+    {
+        return _database.GetCollection<DomainCommandRequest>("commandRequests").Find(x => x.Id == requestId).SingleOrDefault();
+    }
+
+    [Fact]
+    public async Task A_request_whose_outcome_another_caller_claimed_is_left_to_that_caller()
+    {
+        var requestId = await SeedLoaRequest(ReviewState.Approved);
+        await _database.GetCollection<DomainCommandRequest>("commandRequests")
+                       .UpdateOneAsync(x => x.Id == requestId, Builders<DomainCommandRequest>.Update.Set(x => x.Outcome, ReviewState.Rejected));
+
+        await _subject.Resolve(requestId);
+
+        _loaService.Verify(x => x.SetLoaState(It.IsAny<string>(), It.IsAny<LoaReviewState>()), Times.Never);
+        Live(requestId).Outcome.Should().Be(ReviewState.Rejected);
+        _database.GetCollection<DomainCommandRequest>("commandRequestsArchive").CountDocuments(x => x.Id == requestId).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Resolving_the_same_request_twice_applies_its_effect_once()
+    {
+        var requestId = await SeedLoaRequest(ReviewState.Approved);
+
+        await Task.WhenAll(_subject.Resolve(requestId), _subject.Resolve(requestId));
+
+        _loaService.Verify(x => x.SetLoaState(_loaId, LoaReviewState.Approved), Times.Once);
+        Archived(requestId).Outcome.Should().Be(ReviewState.Approved);
+    }
+
+    [Fact]
+    public async Task A_request_that_is_gone_resolves_to_nothing()
+    {
+        var resolve = () => _subject.Resolve(ObjectId.GenerateNewId().ToString());
+
+        await resolve.Should().NotThrowAsync();
+        _loaService.Verify(x => x.SetLoaState(It.IsAny<string>(), It.IsAny<LoaReviewState>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task A_failed_effect_releases_the_claim_so_the_request_can_resolve_again()
+    {
+        var requestId = await SeedLoaRequest(ReviewState.Approved);
+        _loaService.Setup(x => x.SetLoaState(_loaId, LoaReviewState.Approved)).ThrowsAsync(new InvalidOperationException("boom"));
+
+        var resolve = () => _subject.Resolve(requestId);
+
+        await resolve.Should().ThrowAsync<InvalidOperationException>();
+        Live(requestId).Outcome.Should().BeNull();
+    }
+
     private void VoteChangesWhileApplying(string requestId, ReviewState newVote)
     {
         _loaService.Setup(x => x.SetLoaState(_loaId, It.IsAny<LoaReviewState>()))

@@ -43,6 +43,7 @@ public static class ServiceExtensions
                            .AddActions()
                            .AddMiddlewares()
                            .AddSingleton<MigrationUtility>()
+                           .AddHostedService<CommandRequestHistoryIndexes>()
                            .AddComponents(configuration, currentEnvironment);
         }
 

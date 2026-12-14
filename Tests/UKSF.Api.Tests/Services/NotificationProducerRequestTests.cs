@@ -1,8 +1,11 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.Controllers;
 using UKSF.Api.Core;
@@ -119,6 +122,8 @@ public class NotificationProducerRequestTests
         };
         var requests = new Mock<ICommandRequestContext>();
         requests.Setup(x => x.GetSingle("req")).Returns(request);
+        requests.Setup(x => x.FindAndUpdate(It.IsAny<Expression<Func<DomainCommandRequest, bool>>>(), It.IsAny<UpdateDefinition<DomainCommandRequest>>()))
+                .ReturnsAsync(true);
         var commandRequests = new Mock<ICommandRequestService>();
         commandRequests.Setup(x => x.IsRequestApproved("req")).Returns(true);
         commandRequests.Setup(x => x.IsRequestApproved(request)).Returns(true);

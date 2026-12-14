@@ -7,6 +7,7 @@ using MongoDB.Driver;
 using UKSF.Api.Backups.Services;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Modpack.WorkshopModProcessing;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Extensions;
 
@@ -24,6 +25,7 @@ public static class VerifyModeServices
         typeof(NpcTraceMaintenance),
         typeof(NpcIndexes),
         typeof(MissionStatsIndexes),
+        typeof(CommandRequestHistoryIndexes),
         typeof(WorkshopModSagaRecoveryStartup)
     ];
 

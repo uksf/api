@@ -17,7 +17,6 @@ namespace UKSF.Api.Controllers;
 [Permissions(Permissions.Command)]
 public class CommandRequestsHistoryController(
     ICommandRequestArchiveContext archiveContext,
-    ICommandRequestService commandRequestService,
     IAccountContext accountContext,
     IDisplayNameService displayNameService,
     IHttpContextService httpContextService
@@ -38,8 +37,7 @@ public class CommandRequestsHistoryController(
     {
         var search = ValidateBudget(page, pageSize, query);
         var hiddenReasonTypes = ReasonVisibility.HiddenRequestReasonTypes(httpContextService);
-        var sort = Builders<DomainCommandRequest>.Sort.Descending(x => x.DateCreated).Descending(x => x.Id);
-        var result = archiveContext.GetPaged(page, pageSize, collection => collection.Aggregate(), sort, BuildFilter(search, hiddenReasonTypes));
+        var result = archiveContext.GetHistoryPage(BuildFilter(search, hiddenReasonTypes), page, pageSize);
 
         var requests = result.Data.ToList();
         var names = ResolveNames(requests);
@@ -62,6 +60,11 @@ public class CommandRequestsHistoryController(
         if (search.Length > MaxQueryLength)
         {
             throw new BadRequestException($"query must be at most {MaxQueryLength} characters");
+        }
+
+        if (search.Any(char.IsControl))
+        {
+            throw new BadRequestException("query must not contain control characters");
         }
 
         return search;
@@ -88,13 +91,13 @@ public class CommandRequestsHistoryController(
 
     private Dictionary<string, string> ResolveNames(List<DomainCommandRequest> requests)
     {
-        var ids = requests.SelectMany(x => x.Reviews.Keys.Append(x.OverriddenBy)).Where(x => !string.IsNullOrEmpty(x)).ToHashSet();
+        var ids = requests.SelectMany(x => Votes(x).Keys.Append(x.OverriddenBy)).Where(x => !string.IsNullOrEmpty(x)).ToHashSet();
         if (ids.Count == 0)
         {
             return [];
         }
 
-        var accounts = accountContext.GetByIds(ids, NameFields).ToDictionary(x => x.Id, displayNameService.GetDisplayName);
+        var accounts = displayNameService.GetDisplayNames(accountContext.GetByIds(ids, NameFields));
         return ids.ToDictionary(x => x, x => accounts.GetValueOrDefault(x, x));
     }
 
@@ -122,30 +125,41 @@ public class CommandRequestsHistoryController(
             State = ResolveOutcome(request),
             Overridden = overridden,
             OverriddenBy = overridden ? names.GetValueOrDefault(request.OverriddenBy ?? string.Empty) : null,
-            Reviews = request.Reviews
-                             .Select(review => new CommandRequestReviewDataset
-                                 {
-                                     Id = review.Key,
-                                     Name = names.GetValueOrDefault(review.Key, review.Key),
-                                     State = review.Value
-                                 }
-                             )
-                             .ToList()
+            Reviews = Votes(request)
+                .Select(review => new CommandRequestReviewDataset
+                    {
+                        Id = review.Key,
+                        Name = names.GetValueOrDefault(review.Key, review.Key),
+                        State = review.Value
+                    }
+                )
+                .ToList()
         };
     }
 
-    private ReviewState? ResolveOutcome(DomainCommandRequest request)
+    private static Dictionary<string, ReviewState> Votes(DomainCommandRequest request)
+    {
+        return request.Reviews ?? [];
+    }
+
+    private static ReviewState? ResolveOutcome(DomainCommandRequest request)
     {
         if (request.Outcome is ReviewState.Approved or ReviewState.Rejected)
         {
             return request.Outcome;
         }
 
-        if (commandRequestService.IsRequestApproved(request))
+        if (request.OverriddenState is ReviewState.Approved or ReviewState.Rejected)
         {
-            return ReviewState.Approved;
+            return request.OverriddenState;
         }
 
-        return commandRequestService.IsRequestRejected(request) ? ReviewState.Rejected : null;
+        var votes = Votes(request).Values.ToList();
+        if (votes.Contains(ReviewState.Rejected))
+        {
+            return ReviewState.Rejected;
+        }
+
+        return votes.Count > 0 && votes.All(x => x == ReviewState.Approved) ? ReviewState.Approved : null;
     }
 }

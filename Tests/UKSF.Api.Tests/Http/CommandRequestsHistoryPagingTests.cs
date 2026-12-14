@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
 using MongoDB.Bson;
+using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Models.Domain;
 using Xunit;
@@ -54,6 +55,26 @@ public sealed class CommandRequestsHistoryPagingTests : IAsyncLifetime
         Ids(second).Should().Equal(_newestFirst[3..6]);
         Ids(third).Should().Equal(_newestFirst[6..9]);
         first.GetProperty("totalCount").GetInt32().Should().Be(Rows);
+    }
+
+    [Fact]
+    public async Task A_history_read_sorts_before_paging_under_a_database_time_limit()
+    {
+        _host.ClearCommands();
+
+        await _client.GetHistory("?query=selective");
+
+        var command = _host.LastCommand("aggregate", "commandRequestsArchive");
+        command["maxTimeMS"].ToInt64().Should().Be(5000);
+        command["pipeline"].AsBsonArray.Select(x => x.AsBsonDocument.GetElement(0).Name).Should().Equal("$match", "$sort", "$facet", "$limit");
+    }
+
+    [Fact]
+    public async Task The_archive_has_a_newest_first_index_for_history()
+    {
+        var indexes = await (await _host.Archive().Indexes.ListAsync()).ToListAsync();
+
+        indexes.Single(x => x["name"] == "ix_dateCreated_id")["key"].AsBsonDocument.ToString().Should().Be("{ \"dateCreated\" : -1, \"_id\" : -1 }");
     }
 
     [Fact]
@@ -116,6 +137,22 @@ public sealed class CommandRequestsHistoryPagingTests : IAsyncLifetime
         var response = await _client.GetAsync($"/commandrequests/history{queryString}");
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        _host.CommandCount("aggregate", "commandRequestsArchive").Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData("ab%00c")]
+    [InlineData("%00")]
+    [InlineData("a%0Ab")]
+    [InlineData("a%1Fb")]
+    [InlineData("a%7Fb")]
+    public async Task A_query_with_a_control_character_is_rejected_before_mongo(string query)
+    {
+        _host.ClearCommands();
+
+        var response = await _client.GetAsync($"/commandrequests/history?query={query}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
         _host.CommandCount("aggregate", "commandRequestsArchive").Should().Be(0);
     }
 
