@@ -41,7 +41,7 @@ public sealed partial class TelemetryService
                 temp.Flush(true);
             }
 
-            if (!TelemetrySegment.Readable(tempPath, runId, producerId, segNo)) return ("badFormat", null);
+            if (TelemetrySegment.Validate(tempPath, cancellationToken) != new SegmentIdentity(runId, producerId, segNo)) return ("badFormat", null);
             return await Commit(root, runId, producerId, segNo, hash, bytes, tempPath, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)

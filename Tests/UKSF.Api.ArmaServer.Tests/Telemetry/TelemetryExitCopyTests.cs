@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using UKSF.Api.ArmaServer.Models;
@@ -28,7 +29,7 @@ public sealed class TelemetryExitCopyTests : IDisposable
 
         var entry = await _spool.Index.Get("run", 1, 2);
         entry.Should().NotBeNull();
-        TelemetrySegment.Header(_spool.Archived(entry)).Should().Be(new SegmentIdentity("run", 1, 2));
+        TelemetrySegment.Validate(_spool.Archived(entry), CancellationToken.None).Should().Be(new SegmentIdentity("run", 1, 2));
         TestSegments.Unseal(_spool.Archived(entry)).Should().Be(complete);
         Directory.Exists(launch.Folder).Should().BeFalse();
         _spool.Service.Launches.Read().Items.Should().BeEmpty();

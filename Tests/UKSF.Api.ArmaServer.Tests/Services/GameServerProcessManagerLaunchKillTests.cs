@@ -94,7 +94,7 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
     }
 
     [Fact]
-    public async Task KillAllAsync_ClearsAllServersAndReturnsKillCount()
+    public async Task KillAllAsync_WithNothingConfirmed_LeavesTrackedRowsToTheMonitor()
     {
         var startedAt = DateTime.UtcNow;
         var servers = new List<DomainGameServer>
@@ -117,7 +117,7 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
             }
         };
         _mockContext.Setup(x => x.Get()).Returns(servers);
-        _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((Process)null);
+        TestProcess.Sight();
 
         var killed = await _sut.KillAllAsync(_sut.KillAllTargets());
 
@@ -125,11 +125,11 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         servers.Should()
                .AllSatisfy(s =>
                    {
-                       s.ProcessId.Should().BeNull();
-                       s.Status.Running.Should().BeFalse();
+                       s.ProcessId.Should().NotBeNull();
+                       s.Status.Running.Should().BeTrue();
                    }
                );
-        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Exactly(2));
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
     }
 
     [Fact]
@@ -160,14 +160,14 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         var process2 = Process.GetCurrentProcess();
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns(process1);
         _mockProcessUtilities.Setup(x => x.FindProcessById(5678)).Returns(process2);
-        _mockProcessUtilities.Setup(x => x.KillProcess(process1, It.IsAny<bool>())).Throws<Win32Exception>();
+        _mockProcessUtilities.Setup(x => x.KillProcess(process1)).Throws<Win32Exception>();
         var live = TestProcess.Sight(new TrackedProcess(1234, startedAt), new TrackedProcess(5678, startedAt));
-        _mockProcessUtilities.Setup(x => x.KillProcess(process2, It.IsAny<bool>())).Callback(() => live.Exit(5678));
+        _mockProcessUtilities.Setup(x => x.KillProcess(process2)).Callback(() => live.Exit(5678));
 
         var killed = await _sut.KillAllAsync(_sut.KillAllTargets());
 
-        killed.Should().Be(2);
-        _mockProcessUtilities.Verify(x => x.KillProcess(process2, It.IsAny<bool>()), Times.Once);
+        killed.Should().Be(1);
+        _mockProcessUtilities.Verify(x => x.KillProcess(process2), Times.Once);
         servers[0].ProcessId.Should().Be(1234);
         servers[0].Status.Running.Should().BeTrue();
         servers[1].ProcessId.Should().BeNull();

@@ -59,7 +59,7 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
         await Cleanup(manager, context, clock.Object, logger.Object).Run();
 
         logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("StuckLaunch") && message.Contains("Launching"))), Times.Once);
-        processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         _requests.Should().BeEmpty();
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.ProcessId.Should().Be(process.Id);
@@ -111,7 +111,7 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
         await Cleanup(manager, context, clock.Object, logger.Object).Run();
 
         logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("Stalled") && message.Contains("Saving"))), Times.Once);
-        processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         var shutdown = _requests.Single(request => request.Url == "http://127.0.0.1:2309/command");
         shutdown.Body.Should().Be("[\"shutdown\"]");
         var storedStalled = await Stored.Find(x => x.Id == stalled.Id).SingleAsync();

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
 
@@ -36,7 +37,10 @@ public static partial class OwnedProcesses
     internal static OwnedProcessState Probe(TrackedProcess tracked) =>
         tracked is null || tracked.ProcessId <= 0 ? OwnedProcessState.Unknown : Classify(tracked, ReadSighting(tracked.ProcessId));
 
-    public static Process TryOpen(this IProcessUtilities processUtilities, TrackedProcess tracked)
+    public static TrackedProcess Held(LaunchedProcess launched) =>
+        launched.Tracked ?? (launched.ProcessId > 0 ? new TrackedProcess(launched.ProcessId, default) : null);
+
+    public static Process KillOwned(this IProcessUtilities processUtilities, TrackedProcess tracked)
     {
         if (Probe(tracked) != OwnedProcessState.Matches)
         {
@@ -44,19 +48,13 @@ public static partial class OwnedProcesses
         }
 
         var process = processUtilities.FindProcessById(tracked.ProcessId);
-        return process is not null && Probe(tracked) == OwnedProcessState.Matches ? process : null;
-    }
-
-    public static bool TryKill(this IProcessUtilities processUtilities, TrackedProcess tracked)
-    {
-        var process = processUtilities.TryOpen(tracked);
-        if (process is null)
+        if (process is null || Probe(tracked) != OwnedProcessState.Matches)
         {
-            return false;
+            return null;
         }
 
         processUtilities.KillProcess(process);
-        return true;
+        return process;
     }
 
     internal static async Task WaitUntilGoneAsync(IReadOnlyList<TrackedProcess> processes, int pollMs, IUksfLogger logger, string owner)

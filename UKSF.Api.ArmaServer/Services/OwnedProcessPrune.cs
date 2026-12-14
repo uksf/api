@@ -48,6 +48,11 @@ public static partial class OwnedProcesses
             return ClassifyStoredIdentity(tracked, sighting);
         }
 
+        if (tracked.StartedAt == default)
+        {
+            return OwnedProcessState.Unknown;
+        }
+
         if (sighting.WallStart is null)
         {
             return OwnedProcessState.Unknown;

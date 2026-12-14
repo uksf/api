@@ -35,7 +35,7 @@ public class DevRunRecoveryStartup(IProcessUtilities processUtilities, IDevRunsC
         {
             try
             {
-                if (processUtilities.TryKill(process))
+                if (processUtilities.KillOwned(process) is not null)
                 {
                     logger.LogInfo($"DevRunRecovery: killed orphan PID {process.ProcessId}");
                 }

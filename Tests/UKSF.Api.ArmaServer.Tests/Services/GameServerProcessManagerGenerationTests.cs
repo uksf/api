@@ -66,7 +66,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
 
         await _sut.KillServerAsync(server);
 
-        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         server.HeadlessClients.Should().BeEmpty();
     }
 
@@ -78,7 +78,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
         var killed = await _sut.KillAllAsync(_sut.KillAllTargets());
 
         killed.Should().Be(0);
-        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 
     [Fact]
@@ -153,7 +153,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
 
         handler.RequestCount.Should().BeGreaterThanOrEqualTo(1);
         handler.LastRequestUri.Should().Be("http://127.0.0.1:2303/command");
-        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 
     [Fact]

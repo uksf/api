@@ -16,7 +16,10 @@ public partial class DevRunService
         }
 
         var launched = launch.PendingHeadlessClients
-                             .Select(x => launch.Telemetry.Start(_processUtilities, x.Executable, x.Arguments, ProcessPriorityClass.Normal, x.Slot).Tracked)
+                             .Select(x => OwnedProcesses.Held(
+                                         launch.Telemetry.Start(_processUtilities, x.Executable, x.Arguments, ProcessPriorityClass.Normal, x.Slot)
+                                     )
+                             )
                              .Where(tracked => tracked is not null)
                              .ToList();
         _activeProcesses.AddOrUpdate(runId, launched, (_, existing) => [.. existing, .. launched]);
@@ -32,7 +35,7 @@ public partial class DevRunService
         {
             try
             {
-                _processUtilities.TryKill(tracked);
+                _processUtilities.KillOwned(tracked);
             }
             catch (Exception exception)
             {

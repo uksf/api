@@ -126,7 +126,7 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
         );
         var processes = Owned(process);
         var killed = false;
-        processes.Setup(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>())).Callback(() => killed = true);
+        processes.Setup(x => x.KillProcess(It.IsAny<Process>())).Callback(() => killed = true);
         var manager = CreateManager(context, processes.Object, Http(respond), skipStatusPoll);
 
         await CreateCleanup(manager, context).Run();

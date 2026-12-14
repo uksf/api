@@ -87,7 +87,7 @@ public partial class DevRunService : IDevRunService
             CleanUpArtifacts();
 
             var launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients);
-            TrackedProcess[] started = launch.Server.Tracked is { } tracked ? [tracked] : [];
+            TrackedProcess[] started = OwnedProcesses.Held(launch.Server) is { } held ? [held] : [];
             _activeProcesses[runId] = started;
             RecordProcessesAsync(record.Id, started).GetAwaiter().GetResult();
             if (launch.PendingHeadlessClients is { Count: > 0 })
@@ -187,16 +187,8 @@ public partial class DevRunService : IDevRunService
             await _context.Update(record.Id, x => x.CompletedAt, (DateTime?)DateTime.UtcNow);
         }
 
-        if (_activeProcesses.TryRemove(runId, out var processes))
-        {
-            KillProcesses(processes);
-            return;
-        }
-
-        if (_gate.CurrentRunId == runId)
-        {
-            _gate.Release();
-        }
+        _pendingHeadlessClients.TryRemove(runId, out _);
+        KillProcesses(ActiveProcesses(runId));
     }
 
     private async Task RunWatcherAsync(SyntheticLaunchResult launch, DomainDevRun record, int timeoutSeconds)
@@ -235,7 +227,7 @@ public partial class DevRunService : IDevRunService
         }
         finally
         {
-            var processes = ActiveProcesses(record.RunId).Prepend(launch.Server.Tracked).Where(tracked => tracked is not null).ToList();
+            var processes = ActiveProcesses(record.RunId).Prepend(OwnedProcesses.Held(launch.Server)).Where(tracked => tracked is not null).Distinct().ToList();
             _activeProcesses.TryRemove(record.RunId, out _);
             _pendingHeadlessClients.TryRemove(record.RunId, out _);
             await OwnedProcesses.WaitUntilGoneAsync(processes, _pollMs, _logger, "Dev run");

@@ -10,7 +10,7 @@ public record ProcessCommandLineInfo(int ProcessId, string CommandLine);
 public interface IProcessUtilities
 {
     int LaunchManagedProcess(string executable, string arguments, ProcessPriorityClass priority, IReadOnlyDictionary<string, string> environment = null);
-    void KillProcess(Process process, bool entireProcessTree = true);
+    void KillProcess(Process process);
     Process FindProcessById(int id);
     Process FindProcessByName(string name);
     Process[] GetProcessesByName(string name);
@@ -72,9 +72,9 @@ public class ProcessUtilities : IProcessUtilities
         return values.ToArray();
     }
 
-    public void KillProcess(Process process, bool entireProcessTree = true)
+    public void KillProcess(Process process)
     {
-        process.Kill(entireProcessTree);
+        process.Kill(entireProcessTree: false);
     }
 
     public Process FindProcessById(int id)

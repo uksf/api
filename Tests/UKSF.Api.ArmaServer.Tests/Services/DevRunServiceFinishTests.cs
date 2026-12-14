@@ -33,7 +33,7 @@ public partial class DevRunServiceTests
 
         await FinishTriggeredRun();
 
-        _processUtilities.Verify(x => x.KillProcess(It.IsAny<System.Diagnostics.Process>(), It.IsAny<bool>()), Times.Never);
+        _processUtilities.Verify(x => x.KillProcess(It.IsAny<System.Diagnostics.Process>()), Times.Never);
     }
 
     private async Task FinishTriggeredRun()

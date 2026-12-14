@@ -34,7 +34,7 @@ public sealed class GameServerNightlyStuckWarningMongoTests : GameServerMongoHar
         await Cleanup(context, processes.Object, clock.Object, logger.Object).Run();
 
         logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("StuckLaunch") && message.Contains("Launching"))), Times.Once);
-        processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.ProcessId.Should().Be(process.Id);
         stored.Status.Launching.Should().BeTrue();
@@ -70,7 +70,7 @@ public sealed class GameServerNightlyStuckWarningMongoTests : GameServerMongoHar
         await Cleanup(context, processes.Object, clock.Object, logger.Object).Run();
 
         logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("StalledSave") && message.Contains("Saving"))), Times.Once);
-        processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.ProcessId.Should().Be(process.Id);
         stored.Status.Launching.Should().BeTrue();

@@ -99,7 +99,8 @@ internal static class TelemetryCopy
     private static bool Open(string path) => path.EndsWith(".open", StringComparison.Ordinal);
 
     private static async Task<bool> Redundant(string openPath, string sealedPath, CancellationToken cancellationToken) =>
-        await ReadBounded(openPath, cancellationToken) is { } open && TelemetrySegment.Begins(sealedPath, TelemetrySegment.CompleteLines(open));
+        await ReadBounded(openPath, cancellationToken) is { } open &&
+        TelemetrySegment.Validate(sealedPath, cancellationToken, TelemetrySegment.CompleteLines(open)) is not null;
 
     private static async Task<byte[]> ReadBounded(string path, CancellationToken cancellationToken) =>
         new FileInfo(path).Length > TelemetrySegment.DecodedLimit ? null : await File.ReadAllBytesAsync(path, cancellationToken);
@@ -118,7 +119,7 @@ internal static class TelemetryCopy
         SegmentIdentity? identity;
         if (Sealed(path))
         {
-            identity = TelemetrySegment.Header(path);
+            identity = TelemetrySegment.Validate(path, cancellationToken);
         }
         else
         {
@@ -129,7 +130,7 @@ internal static class TelemetryCopy
 
         if (identity is not { } segment)
         {
-            report("unreadable or oversized header " + path);
+            report("incomplete, unreadable or oversized segment " + path);
             return false;
         }
 

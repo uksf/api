@@ -64,7 +64,7 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
         await CreateCleanup(manager, context).Run();
 
         _requests.Should().BeEmpty();
-        processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.ProcessId.Should().Be(process.Id);
         stored.Status.StopPhase.Should().Be(StopPhase.None);
@@ -82,7 +82,7 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
         await CreateCleanup(manager, context).Run();
 
         _requests.Should().BeEmpty();
-        processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.ProcessId.Should().Be(4242);
         stored.Status.Running.Should().BeTrue();
@@ -114,7 +114,7 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
         await CreateCleanup(manager, context).Run();
 
         _requests.Should().BeEmpty();
-        processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.ProcessId.Should().Be(process.Id);
         stored.Status.StopPhase.Should().Be(StopPhase.Ending);
@@ -146,7 +146,7 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
         posts.Should().ContainSingle();
         posts[0].Url.Should().Be("http://127.0.0.1:2306/command");
         posts[0].Body.Should().Be("[\"shutdown\"]");
-        processes.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.ProcessId.Should().Be(process.Id);
         stored.Status.StopPhase.Should().Be(StopPhase.Ending);

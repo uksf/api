@@ -15,11 +15,14 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
     private readonly Process _process = Process.GetCurrentProcess();
 
     [Fact]
-    public void TryOpen_WithTheRecordedIdentity_ReturnsTheProcess()
+    public void KillOwned_WithTheRecordedIdentity_SignalsThatProcessOnly()
     {
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
 
-        _mockProcessUtilities.Object.TryOpen(TestProcess.Current()).Should().BeSameAs(_process);
+        _mockProcessUtilities.Object.KillOwned(TestProcess.Current()).Should().BeSameAs(_process);
+
+        _mockProcessUtilities.Verify(x => x.KillProcess(_process), Times.Once);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Once);
     }
 
     [Fact]
@@ -29,13 +32,13 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
     }
 
     [Fact]
-    public void TryKill_WhenThePidWasReusedByAnotherProcess_KillsNothing()
+    public void KillOwned_WhenThePidWasReusedByAnotherProcess_KillsNothing()
     {
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
 
-        _mockProcessUtilities.Object.TryKill(TestProcess.Reused(TestProcess.Current())).Should().BeFalse();
+        _mockProcessUtilities.Object.KillOwned(TestProcess.Reused(TestProcess.Current())).Should().BeNull();
 
-        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 
     [Fact]
@@ -58,7 +61,7 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
 
         server.ProcessId.Should().BeNull();
         server.ProcessStartTicks.Should().BeNull();
-        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 
     [Fact]
@@ -86,7 +89,7 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
         _sut.EnsureMonitorRunning();
         await Task.Delay(1000);
 
-        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         server.ProcessId.Should().Be(_process.Id);
         server.Status.KillAllowedAt.Should().NotBeNull();
         _mockLogger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("has not finished stopping"))), Times.Once);

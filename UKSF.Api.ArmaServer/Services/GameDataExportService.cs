@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Processes;
@@ -78,7 +79,7 @@ public class GameDataExportService : IGameDataExportService
                 GameVersion = "unknown",
                 TriggeredAt = _current.StartedAt,
                 Status = GameDataExportStatus.Running,
-                Processes = launch.Tracked is { } tracked ? [tracked] : []
+                Processes = OwnedProcesses.Held(new LaunchedProcess(launch.ProcessId, launch.Tracked)) is { } held ? [held] : []
             };
             _context.Add(record).GetAwaiter().GetResult();
             _ = Task.Run(() => RunWatcherAsync(record, launch));
@@ -115,7 +116,7 @@ public class GameDataExportService : IGameDataExportService
                 return;
             }
 
-            KillProcess(launch.Tracked);
+            KillProcess(record.Processes.FirstOrDefault());
             await FinishAsync(record, launch, GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.");
         }
         catch (Exception ex)
@@ -134,7 +135,7 @@ public class GameDataExportService : IGameDataExportService
     {
         try
         {
-            if (!_processUtilities.TryKill(tracked))
+            if (_processUtilities.KillOwned(tracked) is null)
             {
                 _logger.LogWarning($"Not killing game data export PID {tracked?.ProcessId}: it is gone or its identity could not be confirmed");
             }

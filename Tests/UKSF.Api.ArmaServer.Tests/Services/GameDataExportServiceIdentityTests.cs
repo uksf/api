@@ -27,6 +27,6 @@ public partial class GameDataExportServiceTests
         var persisted = await WaitForPersistedRecord(maxWaitMs: 10000);
         persisted.Status.Should().Be(GameDataExportStatus.FailedTimeout);
         _processUtilities.Verify(x => x.FindProcessById(4242), Times.Never);
-        _processUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        _processUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 }

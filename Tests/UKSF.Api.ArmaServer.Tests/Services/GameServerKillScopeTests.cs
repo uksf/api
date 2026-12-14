@@ -47,7 +47,7 @@ public sealed class GameServerKillScopeTests : GameServerProcessManagerTestBase,
         var sleeper = Process.Start(OperatingSystem.IsWindows() ? new ProcessStartInfo("ping", "-n 30 127.0.0.1") : new ProcessStartInfo("sleep", "30"))!;
         _sleepers.Add(sleeper);
         _mockProcessUtilities.Setup(x => x.FindProcessById(tracked.ProcessId)).Returns(sleeper);
-        _mockProcessUtilities.Setup(x => x.KillProcess(sleeper, It.IsAny<bool>()))
+        _mockProcessUtilities.Setup(x => x.KillProcess(sleeper))
                              .Callback(() =>
                                  {
                                      _signalled.Add(tracked.ProcessId);
@@ -98,14 +98,14 @@ public sealed class GameServerKillScopeTests : GameServerProcessManagerTestBase,
     }
 
     [Fact]
-    public void TryKill_WhenThePidIsReusedBetweenOpenAndProbe_SignalsNothing()
+    public void KillOwned_WhenThePidIsReusedBetweenOpenAndProbe_SignalsNothing()
     {
         Live(Dedicated);
         _mockProcessUtilities.Setup(x => x.FindProcessById(Dedicated.ProcessId))
                              .Callback(() => Sight(Dedicated.ProcessId, Present(TestProcess.Reused(Dedicated))))
                              .Returns(_sleepers[0]);
 
-        _mockProcessUtilities.Object.TryKill(Dedicated).Should().BeFalse();
+        _mockProcessUtilities.Object.KillOwned(Dedicated).Should().BeNull();
 
         _signalled.Should().BeEmpty();
     }
@@ -127,7 +127,7 @@ public sealed class GameServerKillScopeTests : GameServerProcessManagerTestBase,
     {
         Live(Dedicated);
         Live(Headless);
-        _mockProcessUtilities.Setup(x => x.KillProcess(_sleepers[0], It.IsAny<bool>())).Throws(new Win32Exception(5));
+        _mockProcessUtilities.Setup(x => x.KillProcess(_sleepers[0])).Throws(new Win32Exception(5));
         TestProcess.Assign(_server, Dedicated);
         _server.HeadlessClients = [Headless];
 
@@ -156,7 +156,7 @@ public sealed class GameServerKillScopeTests : GameServerProcessManagerTestBase,
         Live(Dedicated);
         Live(Headless);
         Sight(Headless.ProcessId, new ProcessSighting(ProcessSight.Unreadable));
-        _mockProcessUtilities.Setup(x => x.KillProcess(_sleepers[0], It.IsAny<bool>()))
+        _mockProcessUtilities.Setup(x => x.KillProcess(_sleepers[0]))
                              .Callback(() =>
                                  {
                                      _signalled.Add(Dedicated.ProcessId);

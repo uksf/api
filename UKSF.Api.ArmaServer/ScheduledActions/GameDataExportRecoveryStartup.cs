@@ -41,7 +41,7 @@ public class GameDataExportRecoveryStartup(
             {
                 try
                 {
-                    if (processUtilities.TryKill(process))
+                    if (processUtilities.KillOwned(process) is not null)
                     {
                         logger.LogInfo($"GameDataExportRecovery: killed orphan PID {process.ProcessId}");
                     }

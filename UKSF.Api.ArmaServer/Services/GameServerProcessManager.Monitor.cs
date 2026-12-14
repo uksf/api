@@ -143,7 +143,7 @@ public partial class GameServerProcessManager
 
     internal async Task PruneExitedHeadlessClients(DomainGameServer gameServer)
     {
-        var alive = gameServer.HeadlessClients.Where(headlessClient => OwnedProcesses.Probe(headlessClient) != OwnedProcessState.Gone).ToList();
+        var alive = WithoutGone(gameServer.HeadlessClients);
         if (alive.Count == gameServer.HeadlessClients.Count)
         {
             return;
@@ -163,7 +163,6 @@ public partial class GameServerProcessManager
 
         server.ProcessId = null;
         SetServerProcess(server, null);
-        server.HeadlessClients = server.HeadlessClients.Where(headlessClient => OwnedProcesses.Probe(headlessClient) != OwnedProcessState.Gone).ToList();
         server.LaunchedBy = null;
         server.Status = new GameServerStatus();
         _shutdownSentAt.TryRemove(server.Id, out _);
@@ -180,7 +179,8 @@ public partial class GameServerProcessManager
     private async Task HandleProcessGone(DomainGameServer server)
     {
         var wasTracked = server.ProcessId is not null;
-        await KillHeadlessClientsAsync(server);
+        await KillAndWaitAsync(server.HeadlessClients);
+        server.HeadlessClients = WithoutGone(server.HeadlessClients);
         await ResetServerToDeadAsync(server, push: true);
 
         if (wasTracked)

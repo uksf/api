@@ -39,6 +39,13 @@ internal static class TestProcess
         }
     }
 
+    public static Process Exited()
+    {
+        var process = Process.Start(OperatingSystem.IsWindows() ? new ProcessStartInfo("cmd", "/c exit") : new ProcessStartInfo("true"))!;
+        process.WaitForExit();
+        return process;
+    }
+
     public static TrackedProcess Current() => Of(Process.GetCurrentProcess());
 
     public static TrackedProcess Reused(TrackedProcess live) => live with { StartedAt = live.StartedAt.AddMinutes(-10), StartTicks = live.StartTicks - 60000 };
