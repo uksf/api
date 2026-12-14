@@ -134,6 +134,25 @@ public class MissionAoRoutesHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Mission_file_response_contains_the_computed_grid_reference()
+    {
+        var terrain = new DomainTerrain
+        {
+            Name = "altis",
+            WorldSize = 20480,
+            Grid = new TerrainGrid(0, 20480, 100, -100, 3, 3)
+        };
+        var ao = MissionAoExtractor.Extract(new MissionAoInput("altis", terrain, null, "GR 010 020"), DateTime.UtcNow);
+        _fileAo.Setup(x => x.ForFile("op.altis.pbo")).Returns(ao);
+
+        var response = await Send(HttpMethod.Get, "/missions/ao/op.altis.pbo", Permissions.Member);
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        json.RootElement.GetProperty("ao").GetProperty("grid").GetString().Should().Be("010 020");
+    }
+
+    [Fact]
     public async Task A_member_reads_the_ao_of_a_mission_file_and_a_signed_out_caller_is_refused()
     {
         _fileAo.Setup(x => x.ForFile("op.altis.pbo"))
