@@ -199,11 +199,14 @@ public abstract class SyntheticRestartFixture : SyntheticSlotFixture
 
     protected void ExpectBothTriggersRefused(RestartedApi api)
     {
-        var launches = _devLauncher.Invocations.Count + _exportLauncher.Invocations.Count;
+        var launches = Launches();
         DevRunTrigger(api).Should().NotBe(DevRunTriggerOutcome.Started);
         ExportTrigger(api).Should().NotBe(TriggerOutcome.Started);
-        (_devLauncher.Invocations.Count + _exportLauncher.Invocations.Count).Should().Be(launches);
+        Launches().Should().Be(launches);
     }
+
+    private int Launches() =>
+        _devLauncher.Invocations.ToArray().Concat(_exportLauncher.Invocations.ToArray()).Count(x => x.Method.Name == nameof(IDevRunLauncher.Launch));
 
     protected async Task ExpectRefusedUntilExit(RestartedApi api, params int[] survivors)
     {
