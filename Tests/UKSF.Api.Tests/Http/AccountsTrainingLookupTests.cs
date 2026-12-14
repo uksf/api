@@ -103,6 +103,24 @@ public sealed class AccountsTrainingLookupTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task The_cap_counts_canonical_ids_so_a_case_variant_of_a_capped_id_is_served_once_and_distinct_ids_over_the_cap_are_not_read()
+    {
+        var others = Enumerable.Range(0, 199).Select(_ => ObjectId.GenerateNewId().ToString()).ToArray();
+        var shouted = _held.ToUpperInvariant();
+
+        var (status, body) = await Lookup([_held, ..others, shouted]);
+        var reads = _host.IdBatchReads("accounts");
+        var (overStatus, _) = await Lookup([_held, ..others, ObjectId.GenerateNewId().ToString()]);
+
+        status.Should().Be(HttpStatusCode.OK);
+        var rows = JsonDocument.Parse(body).RootElement.EnumerateArray().Select(x => x.GetProperty("id").GetString()).ToList();
+        rows.Should().Equal(_held);
+        reads.Should().Be(1);
+        overStatus.Should().Be(HttpStatusCode.BadRequest);
+        _host.IdBatchReads("accounts").Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_member_without_command_is_forbidden()
     {
         var response = await _host.As(ObjectId.GenerateNewId().ToString(), Permissions.Member).GetAsync($"/accounts/training?ids={_held}");

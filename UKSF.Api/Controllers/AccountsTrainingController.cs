@@ -45,17 +45,18 @@ public class AccountsTrainingController(IUpdateAccountTrainingCommandHandler acc
 
     private static HashSet<string> ValidateIds(List<string> ids)
     {
-        var wanted = (ids ?? []).ToHashSet();
+        var requested = ids ?? [];
+        if (requested.Any(x => !ObjectId.TryParse(x, out _)))
+        {
+            throw new BadRequestException("Every account id must be a 24-character hex ObjectId");
+        }
+
+        var wanted = requested.Select(x => ObjectId.Parse(x).ToString()).ToHashSet();
         if (wanted.Count > MaxTrainingLookupIds)
         {
             throw new BadRequestException($"At most {MaxTrainingLookupIds} account ids can be looked up at once");
         }
 
-        if (wanted.Any(x => !ObjectId.TryParse(x, out _)))
-        {
-            throw new BadRequestException("Every account id must be a 24-character hex ObjectId");
-        }
-
-        return wanted.Select(x => ObjectId.Parse(x).ToString()).ToHashSet();
+        return wanted;
     }
 }
