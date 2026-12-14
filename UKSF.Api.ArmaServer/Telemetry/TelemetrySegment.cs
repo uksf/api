@@ -19,15 +19,16 @@ internal static class TelemetrySegment
         try
         {
             using var file = File.OpenRead(path);
-            if (file.Length < TrailerLength) return null;
+            if (!SkipMemberHeader(file) || file.Length - file.Position < TrailerLength) return null;
             var head = new MemoryStream();
             var crc = 0xFFFFFFFFu;
             long decoded = 0;
-            using (var gzip = new GZipStream(file, CompressionMode.Decompress, true))
+            var deflated = new DeflatedInput(file, file.Length - TrailerLength);
+            using (var inflate = new DeflateStream(deflated, CompressionMode.Decompress, true))
             {
                 var buffer = new byte[81920];
                 int count;
-                while ((count = gzip.Read(buffer)) > 0)
+                while ((count = inflate.Read(buffer)) > 0)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     var chunk = buffer.AsSpan(0, count);
@@ -40,16 +41,44 @@ internal static class TelemetrySegment
             }
 
             if (prefix is not null && decoded < prefix.Length) return null;
+            if (!deflated.EndedExactlyAtLimit) return null;
             Span<byte> trailer = stackalloc byte[TrailerLength];
-            file.Seek(-TrailerLength, SeekOrigin.End);
             file.ReadExactly(trailer);
-            var complete = BinaryPrimitives.ReadUInt32LittleEndian(trailer) == ~crc && BinaryPrimitives.ReadUInt32LittleEndian(trailer[4..]) == (uint)decoded;
+            var complete = BinaryPrimitives.ReadUInt32LittleEndian(trailer) == ~crc &&
+                           BinaryPrimitives.ReadUInt32LittleEndian(trailer[4..]) == (uint)decoded &&
+                           file.Position == file.Length;
             return complete ? Identity(head.ToArray()) : null;
         }
-        catch (InvalidDataException)
+        catch (Exception exception) when (exception is InvalidDataException or EndOfStreamException)
         {
             return null;
         }
+    }
+
+    private static bool SkipMemberHeader(Stream file)
+    {
+        Span<byte> fixedPart = stackalloc byte[10];
+        if (file.ReadAtLeast(fixedPart, fixedPart.Length, false) < fixedPart.Length) return false;
+        if (fixedPart[0] != 0x1F || fixedPart[1] != 0x8B || fixedPart[2] != 8 || (fixedPart[3] & 0xE0) != 0) return false;
+        var flags = fixedPart[3];
+        if ((flags & 0x04) != 0)
+        {
+            Span<byte> extraLength = stackalloc byte[2];
+            file.ReadExactly(extraLength);
+            file.Seek(BinaryPrimitives.ReadUInt16LittleEndian(extraLength), SeekOrigin.Current);
+        }
+
+        if ((flags & 0x08) != 0 && !SkipZeroTerminated(file)) return false;
+        if ((flags & 0x10) != 0 && !SkipZeroTerminated(file)) return false;
+        if ((flags & 0x02) != 0) file.Seek(2, SeekOrigin.Current);
+        return file.Position <= file.Length;
+    }
+
+    private static bool SkipZeroTerminated(Stream file)
+    {
+        var value = file.ReadByte();
+        while (value > 0) value = file.ReadByte();
+        return value == 0;
     }
 
     private static bool PrefixAgrees(ReadOnlySpan<byte> chunk, byte[] prefix, long offset)
