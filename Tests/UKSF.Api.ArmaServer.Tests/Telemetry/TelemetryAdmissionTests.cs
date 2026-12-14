@@ -72,5 +72,49 @@ public sealed class TelemetryAdmissionTests : IDisposable
         _index.Verify(x => x.SaveToken(It.IsAny<TelemetryToken>()), Times.Never);
     }
 
+    [Fact]
+    public async Task RemoteBearerPutWhileDisabled_IsUnavailableBeforeAnyIndexOrArchiveAccess()
+    {
+        _spool.Dispose();
+        _spool = new TelemetrySpool(index: _index.Object);
+        RecordEnclosingTheArchive();
+        var restarted = _spool.Restarted();
+        restarted.Start([]);
+        var context = new DefaultHttpContext { Request = { Body = new MemoryStream(Segment) } };
+        context.Connection.RemoteIpAddress = System.Net.IPAddress.Parse("203.0.113.9");
+        context.Request.Headers.Authorization = "Bearer " + new string('a', 64);
+        context.Request.Headers["X-Uksf-Sha256"] = TestSegments.Hash(Segment);
+        _index.Invocations.Clear();
+        var controller = new TelemetryController(restarted) { ControllerContext = new ControllerContext { HttpContext = context } };
+
+        var result = await controller.PutSegment("run", 1, 1);
+
+        result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+        _index.VerifyNoOtherCalls();
+        Directory.Exists(_spool.Archive).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task HistoricalRecordRepairedAfterStartup_IsNotCheckpointedOrIngestedWhileItsHealthySiblingCommits()
+    {
+        TestProcess.Sight();
+        var healthy = _spool.Launch(Exited);
+        _spool.Write(healthy, "good", 1, "1.seg.gz", TestSegments.Sealed("good", 1, 1, "row"));
+        var repaired = RecordEnclosingTheArchive();
+        var recordFile = Path.Combine(_spool.State, repaired.Id + ".json");
+        var content = File.ReadAllText(recordFile);
+        File.WriteAllText(recordFile, "{");
+        var restarted = _spool.Restarted();
+        restarted.Start([]);
+        File.WriteAllText(recordFile, content);
+
+        await TelemetryPendingCopy.Run(restarted, CancellationToken.None);
+
+        (await _spool.Index.Get("good", 1, 1)).Should().NotBeNull();
+        (await _spool.Index.Get("run", 1, 1)).Should().BeNull();
+        File.ReadAllText(recordFile).Should().Be(content);
+        File.Exists(Path.Combine(repaired.Folder, "run", "1", "1.seg.gz")).Should().BeTrue();
+    }
+
     public void Dispose() => _spool.Dispose();
 }

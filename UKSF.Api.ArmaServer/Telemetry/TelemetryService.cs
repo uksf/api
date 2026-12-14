@@ -103,7 +103,15 @@ public sealed partial class TelemetryService
         }
     }
 
-    internal IReadOnlyList<string> AdmittedSpools() => [.. _spools];
+    internal IReadOnlyList<string> AdmittedSpools()
+    {
+        lock (RootLock) return [.. _spools];
+    }
+
+    internal bool Admitted(string spool)
+    {
+        lock (RootLock) return _spools.Contains(Path.GetFullPath(spool));
+    }
 
     public void DeleteAbandonedTemps()
     {

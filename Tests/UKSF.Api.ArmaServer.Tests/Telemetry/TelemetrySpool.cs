@@ -75,9 +75,19 @@ internal sealed class TelemetrySpool : IDisposable
             StartTicks = identity.StartTicks,
             SpoolRoot = Path.GetFullPath(spool ?? Spool)
         };
+        AdmitLikeALaunch(record.SpoolRoot);
         Service.Launches.Save(record);
         Directory.CreateDirectory(record.Folder);
         return record;
+    }
+
+    private void AdmitLikeALaunch(string spool)
+    {
+        try
+        {
+            Service.Admit(spool);
+        }
+        catch (InvalidOperationException) { }
     }
 
     public string Write(TelemetryLaunchRecord record, string run, int producer, string fileName, byte[] bytes)

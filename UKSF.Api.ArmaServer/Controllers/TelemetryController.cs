@@ -28,6 +28,7 @@ public sealed class TelemetryController(TelemetryService service) : ControllerBa
     private async Task<IActionResult> Upload(string runId, int producerId, int segNo)
     {
         if (!TelemetryService.ValidIdentity(runId)) return BadRequest();
+        if (!service.Enabled) return Unavailable();
         var remote = HttpContext.Connection.RemoteIpAddress;
         var local = !Request.Headers.ContainsKey("X-Forwarded-For") && remote is not null && IPAddress.IsLoopback(remote);
         if (!local)

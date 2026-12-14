@@ -106,7 +106,7 @@ public sealed class TelemetryExitCopyTests : IDisposable
     [Fact]
     public async Task RecordedSpool_IsCopiedAfterTheConfiguredRootChanges()
     {
-        using var moved = new TelemetrySpool(Path.Combine(Path.GetTempPath(), "telemetry-spool-tests", Guid.NewGuid().ToString("N"), "today"));
+        using var moved = new TelemetrySpool(Path.Combine(_spool.Home, "moved", "today"));
         TestProcess.Sight();
         var launch = moved.Launch(Dedicated, moved.Spool);
         moved.Write(launch, "run", 1, "1.seg.gz", TestSegments.Sealed("run", 1, 1, "recorded"));

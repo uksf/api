@@ -55,6 +55,12 @@ internal static class TelemetryPendingCopy
         CancellationToken cancellationToken
     )
     {
+        if (!service.Admitted(record.SpoolRoot))
+        {
+            report("Telemetry launch " + record.Folder + " is in a spool that was not admitted at startup");
+            return false;
+        }
+
         if (OwnedProcesses.Probe(record.Identity) != OwnedProcessState.Gone) return false;
         if (record.ExitSeenAt is null)
         {
