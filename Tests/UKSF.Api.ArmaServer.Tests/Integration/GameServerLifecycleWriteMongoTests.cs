@@ -120,7 +120,7 @@ public sealed class GameServerLifecycleWriteMongoTests : GameServerMongoHarness
     }
 
     [Fact]
-    public async Task Heartbeat_KeepsARenameWrittenAfterItsReadAndTheStoredSession()
+    public async Task Heartbeat_KeepsAnEditOfUnobservedFieldsWrittenAfterItsFirstRead()
     {
         var (context, server) = await Seed(
             new DomainGameServer
@@ -135,25 +135,31 @@ public sealed class GameServerLifecycleWriteMongoTests : GameServerMongoHarness
                 }
             }
         );
+        context.Competing = Builders<DomainGameServer>.Update.Set(x => x.Name, "Renamed").Set(x => x.Status.CurrentMissionSessionId, "session-edited");
         var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
 
         await manager.HandleServerStatusAsync(2505, new Dictionary<string, object> { ["map"] = "Altis", ["players"] = new List<object> { "Ada" } });
 
         var stored = await StoredRow(server.Id);
         stored.Name.Should().Be("Renamed");
-        stored.Status.CurrentMissionSessionId.Should().Be("session-kept");
+        stored.Status.CurrentMissionSessionId.Should().Be("session-edited");
         stored.Status.Map.Should().Be("Altis");
     }
 
     private sealed class RenameAfterRead(IMongoDatabase database, MongoDB.Driver.IMongoCollection<DomainGameServer> stored)
         : GameServersContext(new MongoCollectionFactory(database), Mock.Of<IEventBus>())
     {
+        private bool _edited;
+
+        public UpdateDefinition<DomainGameServer> Competing { get; set; } = Builders<DomainGameServer>.Update.Set(x => x.Name, "Renamed");
+
         public override DomainGameServer GetSingle(string id)
         {
             var server = base.GetSingle(id);
-            if (server is not null)
+            if (server is not null && !_edited)
             {
-                stored.UpdateOne(x => x.Id == server.Id, Builders<DomainGameServer>.Update.Set(x => x.Name, "Renamed"));
+                _edited = true;
+                stored.UpdateOne(x => x.Id == server.Id, Competing);
             }
 
             return server;
