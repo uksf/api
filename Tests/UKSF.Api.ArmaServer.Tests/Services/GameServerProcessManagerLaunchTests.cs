@@ -16,6 +16,9 @@ using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Signalr.Clients;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
+using UKSF.Api.ArmaServer.Telemetry;
+using UKSF.Api.ArmaServer.Tests.Controllers;
+using Microsoft.Extensions.Configuration;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
@@ -28,7 +31,23 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 [Collection("telemetry-spool")]
 public class GameServerProcessManagerLaunchTests : GameServerProcessManagerTestBase, IDisposable
 {
-    private readonly TempDirectory _temp = new("uksf-launch-config");
+    private readonly TempDirectory _temp;
+
+    public GameServerProcessManagerLaunchTests() : this(new TempDirectory("uksf-launch-config")) { }
+
+    private GameServerProcessManagerLaunchTests(TempDirectory temp) : base(
+        new TelemetryService(
+            new TelemetryMemoryIndex(),
+            new ConfigurationBuilder().AddInMemoryCollection(
+                                          new Dictionary<string, string>
+                                              {
+                                                  ["Telemetry:StorageRoot"] = temp.Combine("archive"), ["Telemetry:StateRoot"] = temp.Combine("state")
+                                              }
+                                      )
+                                      .Build()
+        )
+    ) =>
+        _temp = temp;
 
     public void Dispose() => _temp.Dispose();
 

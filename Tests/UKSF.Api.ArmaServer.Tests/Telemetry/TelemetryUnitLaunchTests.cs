@@ -99,15 +99,17 @@ public sealed class TelemetryUnitLaunchTests : IDisposable
         restarted.Launches.Read().Items.Should().BeEmpty();
     }
 
-    [Fact]
-    public void RecordWriteFails_NothingIsHandedToSystemd()
+    [Theory]
+    [InlineData("dedi")]
+    [InlineData("hc-0")]
+    public void RecordWriteFails_NothingIsHandedToSystemd(string slot)
     {
         Directory.CreateDirectory(_spool.State);
         foreach (var path in Directory.EnumerateFileSystemEntries(_spool.State)) File.Delete(path);
         Directory.Delete(_spool.State);
         File.WriteAllText(_spool.State, "not a directory");
 
-        FluentActions.Invoking(() => Start("dedi")).Should().Throw<IOException>();
+        FluentActions.Invoking(() => Start(slot)).Should().Throw<IOException>();
 
         _systemctl.Started.Should().BeEmpty();
         Directory.EnumerateFiles(_systemctl.SpecDirectory).Should().BeEmpty();
