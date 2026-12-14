@@ -19,14 +19,19 @@ using UKSF.Api.ArmaServer.Signalr.Hubs;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 using UKSF.Api.ArmaServer.Tests;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
 [Collection("telemetry-spool")]
-public class GameServerProcessManagerLaunchTests : GameServerProcessManagerTestBase
+public class GameServerProcessManagerLaunchTests : GameServerProcessManagerTestBase, IDisposable
 {
+    private readonly TempDirectory _temp = new("uksf-launch-config");
+
+    public void Dispose() => _temp.Dispose();
+
     [Fact]
     public async Task LaunchServerAsync_LaunchesProcessAndHCsAndPersists()
     {
@@ -42,7 +47,7 @@ public class GameServerProcessManagerLaunchTests : GameServerProcessManagerTestB
         _mockHelpers.Setup(x => x.GetGameServerExecutablePath(server)).Returns("arma3server_x64.exe");
         _mockHelpers.Setup(x => x.FormatGameServerLaunchArguments(server)).Returns("-port=2302");
         _mockHelpers.Setup(x => x.FormatHeadlessClientLaunchArguments(server, 0)).Returns("-port=2302 -client");
-        _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(Path.Combine(Path.GetTempPath(), "test_config.cfg"));
+        _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(_temp.Combine("test_config.cfg"));
         _mockHelpers.Setup(x => x.FormatGameServerConfig(server, 40, "mission.Altis.pbo")).Returns("config content");
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
                                         "arma3server_x64.exe",
@@ -94,7 +99,7 @@ public class GameServerProcessManagerLaunchTests : GameServerProcessManagerTestB
         _mockHelpers.Setup(x => x.GetGameServerExecutablePath(server)).Returns("arma3server_x64.exe");
         _mockHelpers.Setup(x => x.FormatGameServerLaunchArguments(server)).Returns("-port=2302");
         _mockHelpers.Setup(x => x.FormatHeadlessClientLaunchArguments(server, 0)).Returns("-port=2302 -client");
-        _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(Path.Combine(Path.GetTempPath(), "test_config.cfg"));
+        _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(_temp.Combine("test_config.cfg"));
         _mockHelpers.Setup(x => x.FormatGameServerConfig(server, 40, "mission.Altis.pbo")).Returns("config content");
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
                                         "arma3server_x64.exe",
@@ -138,7 +143,7 @@ public class GameServerProcessManagerLaunchTests : GameServerProcessManagerTestB
         _servers.Add(server);
         _mockHelpers.Setup(x => x.GetGameServerExecutablePath(server)).Returns("arma3server_x64.exe");
         _mockHelpers.Setup(x => x.FormatGameServerLaunchArguments(server)).Returns("-port=2302");
-        _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(Path.Combine(Path.GetTempPath(), "test_config.cfg"));
+        _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(_temp.Combine("test_config.cfg"));
         _mockHelpers.Setup(x => x.FormatGameServerConfig(server, 40, "mission.Altis")).Returns("config content");
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
                                         "arma3server_x64.exe",

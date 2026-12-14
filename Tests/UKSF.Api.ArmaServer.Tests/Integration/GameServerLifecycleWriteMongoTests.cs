@@ -13,6 +13,7 @@ using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Processes;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Integration;
@@ -45,7 +46,8 @@ public sealed class GameServerLifecycleWriteMongoTests : GameServerMongoHarness
                         )
                  )
                  .Returns(Spawned.ProcessId);
-        var config = Path.Combine(Path.GetTempPath(), $"lifecycle-{Guid.NewGuid():N}.cfg");
+        using var temp = new TempDirectory("uksf-lifecycle");
+        var config = temp.Combine("lifecycle.cfg");
         var manager = CreateManager(
             context,
             processes.Object,
@@ -60,7 +62,6 @@ public sealed class GameServerLifecycleWriteMongoTests : GameServerMongoHarness
         );
 
         await manager.LaunchServerAsync(new DomainGameServer { Id = server.Id, Name = "stale" }, null, "tester", 1);
-        File.Delete(config);
 
         var stored = await StoredRow(server.Id);
         stored.Name.Should().Be("Renamed");

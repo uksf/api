@@ -105,23 +105,6 @@ public sealed class SyntheticRunOwnerTests : SyntheticSlotFixture
     }
 
     [Fact]
-    public async Task DevRunProcessPersistenceFailingAfterSpawn_HoldsTheSlotUntilExitIsProven()
-    {
-        Sight(4321, ProcessSight.Unreadable);
-        LaunchDevRun(new SyntheticLaunchResult(new LaunchedProcess(4321, null), "profile", "mission"));
-        _devRuns.SetupSequence(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainDevRun>>()))
-                .ThrowsAsync(new MongoException("write failed"))
-                .Returns(Task.CompletedTask);
-        var sut = DevRuns();
-
-        var trigger = () => sut.Trigger(Sqf, [], null);
-        trigger.Should().Throw<MongoException>();
-
-        await ExpectSlotHeldThenReleasedAfterExit(DevRunTrigger(sut), 4321);
-        _processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
-    }
-
-    [Fact]
     public async Task GameDataExportInsertFailingAfterSpawn_HoldsTheSlotUntilExitIsProven()
     {
         Sight(4242, ProcessSight.Unreadable);

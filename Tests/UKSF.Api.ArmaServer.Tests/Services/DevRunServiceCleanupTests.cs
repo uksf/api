@@ -39,7 +39,7 @@ public class DevRunServiceCleanupTests
             gate.Object,
             new Mock<IVariablesService>().Object,
             logger.Object,
-            10,
+            10_000,
             5
         );
         sut.Trigger("diag_log 1;", ["@mod"], null);

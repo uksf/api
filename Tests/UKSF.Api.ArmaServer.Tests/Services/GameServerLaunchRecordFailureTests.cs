@@ -12,6 +12,7 @@ using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Tests.Controllers;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
@@ -21,6 +22,7 @@ public class GameServerLaunchRecordFailureTests : GameServerProcessManagerTestBa
 {
     private static readonly string StateRoot = Path.Combine(Path.GetTempPath(), "uksf-launch-fail-" + Guid.NewGuid().ToString("N"));
     private readonly string _spool = Path.Combine(Path.GetTempPath(), "uksf-launch-spool-" + Guid.NewGuid().ToString("N"));
+    private readonly TempDirectory _temp = new("uksf-launch-fail-config");
     private readonly string _previousSpool = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
 
     private readonly Mock<IUksfLogger> _telemetryLogger;
@@ -61,7 +63,7 @@ public class GameServerLaunchRecordFailureTests : GameServerProcessManagerTestBa
         _mockHelpers.Setup(x => x.GetGameServerExecutablePath(server)).Returns("arma3server_x64.exe");
         _mockHelpers.Setup(x => x.FormatGameServerLaunchArguments(server)).Returns("-port=2302");
         _mockHelpers.Setup(x => x.FormatHeadlessClientLaunchArguments(server, 0)).Returns("-port=2302 -client");
-        _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(Path.Combine(Path.GetTempPath(), "launch-fail.cfg"));
+        _mockHelpers.Setup(x => x.GetGameServerConfigPath(server)).Returns(_temp.Combine("launch-fail.cfg"));
         _mockHelpers.Setup(x => x.FormatGameServerConfig(server, 40, "mission.Altis.pbo")).Returns("config");
         _mockProcessUtilities.Setup(x => x.LaunchManagedProcess(
                                         "arma3server_x64.exe",
@@ -101,6 +103,7 @@ public class GameServerLaunchRecordFailureTests : GameServerProcessManagerTestBa
 
     public void Dispose()
     {
+        _temp.Dispose();
         Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", _previousSpool);
         if (Directory.Exists(_spool)) Directory.Delete(_spool, true);
         if (Directory.Exists(StateRoot)) Directory.Delete(StateRoot, true);

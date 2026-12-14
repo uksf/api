@@ -15,11 +15,18 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public sealed class SyntheticRestartWindowTests : SyntheticRestartFixture
 {
     private readonly ConcurrentQueue<DevRunStatus> _statuses = new();
+    private readonly DomainDevRun _row = new() { Id = "id", Status = DevRunStatus.Running };
 
     public SyntheticRestartWindowTests()
     {
+        _devRuns.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(_row);
         _devRuns.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, DevRunStatus>>>(), It.IsAny<DevRunStatus>()))
-                .Callback((string _, Expression<Func<DomainDevRun, DevRunStatus>> _, DevRunStatus status) => _statuses.Enqueue(status))
+                .Callback((string _, Expression<Func<DomainDevRun, DevRunStatus>> _, DevRunStatus status) =>
+                    {
+                        _row.Status = status;
+                        _statuses.Enqueue(status);
+                    }
+                )
                 .Returns(Task.CompletedTask);
     }
 
@@ -67,7 +74,8 @@ public sealed class SyntheticRestartWindowTests : SyntheticRestartFixture
     public async Task StoppedAfterTheDedicatedSpawnBeforeRegistration_RestartFindsItByMarker()
     {
         DevRunLaunches(StopPoint.AfterDedicatedSpawn);
-        DevRuns().Trigger("diag_log 1;", [], null);
+        DevRuns().Trigger("diag_log 1;", [], null).Outcome.Should().Be(DevRunTriggerOutcome.Started);
+        _gate.CurrentRunId.Should().Be(FirstRunId);
         _occupancy.Records.Should()
                   .ContainSingle()
                   .Which.Should()
