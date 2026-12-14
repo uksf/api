@@ -5,6 +5,13 @@ using UKSF.Api.ArmaServer.Models;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
+[JsonConverter(typeof(JsonStringEnumConverter<TelemetryLaunchState>))]
+public enum TelemetryLaunchState
+{
+    Intent,
+    Started
+}
+
 public sealed partial class TelemetryLaunchRecord
 {
     [GeneratedRegex("^uksf-arma@[A-Za-z0-9_-]+\\.service$")]
@@ -15,6 +22,8 @@ public sealed partial class TelemetryLaunchRecord
     public string ServerId { get; set; }
     public string Slot { get; set; }
     public string Unit { get; set; }
+    public TelemetryLaunchState State { get; set; }
+    public string Instance { get; set; }
     public int ProcessId { get; set; }
     public DateTime StartedAt { get; set; }
     public string BootId { get; set; }

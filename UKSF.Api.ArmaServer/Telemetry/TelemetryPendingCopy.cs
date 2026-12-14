@@ -47,7 +47,12 @@ internal static class TelemetryPendingCopy
     }
 
     private static bool Exited(TelemetryService service, TelemetryLaunchRecord record) =>
-        record.Unit is null ? OwnedProcesses.Probe(record.Identity) == OwnedProcessState.Gone : service.Units?.Query(record.Unit) == LaunchUnitState.Gone;
+        record.Unit is null
+            ? OwnedProcesses.Probe(record.Identity) == OwnedProcessState.Gone
+            : HandedOff(service, record) && service.Units?.Query(record.Unit) == LaunchUnitState.Gone;
+
+    private static bool HandedOff(TelemetryService service, TelemetryLaunchRecord record) =>
+        record.State == TelemetryLaunchState.Started || record.Instance != service.InstanceId;
 
     private static Action<string> Warn(TelemetryService service) => message => service.Logger?.LogWarning(message);
 

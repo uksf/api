@@ -32,7 +32,9 @@ public sealed class TelemetryHttpTests : IAsyncLifetime
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string> { ["Telemetry:StorageRoot"] = Root });
+        builder.Configuration.AddInMemoryCollection(
+            new Dictionary<string, string> { ["Telemetry:StorageRoot"] = Root, ["Telemetry:StateRoot"] = _temp.Combine("state") }
+        );
         builder.Services.AddSingleton<ITelemetryIndex, TelemetryMemoryIndex>();
         builder.Services.AddSingleton<TelemetryService>();
         builder.Services.AddControllers().AddApplicationPart(typeof(TelemetryController).Assembly);

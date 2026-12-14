@@ -38,8 +38,8 @@ public sealed class TelemetryLaunch
         if (SpoolRoot is not null && processes.Units is { Available: true } units)
         {
             unit ??= LaunchUnits.NewUnit(DateTime.Now);
-            _service.Launches.Save(NewRecord(slot, unit));
-            var unitProcessId = units.Launch(unit, executable, decorated, priority, DateTime.Now, environment);
+            HandOff(unit, slot, () => units.Start(unit, executable, decorated, priority, DateTime.Now, environment));
+            var unitProcessId = units.MainProcessId(unit);
             return new LaunchedProcess(unitProcessId, OwnedProcesses.Track(unitProcessId));
         }
 
@@ -49,6 +49,24 @@ public sealed class TelemetryLaunch
         var tracked = OwnedProcesses.Track(processId);
         Record(slot, processId, tracked);
         return new LaunchedProcess(processId, tracked);
+    }
+
+    private void HandOff(string unit, string slot, Action start)
+    {
+        var record = NewRecord(slot, unit);
+        _service.Launches.Save(record);
+        try
+        {
+            start();
+        }
+        catch (Exception exception) when (exception is not TimeoutException)
+        {
+            _service.Launches.Remove(record);
+            throw;
+        }
+
+        record.State = TelemetryLaunchState.Started;
+        _service.Launches.Save(record);
     }
 
     private string Decorate(string arguments, string slot) =>
@@ -61,7 +79,8 @@ public sealed class TelemetryLaunch
             LaunchId = _launchId,
             Slot = slot,
             Unit = unit,
-            SpoolRoot = SpoolRoot
+            SpoolRoot = SpoolRoot,
+            Instance = _service.InstanceId
         };
 
     private void Record(string slot, int processId, TrackedProcess tracked)
@@ -71,6 +90,7 @@ public sealed class TelemetryLaunch
         {
             if (tracked is null) throw new InvalidOperationException($"process {processId} could not be identified");
             var record = NewRecord(slot);
+            record.State = TelemetryLaunchState.Started;
             record.ProcessId = tracked.ProcessId;
             record.StartedAt = tracked.StartedAt;
             record.BootId = tracked.BootId;

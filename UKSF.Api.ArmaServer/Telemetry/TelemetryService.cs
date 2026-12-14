@@ -27,6 +27,7 @@ public sealed partial class TelemetryService
     public TelemetryLaunchStore Launches => _stores.Value?.Launches;
     internal string Archive => _stores.Value?.Archive;
     internal bool Enabled => _admitted && _stores.Value is not null;
+    internal string InstanceId { get; } = Guid.NewGuid().ToString("N");
     internal TimeProvider Clock { get; }
     internal IUksfLogger Logger { get; }
     internal TelemetryDailyGate Diagnostics { get; } = new();
@@ -34,12 +35,23 @@ public sealed partial class TelemetryService
     internal TimeSpan LaunchAttempt { get; set; } = TimeSpan.FromMinutes(2);
     internal LaunchUnits Units { get; set; } = OperatingSystem.IsLinux() ? LaunchUnits.System : null;
 
+    private const string StorageRootKey = "Telemetry:StorageRoot";
+    private const string StateRootKey = "Telemetry:StateRoot";
+
     private TelemetryStores ResolveStores()
     {
+        var storageRoot = _configuration[StorageRootKey];
+        var stateRoot = _configuration[StateRootKey];
+        if (string.IsNullOrWhiteSpace(storageRoot) || string.IsNullOrWhiteSpace(stateRoot))
+        {
+            Logger?.LogWarning($"Telemetry is off because {StorageRootKey} and {StateRootKey} are not both set");
+            return null;
+        }
+
         try
         {
-            var archive = Path.GetFullPath(_configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
-            var launches = new TelemetryLaunchStore(_configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));
+            var archive = Path.GetFullPath(storageRoot);
+            var launches = new TelemetryLaunchStore(stateRoot);
             if (TelemetryPaths.Overlap(archive, launches.Root)) throw new InvalidOperationException("Telemetry archive overlaps the telemetry state root");
             return new TelemetryStores(archive, launches);
         }
@@ -52,6 +64,7 @@ public sealed partial class TelemetryService
 
     public void Start(IEnumerable<string> serverRoots)
     {
+        RefuseRootsInsideTheApplication();
         if (_stores.Value is null) return;
         try
         {
@@ -61,6 +74,30 @@ public sealed partial class TelemetryService
         catch (Exception exception)
         {
             Logger?.LogError("Telemetry is disabled because its spool roots could not be admitted", exception);
+        }
+    }
+
+    private void RefuseRootsInsideTheApplication()
+    {
+        foreach (var key in new[] { StorageRootKey, StateRootKey })
+        {
+            var root = _configuration[key];
+            if (!InsideTheApplication(root)) continue;
+            var message = $"{key} {root} is inside the application folder {AppContext.BaseDirectory}, which a release replaces; the API will not start";
+            Logger?.LogError(message);
+            throw new InvalidOperationException(message);
+        }
+    }
+
+    private static bool InsideTheApplication(string root)
+    {
+        try
+        {
+            return !string.IsNullOrWhiteSpace(root) && TelemetryPaths.Within(AppContext.BaseDirectory, Path.GetFullPath(root));
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
         }
     }
 
