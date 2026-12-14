@@ -203,11 +203,12 @@ public partial class GameServerProcessManager(
                 ProcessPriorityClass.AboveNormal,
                 slot
             );
-            if (headless.Tracked is not null)
+            if (OwnedProcesses.Held(headless) is { } held)
             {
-                server.HeadlessClients.Add(headless.Tracked);
+                server.HeadlessClients.Add(held);
             }
-            else
+
+            if (headless.Tracked is null)
             {
                 logger.LogError($"Headless client {slot} of '{server.Name}' started as PID {headless.ProcessId} but its identity could not be read");
             }
