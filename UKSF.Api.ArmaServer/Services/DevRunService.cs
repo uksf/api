@@ -1,7 +1,5 @@
-using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Text;
-using MongoDB.Driver;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.Core;
@@ -65,10 +63,11 @@ public partial class DevRunService : IDevRunService
     public DevRunTriggerResult Trigger(string sqf, IReadOnlyList<string> mods, int? timeoutSeconds, string worldName = null, int headlessClients = 0)
     {
         var runId = Guid.NewGuid().ToString();
-        var run = SyntheticRun.TryBegin(runId, _gate, _processUtilities, _logger, _pollMs, "Dev run");
-        if (run is null)
+        var admission = SyntheticRun.TryBegin(runId, DevRunLauncher.ProfileName(runId), _gate, _processUtilities, _logger, _pollMs, "Dev run", out var run);
+        if (admission != SyntheticAdmission.Acquired)
         {
-            return new DevRunTriggerResult(DevRunTriggerOutcome.AlreadyRunning, _gate.CurrentRunId ?? "");
+            var outcome = admission == SyntheticAdmission.Busy ? DevRunTriggerOutcome.AlreadyRunning : DevRunTriggerOutcome.Unavailable;
+            return new DevRunTriggerResult(outcome, _gate.CurrentRunId ?? "");
         }
 
         _runs[runId] = run;
@@ -91,7 +90,6 @@ public partial class DevRunService : IDevRunService
             SyntheticLaunchResult launch = null;
             run.TrySpawn(() => (launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients)).Server);
             var dedicated = run.Processes.FirstOrDefault();
-            RecordProcessesAsync(record.Id, run).GetAwaiter().GetResult();
             if (launch.PendingHeadlessClients is { Count: > 0 })
             {
                 _pendingHeadlessClients[runId] = launch;
@@ -145,7 +143,7 @@ public partial class DevRunService : IDevRunService
 
         if (line == DevRunLauncher.MissionRunningLogLine)
         {
-            await LaunchPendingHeadlessClientsAsync(runId, record.Id);
+            LaunchPendingHeadlessClients(runId);
         }
 
         var truncatedLine = line.Length > LogLineMaxChars ? line[..4090] + "[...]" : line;

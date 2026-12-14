@@ -26,7 +26,7 @@ public class DevRunServiceCleanupTests
                 .Callback(() => calls.Add("launch"))
                 .Returns(new SyntheticLaunchResult(TestProcess.Launched(4321), "profile", "mission"));
         var gate = new Mock<IArmaSyntheticLaunchGate>();
-        gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
+        gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Acquired);
         var context = new Mock<IDevRunsContext>();
         context.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         var processUtilities = new Mock<IProcessUtilities>();

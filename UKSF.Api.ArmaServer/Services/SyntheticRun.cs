@@ -30,19 +30,34 @@ public sealed class SyntheticRun
 
     public string RunId { get; }
 
-    public static SyntheticRun TryBegin(
+    public static SyntheticAdmission TryBegin(
         string runId,
+        string marker,
         IArmaSyntheticLaunchGate gate,
         IProcessUtilities processUtilities,
         IUksfLogger logger,
         int pollMs,
-        string owner
-    ) =>
-        gate.TryAcquire(runId) ? new SyntheticRun(runId, gate, processUtilities, logger, pollMs, owner) : null;
-
-    public void Adopt(IEnumerable<TrackedProcess> processes)
+        string owner,
+        out SyntheticRun run
+    )
     {
-        lock (_lock) _processes.AddRange(processes.Where(x => x is not null));
+        var admission = gate.TryAcquire(runId, marker);
+        run = admission == SyntheticAdmission.Acquired ? new SyntheticRun(runId, gate, processUtilities, logger, pollMs, owner) : null;
+        return admission;
+    }
+
+    public static SyntheticRun Recovered(
+        string runId,
+        IEnumerable<TrackedProcess> processes,
+        IArmaSyntheticLaunchGate gate,
+        IProcessUtilities processUtilities,
+        IUksfLogger logger,
+        int pollMs
+    )
+    {
+        var run = new SyntheticRun(runId, gate, processUtilities, logger, pollMs, "Interrupted synthetic run");
+        run._processes.AddRange(processes.Where(x => x is not null));
+        return run;
     }
 
     public bool IsClosed
@@ -80,6 +95,7 @@ public sealed class SyntheticRun
             if (held is not null)
             {
                 lock (_lock) _processes.Add(held);
+                _gate.Register(RunId, held);
             }
 
             return true;
@@ -122,7 +138,7 @@ public sealed class SyntheticRun
             _logger.LogError(exception);
         }
 
-        _gate.Release();
+        await _gate.ReleaseAsync(RunId);
     }
 
     private void Signal(IEnumerable<TrackedProcess> processes)

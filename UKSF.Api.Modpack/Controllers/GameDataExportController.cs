@@ -57,6 +57,7 @@ public class GameDataExportController(
         {
             TriggerOutcome.Started        => Accepted(new { RunId = result.RunId, Version = version }),
             TriggerOutcome.AlreadyRunning => Conflict(new { Error = "GameDataExport already running", RunId = result.RunId }),
+            TriggerOutcome.Unavailable    => StatusCode(503, new { Error = "GameDataExport unavailable" }),
             _                             => StatusCode(500)
         };
     }

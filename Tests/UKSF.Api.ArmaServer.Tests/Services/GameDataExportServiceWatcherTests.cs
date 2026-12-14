@@ -34,7 +34,7 @@ public partial class GameDataExportServiceTests
         var cbaSettingsFile = Path.Combine(outDir, "cba_settings_2.20_uksf-5-23-9.sqf");
         var cbaReferenceFile = Path.Combine(outDir, "cba_settings_reference_2.20_uksf-5-23-9.json");
 
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
         var processAlive = true;
         Alive(4242, () => processAlive);
@@ -97,7 +97,7 @@ public partial class GameDataExportServiceTests
         SetupVariable("SERVER_PATH_CONFIG_EXPORT", NewTempDir());
         SetupVariable("SERVER_PATH_SETTINGS_EXPORT", NewTempDir());
 
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
         var sut = CreateFastSut();
         sut.Trigger("5.23.9");
@@ -134,7 +134,7 @@ public partial class GameDataExportServiceTests
 
         var outFile = Path.Combine(outDir, "config_2.20_uksf-5-23-9.cpp");
 
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
         var processAlive = true;
         Alive(4242, () => processAlive);
@@ -190,7 +190,7 @@ public partial class GameDataExportServiceTests
         SetupVariable("SERVER_PATH_CONFIG_EXPORT", NewTempDir());
         SetupVariable("SERVER_PATH_SETTINGS_EXPORT", NewTempDir());
 
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
         var signalled = false;
         Alive(4242, () => !signalled);
@@ -229,7 +229,7 @@ public partial class GameDataExportServiceTests
 
         var outFile = Path.Combine(outDir, "config_2.20_uksf-5-23-9.cpp");
         await File.WriteAllTextAsync(outFile, TruncatedConfig(2048));
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
         Alive(4242, () => true);
         var live = TestProcess.Sight(TestProcess.Launched(4242).Tracked);
         _processUtilities.Setup(x => x.FindProcessById(4242)).Callback(() => live.Exit(4242)).Returns((System.Diagnostics.Process)null);

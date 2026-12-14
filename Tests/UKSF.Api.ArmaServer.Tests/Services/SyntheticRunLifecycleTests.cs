@@ -1,62 +1,25 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq.Expressions;
-using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
-using UKSF.Api.ArmaServer.ScheduledActions;
 using UKSF.Api.ArmaServer.Services;
-using UKSF.Api.ArmaServer.Telemetry;
-using UKSF.Api.Core;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public sealed class SyntheticRunLifecycleTests : SyntheticSlotFixture
+public sealed class SyntheticRunLifecycleTests : SyntheticRestartFixture
 {
-    private static readonly TrackedProcess Dedicated = new(10, DateTime.UnixEpoch, "test-boot", 100);
-    private static readonly TrackedProcess HeadlessClient = new(11, DateTime.UnixEpoch, "test-boot", 110);
-    private static readonly TrackedProcess Export = new(4242, DateTime.UnixEpoch, "test-boot", 420);
-
-    private bool DevRunStarts() => DevRuns().Trigger("diag_log 1;", [], null).Outcome == DevRunTriggerOutcome.Started;
-
-    private bool ExportStarts() => Exports().Trigger("5.0.0").Outcome == TriggerOutcome.Started;
-
-    private Task RecoverAsync() =>
-        new SyntheticRunRecoveryStartup(_gate, _processes.Object, _devRuns.Object, _exports.Object, new Mock<IUksfLogger>().Object, 20).StartAsync(
-            CancellationToken.None
-        );
-
-    private void Interrupted(DomainDevRun devRun = null, DomainGameDataExport export = null)
-    {
-        _devRuns.Setup(x => x.Get(It.IsAny<Func<DomainDevRun, bool>>())).Returns(devRun is null ? [] : [devRun]);
-        _exports.Setup(x => x.Get(It.IsAny<Func<DomainGameDataExport, bool>>())).Returns(export is null ? [] : [export]);
-        _exports.Setup(x => x.Replace(It.IsAny<DomainGameDataExport>())).Returns(Task.CompletedTask);
-        _processes.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns(Process.GetCurrentProcess());
-        LaunchDevRun(new SyntheticLaunchResult(new LaunchedProcess(20, null), "profile", "mission"));
-        Sight(20, ProcessSight.Unreadable);
-    }
-
-    private async Task ExpectBothTriggersRefusedUntilGone(int processId)
-    {
-        await Task.Delay(300);
-        DevRunStarts().Should().BeFalse();
-        ExportStarts().Should().BeFalse();
-        Sight(processId, ProcessSight.Absent);
-        await WaitForRelease();
-        ExportStarts().Should().BeTrue();
-    }
-
     [Fact]
     public async Task TimedOutExport_CopiesOnlyAfterExitAndHoldsTheSlotUntilItsTerminalWriteFinishes()
     {
         Sight(4242, ProcessSight.Present, Export);
         _processes.Setup(x => x.FindProcessById(4242)).Returns(Process.GetCurrentProcess());
-        _exportLauncher.Setup(x => x.Launch("5.0.0")).Returns(new GameDataExportLaunchResult(4242, ExportOutput, "config_*", "s*", "r*", Export));
+        _exportLauncher.Setup(x => x.Launch(It.IsAny<string>(), "5.0.0"))
+                       .Returns(new GameDataExportLaunchResult(4242, ExportOutput, "config_*", "s*", "r*", Export));
         Directory.CreateDirectory(ExportOutput);
         await File.WriteAllTextAsync(Path.Combine(ExportOutput, "config_2.20.cpp"), new string('x', 2048) + "\n};");
         var heldWrite = new TaskCompletionSource();
@@ -91,22 +54,19 @@ public sealed class SyntheticRunLifecycleTests : SyntheticSlotFixture
     [InlineData(false, 0)]
     public async Task InterruptedDevRunWithASurvivingHeadlessClient_RefusesBothTriggersUntilTheClientIsGone(bool readable, int signals)
     {
-        Interrupted(
-            new DomainDevRun
-            {
-                Id = "dev",
-                RunId = "old",
-                Status = DevRunStatus.Running,
-                Processes = [Dedicated, HeadlessClient]
-            }
-        );
-        Sight(11, readable ? ProcessSight.Present : ProcessSight.Unreadable, HeadlessClient);
+        DevRunLaunches();
+        var sut = DevRuns();
+        var runId = sut.Trigger("diag_log 1;", [], null).RunId;
+        await sut.AppendLogAsync(runId, DevRunLauncher.MissionRunningLogLine);
+        StopApi();
+        Exit(Dedicated.ProcessId);
+        Live(HeadlessClient, DevRunCommandLine(runId, "hc1"), readable ? ProcessSight.Present : ProcessSight.Unreadable);
 
-        await RecoverAsync();
+        var api = await RestartAsync();
 
-        await ExpectBothTriggersRefusedUntilGone(11);
-        _processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Exactly(signals));
-        _devRuns.Verify(x => x.Update("dev", It.IsAny<Expression<Func<DomainDevRun, DevRunStatus>>>(), DevRunStatus.FailedLaunch), Times.Once);
+        await ExpectRefusedUntilExit(api, HeadlessClient.ProcessId);
+        api.Processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Exactly(signals));
+        _devRuns.Verify(x => x.Update("id", It.IsAny<Expression<Func<DomainDevRun, DevRunStatus>>>(), DevRunStatus.FailedLaunch), Times.Once);
     }
 
     [Theory]
@@ -114,32 +74,28 @@ public sealed class SyntheticRunLifecycleTests : SyntheticSlotFixture
     [InlineData(false, 0)]
     public async Task InterruptedExportWithASurvivingProcess_RefusesBothTriggersUntilItIsGone(bool readable, int signals)
     {
-        var record = new DomainGameDataExport
-        {
-            ModpackVersion = "5.0.0",
-            Status = GameDataExportStatus.Running,
-            Processes = [Export]
-        };
-        Interrupted(export: record);
-        Sight(4242, readable ? ProcessSight.Present : ProcessSight.Unreadable, Export);
+        var record = new DomainGameDataExport { ModpackVersion = "5.0.0", Status = GameDataExportStatus.Running };
+        _exports.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameDataExport, bool>>())).Returns(record);
+        ExportLaunches();
+        Exports().Trigger("5.0.0");
+        StopApi();
+        Live(Export, ExportCommandLine(FirstRunId), readable ? ProcessSight.Present : ProcessSight.Unreadable);
 
-        await RecoverAsync();
+        var api = await RestartAsync();
 
         await Task.Delay(300);
-        _exports.Verify(x => x.Replace(record), Times.Never);
-        await ExpectBothTriggersRefusedUntilGone(4242);
-        _processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Exactly(signals));
+        record.Status.Should().Be(GameDataExportStatus.Running);
+        await ExpectRefusedUntilExit(api, Export.ProcessId);
+        api.Processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Exactly(signals));
         record.Status.Should().Be(GameDataExportStatus.FailedLaunch);
     }
 
     [Fact]
-    public async Task NoInterruptedRun_LeavesTheSlotFree()
+    public async Task NoOccupancyRecord_OpensTheGateWithoutSignalling()
     {
-        Interrupted();
+        var api = await RestartAsync();
 
-        await RecoverAsync();
-
-        _gate.CurrentRunId.Should().BeNull();
-        _processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
+        await WaitUntilAsync(() => ExportTrigger(api) == TriggerOutcome.Started);
+        api.Processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 }

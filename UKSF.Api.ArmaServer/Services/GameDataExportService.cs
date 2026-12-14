@@ -64,10 +64,12 @@ public class GameDataExportService : IGameDataExportService
     public TriggerResult Trigger(string modpackVersion)
     {
         var runId = Guid.NewGuid().ToString();
-        var run = SyntheticRun.TryBegin(runId, _gate, _processUtilities, _logger, _pollMs, "Game data export");
-        if (run is null)
+        var marker = GameDataExportProcessLauncher.ProfileName(runId);
+        var admission = SyntheticRun.TryBegin(runId, marker, _gate, _processUtilities, _logger, _pollMs, "Game data export", out var run);
+        if (admission != SyntheticAdmission.Acquired)
         {
-            return new TriggerResult(TriggerOutcome.AlreadyRunning, _gate.CurrentRunId ?? "");
+            var outcome = admission == SyntheticAdmission.Busy ? TriggerOutcome.AlreadyRunning : TriggerOutcome.Unavailable;
+            return new TriggerResult(outcome, _gate.CurrentRunId ?? "");
         }
 
         try
@@ -75,7 +77,7 @@ public class GameDataExportService : IGameDataExportService
             GameDataExportLaunchResult launch = null;
             run.TrySpawn(() =>
                 {
-                    launch = _launcher.Launch(modpackVersion);
+                    launch = _launcher.Launch(runId, modpackVersion);
                     return new LaunchedProcess(launch.ProcessId, launch.Tracked);
                 }
             );
@@ -83,11 +85,11 @@ public class GameDataExportService : IGameDataExportService
             Volatile.Write(ref _current, current);
             var record = new DomainGameDataExport
             {
+                RunId = runId,
                 ModpackVersion = modpackVersion,
                 GameVersion = "unknown",
                 TriggeredAt = current.StartedAt,
-                Status = GameDataExportStatus.Running,
-                Processes = [.. run.Processes]
+                Status = GameDataExportStatus.Running
             };
             _context.Add(record).GetAwaiter().GetResult();
             _ = Task.Run(() => RunWatcherAsync(run, current, record, launch));
@@ -110,7 +112,7 @@ public class GameDataExportService : IGameDataExportService
 
     private async Task RunWatcherAsync(SyntheticRun run, CurrentRun current, DomainGameDataExport record, GameDataExportLaunchResult launch)
     {
-        var (status, failureDetail) = await AwaitExitAsync(record.Processes.FirstOrDefault());
+        var (status, failureDetail) = await AwaitExitAsync(run.Processes.FirstOrDefault());
         await run.EndAsync(() => FinishAsync(current, record, launch, status, failureDetail));
     }
 

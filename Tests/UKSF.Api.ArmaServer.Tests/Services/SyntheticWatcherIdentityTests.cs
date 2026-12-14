@@ -36,7 +36,7 @@ public sealed class SyntheticWatcherIdentityTests : SyntheticSlotFixture
     public async Task GameDataExportWhosePidIsReused_EvaluatesItsOutputWithoutSignallingTheReplacement()
     {
         Sight(4242, ProcessSight.Present, Replacement);
-        _exportLauncher.Setup(x => x.Launch(It.IsAny<string>()))
+        _exportLauncher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>()))
                        .Returns(
                            new GameDataExportLaunchResult(4242, "missing", "c*", "s*", "r*", new TrackedProcess(4242, DateTime.UnixEpoch, "test-boot", -1))
                        );

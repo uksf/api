@@ -36,7 +36,7 @@ public partial class GameDataExportServiceTests : IDisposable
                 .Callback<DomainGameDataExport>(record => _persistedRecords.Add(record))
                 .Returns(Task.CompletedTask);
 
-        _gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
+        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Acquired);
         OwnedProcesses.SightingReader.Value = processId => _alive.TryGetValue(processId, out var alive) && alive()
             ? new ProcessSighting(ProcessSight.Present, DateTime.UnixEpoch, "test-boot", -1)
             : new ProcessSighting(ProcessSight.Absent);
@@ -129,7 +129,7 @@ public partial class GameDataExportServiceTests : IDisposable
     [Fact]
     public void Trigger_returns_AlreadyRunning_when_gate_is_held()
     {
-        _gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(false);
+        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Busy);
         _gate.SetupGet(x => x.CurrentRunId).Returns("active-run");
 
         var sut = CreateSut();
@@ -138,7 +138,7 @@ public partial class GameDataExportServiceTests : IDisposable
 
         result.Outcome.Should().Be(TriggerOutcome.AlreadyRunning);
         result.RunId.Should().Be("active-run");
-        _launcher.Verify(x => x.Launch(It.IsAny<string>()), Times.Never);
+        _launcher.Verify(x => x.Launch(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -146,22 +146,22 @@ public partial class GameDataExportServiceTests : IDisposable
     {
         var capturedRunId = "";
         var callCount = 0;
-        _gate.Setup(x => x.TryAcquire(It.IsAny<string>()))
-             .Returns((string id) =>
+        _gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>()))
+             .Returns((string id, string _) =>
                  {
                      callCount++;
                      if (callCount == 1)
                      {
                          capturedRunId = id;
-                         return true;
+                         return SyntheticAdmission.Acquired;
                      }
 
-                     return false;
+                     return SyntheticAdmission.Busy;
                  }
              );
         _gate.SetupGet(x => x.CurrentRunId).Returns(() => capturedRunId);
 
-        _launcher.Setup(x => x.Launch(It.IsAny<string>())).Returns(LaunchResult(4242, "C:/uksf_exports", "5-23-9"));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>())).Returns(LaunchResult(4242, "C:/uksf_exports", "5-23-9"));
 
         var sut = CreateSut();
 
@@ -186,7 +186,9 @@ public partial class GameDataExportServiceTests : IDisposable
     [Fact]
     public void GetStatus_AfterTrigger_ReturnsRunningWithRunIdAndTimestamp()
     {
-        _launcher.Setup(x => x.Launch(It.IsAny<string>())).Returns(LaunchResult(4242, "C:/uksf_exports", "5-23-9")).Callback(() => Thread.Sleep(50));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>()))
+                 .Returns(LaunchResult(4242, "C:/uksf_exports", "5-23-9"))
+                 .Callback(() => Thread.Sleep(50));
 
         var sut = CreateSut();
         var trigger = sut.Trigger("5.23.9");

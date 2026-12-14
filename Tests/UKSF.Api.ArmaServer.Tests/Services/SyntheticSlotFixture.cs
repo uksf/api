@@ -19,7 +19,9 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public abstract class SyntheticSlotFixture : IDisposable
 {
     protected readonly TempDirectory _temp = new("uksf-synthetic");
-    protected readonly ArmaSyntheticLaunchGate _gate = new();
+    protected readonly OccupancyStore _occupancy = new();
+    protected readonly OccupancyStore.OccupancyView _apiOccupancy;
+    protected readonly ArmaSyntheticLaunchGate _gate;
     protected readonly Mock<IProcessUtilities> _processes = new();
     protected readonly Mock<IDevRunLauncher> _devLauncher = new();
     protected readonly Mock<IDevRunsContext> _devRuns = new();
@@ -29,6 +31,9 @@ public abstract class SyntheticSlotFixture : IDisposable
 
     protected SyntheticSlotFixture()
     {
+        _apiOccupancy = _occupancy.View();
+        _gate = new ArmaSyntheticLaunchGate(_apiOccupancy.Context, new Mock<IUksfLogger>().Object, 20);
+        _gate.Open();
         OwnedProcesses.SightingReader.Value = processId =>
         {
             lock (_sightings)
@@ -39,13 +44,14 @@ public abstract class SyntheticSlotFixture : IDisposable
         _devLauncher.Setup(x => x.CleanUpPreviousRuns()).Returns([]);
         _devRuns.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         _devRuns.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(new DomainDevRun { Id = "id", Status = DevRunStatus.Running });
-        _exportLauncher.Setup(x => x.Launch(It.IsAny<string>())).Returns(() => new GameDataExportLaunchResult(4242, ExportOutput, "c*", "s*", "r*"));
+        _exportLauncher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>()))
+                       .Returns(() => new GameDataExportLaunchResult(4242, ExportOutput, "c*", "s*", "r*"));
     }
 
     protected string ExportOutput => _temp.Combine("output");
     protected string ExportDestination => _temp.Combine("published");
 
-    public void Dispose() => _temp.Dispose();
+    public virtual void Dispose() => _temp.Dispose();
 
     private protected void Sight(int processId, ProcessSight sight, TrackedProcess identity = null)
     {
@@ -55,20 +61,29 @@ public abstract class SyntheticSlotFixture : IDisposable
         }
     }
 
-    protected DevRunService DevRuns() =>
-        new(_devLauncher.Object, _devRuns.Object, _processes.Object, _gate, new Mock<IVariablesService>().Object, new Mock<IUksfLogger>().Object, 20, 30);
+    protected DevRunService DevRuns(IArmaSyntheticLaunchGate gate = null, IProcessUtilities processes = null) =>
+        new(
+            _devLauncher.Object,
+            _devRuns.Object,
+            processes ?? _processes.Object,
+            gate ?? _gate,
+            new Mock<IVariablesService>().Object,
+            new Mock<IUksfLogger>().Object,
+            20,
+            30
+        );
 
-    protected GameDataExportService Exports(int timeoutSeconds = 30)
+    protected GameDataExportService Exports(int timeoutSeconds = 30, IArmaSyntheticLaunchGate gate = null, IProcessUtilities processes = null)
     {
         var variables = new Mock<IVariablesService>();
         variables.Setup(x => x.GetVariable(It.IsAny<string>())).Returns(new DomainVariableItem { Item = ExportDestination });
         return new GameDataExportService(
             _exportLauncher.Object,
             _exports.Object,
-            _processes.Object,
+            processes ?? _processes.Object,
             variables.Object,
             new Mock<IUksfLogger>().Object,
-            _gate,
+            gate ?? _gate,
             20,
             timeoutSeconds
         );

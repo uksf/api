@@ -26,6 +26,7 @@ public class DevRunController(IDevRunService service, IDevRunsContext context) :
             DevRunTriggerOutcome.Started        => Accepted(new { result.RunId }),
             DevRunTriggerOutcome.AlreadyRunning => Conflict(new { Error = "AlreadyRunning", result.RunId }),
             DevRunTriggerOutcome.BadModPaths    => BadRequest(new { Error = "BadModPaths", MissingPaths = result.MissingPaths }),
+            DevRunTriggerOutcome.Unavailable    => StatusCode(503, new { Error = "Unavailable" }),
             _                                   => StatusCode(500)
         };
     }

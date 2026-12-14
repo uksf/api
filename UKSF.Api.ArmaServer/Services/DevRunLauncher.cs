@@ -15,8 +15,7 @@ public class DevRunLauncher(ISyntheticServerLauncher syntheticLauncher, IVariabl
     public SyntheticLaunchResult Launch(string runId, string sqf, IReadOnlyList<string> mods, string worldName = null, int headlessClients = 0)
     {
         var serverRoot = variablesService.GetVariable("SERVER_PATH_DEV").AsString();
-        var shortId = runId.Length >= 8 ? runId[..8] : runId;
-        var profileName = $"DevRun_{shortId}";
+        var profileName = ProfileName(runId);
         var effectiveWorld = string.IsNullOrWhiteSpace(worldName) ? "VR" : worldName;
         var missionName = $"{profileName}.{effectiveWorld}";
 
@@ -55,6 +54,8 @@ public class DevRunLauncher(ISyntheticServerLauncher syntheticLauncher, IVariabl
 
         return syntheticLauncher.Launch(spec);
     }
+
+    public static string ProfileName(string runId) => $"DevRun_{(runId.Length >= 8 ? runId[..8] : runId)}";
 
     public IReadOnlyList<string> CleanUpPreviousRuns() =>
         DevRunArtifacts.CleanUp(

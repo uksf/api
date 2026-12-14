@@ -26,8 +26,8 @@ public class DevRunServiceTeardownTests
         launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), null, 0))
                 .Returns(new SyntheticLaunchResult(TestProcess.Launched(4321), "profile", "mission"));
         var gate = new Mock<IArmaSyntheticLaunchGate>();
-        gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
-        gate.Setup(x => x.Release())
+        gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Acquired);
+        gate.Setup(x => x.ReleaseAsync(It.IsAny<string>()))
             .Callback(() =>
                 {
                     calls.Add("release");

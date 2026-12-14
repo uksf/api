@@ -33,7 +33,7 @@ public class GameDataExportProcessLauncherTests
     public void Launch_DelegatesToSyntheticLauncher()
     {
         var sut = CreateSut();
-        sut.Launch("5.23.8");
+        sut.Launch("8c1f9d22-0000", "5.23.8");
 
         _mockSyntheticLauncher.Verify(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()), Times.Once);
     }
@@ -46,10 +46,11 @@ public class GameDataExportProcessLauncherTests
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
                               .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
-        CreateSut().Launch("5.23.8");
+        CreateSut().Launch("8c1f9d22-0000", "5.23.8");
 
         captured.Should().NotBeNull();
-        captured.ProfileName.Should().Be("GameDataExport");
+        captured.ProfileName.Should().Be("GameDataExport_8c1f9d22");
+        captured.TelemetryServerId.Should().Be("GameDataExport");
         captured.MissionName.Should().Be("GameDataExport.VR");
         captured.ConfigFileName.Should().Be("GameDataExport.cfg");
     }
@@ -62,7 +63,7 @@ public class GameDataExportProcessLauncherTests
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
                               .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
-        CreateSut().Launch("5.23.8");
+        CreateSut().Launch("8c1f9d22-0000", "5.23.8");
 
         captured.GamePort.Should().Be(3302);
         captured.ApiPort.Should().Be(3303);
@@ -76,7 +77,7 @@ public class GameDataExportProcessLauncherTests
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
                               .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
-        CreateSut().Launch("5.23.8");
+        CreateSut().Launch("8c1f9d22-0000", "5.23.8");
 
         captured.ServerExecutablePath.Should().EndWith(ArmaServerExecutable.FileName);
     }
@@ -89,7 +90,7 @@ public class GameDataExportProcessLauncherTests
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
                               .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
-        CreateSut().Launch("5.23.8");
+        CreateSut().Launch("8c1f9d22-0000", "5.23.8");
 
         captured.DescriptionExt.Should().Contain("postInit = 1");
         captured.DescriptionExt.Should().Contain("respawn = \"INSTANT\"");
@@ -104,7 +105,7 @@ public class GameDataExportProcessLauncherTests
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
                               .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
-        CreateSut().Launch("5.23.8");
+        CreateSut().Launch("8c1f9d22-0000", "5.23.8");
 
         captured.MissionSqm.Should().Contain("binarizationWanted=0");
         captured.MissionSqm.Should().Contain("isPlayable=1");
@@ -121,7 +122,7 @@ public class GameDataExportProcessLauncherTests
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
                               .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
-        CreateSut().Launch("5.23.8");
+        CreateSut().Launch("8c1f9d22-0000", "5.23.8");
 
         captured.ServerConfig.Should().Contain("persistent = 1;");
         captured.ServerConfig.Should().Contain("serverCommandPassword = \"testcmdpass\"");
@@ -136,7 +137,7 @@ public class GameDataExportProcessLauncherTests
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
                               .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
 
-        CreateSut().Launch("5.23.8");
+        CreateSut().Launch("8c1f9d22-0000", "5.23.8");
 
         captured.FunctionFiles.Should().ContainKey("fn_runExport.sqf");
         captured.FunctionFiles["fn_runExport.sqf"].Should().Contain("isNil { _result = [configFile, false] call uksf_common_fnc_gameDataExport; };");
@@ -146,7 +147,7 @@ public class GameDataExportProcessLauncherTests
     [Fact]
     public void Launch_ReturnsExpectedOutputDirectoryAndGlobs()
     {
-        var result = CreateSut().Launch("5.23.9");
+        var result = CreateSut().Launch("8c1f9d22-0000", "5.23.9");
 
         result.ProcessId.Should().Be(4242);
         result.ExpectedOutputDirectory.Should().EndWith("uksf_exports");
@@ -162,7 +163,7 @@ public class GameDataExportProcessLauncherTests
     [InlineData("6", "config_*_uksf-6.cpp", "cba_settings_*_uksf-6.sqf", "cba_settings_reference_*_uksf-6.json")]
     public void Launch_GlobsMatchSqfFilenameContract(string modpackVersion, string expectedConfig, string expectedSettings, string expectedReference)
     {
-        var result = CreateSut().Launch(modpackVersion);
+        var result = CreateSut().Launch("8c1f9d22-0000", modpackVersion);
 
         result.ConfigGlob.Should().Be(expectedConfig);
         result.CbaSettingsGlob.Should().Be(expectedSettings);

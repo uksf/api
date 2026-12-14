@@ -112,7 +112,7 @@ public class GameDataExportProcessLauncherModsTests : IDisposable
 
     private void Launch()
     {
-        new GameDataExportProcessLauncher(_mockSyntheticLauncher.Object, _mockVariablesService.Object).Launch("5.23.8");
+        new GameDataExportProcessLauncher(_mockSyntheticLauncher.Object, _mockVariablesService.Object).Launch("8c1f9d22-0000", "5.23.8");
     }
 
     private string CreateModpackRoot(params string[] repoSubdirectories)

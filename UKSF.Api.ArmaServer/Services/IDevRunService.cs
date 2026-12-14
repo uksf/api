@@ -9,7 +9,8 @@ public enum DevRunTriggerOutcome
     Started,
     AlreadyRunning,
     BadModPaths,
-    LaunchFailed
+    LaunchFailed,
+    Unavailable
 }
 
 public record DevRunStatusResponse(string RunId, DevRunStatus Status, DateTime? StartedAt, DateTime? CompletedAt, string ResultPreview, string FailureDetail);

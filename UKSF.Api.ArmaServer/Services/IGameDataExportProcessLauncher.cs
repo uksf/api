@@ -13,5 +13,5 @@ public record GameDataExportLaunchResult(
 
 public interface IGameDataExportProcessLauncher
 {
-    GameDataExportLaunchResult Launch(string modpackVersion);
+    GameDataExportLaunchResult Launch(string runId, string modpackVersion);
 }

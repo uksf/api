@@ -8,20 +8,22 @@ namespace UKSF.Api.ArmaServer.Services;
 
 public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLauncher, IVariablesService variablesService) : IGameDataExportProcessLauncher
 {
-    private const string ProfileName = "GameDataExport";
+    private const string TelemetryServerId = "GameDataExport";
     private const string ConfigFileName = "GameDataExport.cfg";
     private const string MissionName = "GameDataExport.VR";
     private const int GamePort = 3302;
     private const int ApiPort = SyntheticApiPorts.GameDataExport;
 
-    public GameDataExportLaunchResult Launch(string modpackVersion)
+    public static string ProfileName(string runId) => $"GameDataExport_{(runId.Length >= 8 ? runId[..8] : runId)}";
+
+    public GameDataExportLaunchResult Launch(string runId, string modpackVersion)
     {
         var serverRoot = variablesService.GetVariable("SERVER_PATH_RELEASE").AsString();
         var modpackRoot = variablesService.GetVariable("MODPACK_PATH_RELEASE").AsString();
         var commandPassword = variablesService.GetVariable("SERVER_COMMAND_PASSWORD").AsString();
 
         var spec = new SyntheticLaunchSpec(
-            ProfileName: ProfileName,
+            ProfileName: ProfileName(runId),
             ConfigFileName: ConfigFileName,
             MissionName: MissionName,
             ServerExecutablePath: ArmaServerExecutable.PathIn(serverRoot),
@@ -31,7 +33,8 @@ public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLau
             ServerConfig: BuildConfig(commandPassword),
             MissionSqm: MissionSqm,
             DescriptionExt: DescriptionExt,
-            FunctionFiles: new Dictionary<string, string> { ["fn_runExport.sqf"] = RunExportSqf }
+            FunctionFiles: new Dictionary<string, string> { ["fn_runExport.sqf"] = RunExportSqf },
+            TelemetryServerId: TelemetryServerId
         );
 
         var launch = syntheticLauncher.Launch(spec);

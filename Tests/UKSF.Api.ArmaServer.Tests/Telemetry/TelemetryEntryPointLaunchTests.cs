@@ -52,7 +52,7 @@ public sealed class TelemetryEntryPointLaunchTests : IDisposable
                     new SyntheticLaunchResult(started, "p", "m", launch, [new ProcessLaunch("exe", "hc1", "hc-0"), new ProcessLaunch("exe", "hc2", "hc-1")])
                 );
         var gate = new Mock<IArmaSyntheticLaunchGate>();
-        gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
+        gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<string>())).Returns(SyntheticAdmission.Acquired);
         var context = new Mock<IDevRunsContext>();
         context.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(new DomainDevRun { Id = "id", Status = DevRunStatus.Running });
@@ -90,7 +90,7 @@ public sealed class TelemetryEntryPointLaunchTests : IDisposable
         }
 
         var synthetic = new SyntheticServerLauncher(_processes.Object, root, root, root, begin: _spool.Service.Begin);
-        var result = new GameDataExportProcessLauncher(synthetic, variables.Object).Launch("5.23.8");
+        var result = new GameDataExportProcessLauncher(synthetic, variables.Object).Launch("8c1f9d22-0000", "5.23.8");
 
         var record = _spool.Service.Launches.Read().Items.Should().ContainSingle().Subject;
         record.ServerId.Should().Be("GameDataExport");
