@@ -18,7 +18,7 @@ public sealed class TelemetryController(TelemetryService service) : ControllerBa
     public async Task<IActionResult> IssueToken(string runId, [FromBody] TelemetryProducerRequest request)
     {
         if (request is null || !TelemetryService.ValidIdentity(runId)) return BadRequest();
-        return Ok(new TelemetryTokenResponse(await service.IssueToken(runId, request.ProducerId)));
+        return await service.IssueToken(runId, request.ProducerId) is { } token ? Ok(new TelemetryTokenResponse(token)) : Unavailable();
     }
 
     [HttpPut("runs/{runId}/producers/{producerId:int}/segments/{segNo:int}")]

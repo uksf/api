@@ -58,7 +58,7 @@ public sealed partial class TelemetryService
         }
         catch (Exception exception)
         {
-            Logger?.LogError("Telemetry is disabled because a spool root is invalid", exception);
+            Logger?.LogError("Telemetry is disabled because its spool roots could not be admitted", exception);
         }
     }
 
@@ -70,7 +70,9 @@ public sealed partial class TelemetryService
             if (!string.IsNullOrWhiteSpace(serverRoot)) yield return TelemetryRoot.Resolve(_configuration, ArmaServerExecutable.PathIn(serverRoot.Trim()));
         }
 
-        foreach (var recorded in Launches.Read().Roots) yield return recorded;
+        var history = Launches.Read();
+        if (history.Unreadable is not null) throw new IOException("Telemetry launch state is unreadable at " + history.Unreadable);
+        foreach (var recorded in history.Roots) yield return recorded;
     }
 
     public TelemetryLaunch Begin(string serverId, string executable)
@@ -113,6 +115,7 @@ public sealed partial class TelemetryService
 
     public async Task<string> IssueToken(string runId, int producerId)
     {
+        if (!Enabled) return null;
         var token = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         await _index.SaveToken(
             new TelemetryToken

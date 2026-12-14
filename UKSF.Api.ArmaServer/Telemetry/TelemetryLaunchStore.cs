@@ -35,7 +35,7 @@ public sealed class TelemetryLaunchRecord
         Path.IsPathFullyQualified(SpoolRoot);
 }
 
-public sealed record TelemetryPending(IReadOnlyList<TelemetryLaunchRecord> Items, IReadOnlyList<string> Roots, string Error);
+public sealed record TelemetryPending(IReadOnlyList<TelemetryLaunchRecord> Items, IReadOnlyList<string> Roots, string Error, string Unreadable = null);
 
 public sealed class TelemetryLaunchStore(string stateRoot)
 {
@@ -68,12 +68,14 @@ public sealed class TelemetryLaunchStore(string stateRoot)
         var items = new List<TelemetryLaunchRecord>();
         var roots = new List<string>();
         string error = null;
+        string unreadable = null;
         try
         {
             foreach (var path in Directory.EnumerateFiles(Root, "*.json").Order(StringComparer.Ordinal))
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var record = ReadOne(path);
+                var record = ReadOne(path, out var readable);
+                if (!readable) unreadable ??= path;
                 var root = SpoolOf(record);
                 if (root is not null) roots.Add(root);
                 if (root is not null && record.Complete && Path.GetFileName(path) == record.Id + ".json") items.Add(record);
@@ -87,19 +89,26 @@ public sealed class TelemetryLaunchStore(string stateRoot)
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             error ??= Root;
+            unreadable ??= Root;
         }
 
-        return new TelemetryPending(items, roots.Distinct().ToList(), error);
+        return new TelemetryPending(items, roots.Distinct().ToList(), error, unreadable);
     }
 
-    private static TelemetryLaunchRecord ReadOne(string path)
+    private static TelemetryLaunchRecord ReadOne(string path, out bool readable)
     {
+        readable = true;
         try
         {
             return JsonSerializer.Deserialize<TelemetryLaunchRecord>(File.ReadAllText(path));
         }
-        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        catch (JsonException)
         {
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            readable = false;
             return null;
         }
     }
