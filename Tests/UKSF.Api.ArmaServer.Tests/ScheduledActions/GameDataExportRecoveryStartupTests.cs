@@ -10,6 +10,7 @@ using UKSF.Api.ArmaServer.ScheduledActions;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.ScheduledActions;
@@ -48,11 +49,10 @@ public class GameDataExportRecoveryStartupTests
     [Fact]
     public async Task StartAsync_SalvagesUnrecordedCppFile()
     {
-        var tempStorage = Path.Combine(Path.GetTempPath(), "uksf-cfgexport-recover-" + Guid.NewGuid());
-        Directory.CreateDirectory(tempStorage);
-        var file = Path.Combine(tempStorage, "config_5.23.9.cpp");
+        using var tempStorage = new TempDirectory("uksf-cfgexport-recover");
+        var file = tempStorage.Combine("config_5.23.9.cpp");
         await File.WriteAllTextAsync(file, "...");
-        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage);
+        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage.Path);
 
         _context.Setup(x => x.Get(It.IsAny<Func<DomainGameDataExport, bool>>())).Returns(new List<DomainGameDataExport>());
 
@@ -63,23 +63,16 @@ public class GameDataExportRecoveryStartupTests
             x => x.Add(It.Is<DomainGameDataExport>(r => r.ModpackVersion == "5.23.9" && r.Status == GameDataExportStatus.Success && r.HasConfig)),
             Times.Once
         );
-
-        try
-        {
-            Directory.Delete(tempStorage, true);
-        }
-        catch { }
     }
 
     [Fact]
     public async Task StartAsync_DoesNotSalvageOldFiles()
     {
-        var tempStorage = Path.Combine(Path.GetTempPath(), "uksf-cfgexport-old-" + Guid.NewGuid());
-        Directory.CreateDirectory(tempStorage);
-        var file = Path.Combine(tempStorage, "config_4.0.0.cpp");
+        using var tempStorage = new TempDirectory("uksf-cfgexport-old");
+        var file = tempStorage.Combine("config_4.0.0.cpp");
         await File.WriteAllTextAsync(file, "...");
         File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-2));
-        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage);
+        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage.Path);
 
         _context.Setup(x => x.Get(It.IsAny<Func<DomainGameDataExport, bool>>())).Returns(new List<DomainGameDataExport>());
 
@@ -87,22 +80,15 @@ public class GameDataExportRecoveryStartupTests
         await sut.StartAsync(CancellationToken.None);
 
         _context.Verify(x => x.Add(It.IsAny<DomainGameDataExport>()), Times.Never);
-
-        try
-        {
-            Directory.Delete(tempStorage, true);
-        }
-        catch { }
     }
 
     [Fact]
     public async Task StartAsync_DoesNotSalvageAlreadyRecordedFiles()
     {
-        var tempStorage = Path.Combine(Path.GetTempPath(), "uksf-cfgexport-known-" + Guid.NewGuid());
-        Directory.CreateDirectory(tempStorage);
-        var file = Path.Combine(tempStorage, "config_5.23.9.cpp");
+        using var tempStorage = new TempDirectory("uksf-cfgexport-known");
+        var file = tempStorage.Combine("config_5.23.9.cpp");
         await File.WriteAllTextAsync(file, "...");
-        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage);
+        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage.Path);
 
         _context.Setup(x => x.Get(It.IsAny<Func<DomainGameDataExport, bool>>()))
                 .Returns(new List<DomainGameDataExport> { new() { ModpackVersion = "5.23.9", Status = GameDataExportStatus.Success } });
@@ -111,11 +97,5 @@ public class GameDataExportRecoveryStartupTests
         await sut.StartAsync(CancellationToken.None);
 
         _context.Verify(x => x.Add(It.IsAny<DomainGameDataExport>()), Times.Never);
-
-        try
-        {
-            Directory.Delete(tempStorage, true);
-        }
-        catch { }
     }
 }

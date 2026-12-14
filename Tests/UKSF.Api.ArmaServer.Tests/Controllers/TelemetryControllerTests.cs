@@ -11,6 +11,7 @@ using Microsoft.Extensions.Configuration;
 using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.Telemetry;
 using Xunit;
+using UKSF.Api.Tests.Common;
 
 namespace UKSF.Api.ArmaServer.Tests.Controllers;
 
@@ -19,17 +20,19 @@ public class TelemetryControllerTests : IDisposable
 {
     private static readonly byte[] First = TestSegments.Sealed("run", 1, 2, "first");
     private static readonly byte[] Second = TestSegments.Sealed("run", 1, 2, "second");
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "telemetry-tests", Guid.NewGuid().ToString("N"));
+    private readonly TempDirectory _temp = new("telemetry-controller");
+
+    private string Root => _temp.Combine("archive");
     private readonly TelemetryMemoryIndex _index = new();
 
-    private string FirstPath => Path.Combine(_root, TestSegments.Hash(First));
+    private string FirstPath => Path.Combine(Root, TestSegments.Hash(First));
 
     private IConfiguration Config(string spool = null) =>
         new ConfigurationBuilder().AddInMemoryCollection(
                                       new Dictionary<string, string>
                                       {
-                                          ["Telemetry:StorageRoot"] = _root,
-                                          ["Telemetry:StateRoot"] = _root + "-state",
+                                          ["Telemetry:StorageRoot"] = Root,
+                                          ["Telemetry:StateRoot"] = Root + "-state",
                                           ["Telemetry:SpoolRoot"] = spool
                                       }
                                   )
@@ -61,7 +64,7 @@ public class TelemetryControllerTests : IDisposable
         Status(await controller.PutSegment("run", 1, 2)).Should().Be("duplicate");
         Body(controller, Second);
         ((ObjectResult)await controller.PutSegment("run", 1, 2)).StatusCode.Should().Be(409);
-        Directory.GetFiles(_root).Should().ContainSingle().Which.Should().Be(FirstPath);
+        Directory.GetFiles(Root).Should().ContainSingle().Which.Should().Be(FirstPath);
         TestSegments.Unseal(FirstPath).Should().Be(TestSegments.Lines("run", 1, 2, "first"));
         (await _index.Get("run", 1, 2)).Sha256.Should().Be(TestSegments.Hash(First));
     }
@@ -75,8 +78,8 @@ public class TelemetryControllerTests : IDisposable
 
         (await controller.PutSegment("run", 1, 2)).Should().BeOfType<BadRequestResult>();
 
-        Directory.Exists(_root).Should().BeTrue();
-        Directory.GetFiles(_root).Should().BeEmpty();
+        Directory.Exists(Root).Should().BeTrue();
+        Directory.GetFiles(Root).Should().BeEmpty();
         (await _index.Get("run", 1, 2)).Should().BeNull();
     }
 
@@ -143,7 +146,7 @@ public class TelemetryControllerTests : IDisposable
         _index.FailInsert = false;
         Body(controller, First);
         Status(await controller.PutSegment("run", 1, 2)).Should().Be("committed");
-        Directory.GetFiles(_root).Should().ContainSingle();
+        Directory.GetFiles(Root).Should().ContainSingle();
     }
 
     [Fact]
@@ -168,7 +171,7 @@ public class TelemetryControllerTests : IDisposable
         var results = await Task.WhenAll(first.PutSegment("run", 1, 2), second.PutSegment("run", 1, 2));
         results.Should().ContainSingle(x => x is OkObjectResult);
         results.Should().ContainSingle(x => x is ObjectResult && ((ObjectResult)x).StatusCode == 409);
-        Directory.GetFiles(_root).Should().ContainSingle();
+        Directory.GetFiles(Root).Should().ContainSingle();
     }
 
     [Fact]
@@ -191,7 +194,6 @@ public class TelemetryControllerTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
-        if (Directory.Exists(_root + "-state")) Directory.Delete(_root + "-state", true);
+        _temp.Dispose();
     }
 }

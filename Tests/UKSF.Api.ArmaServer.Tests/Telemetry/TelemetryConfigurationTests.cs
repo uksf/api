@@ -13,13 +13,14 @@ using UKSF.Api.ArmaServer.Tests.Controllers;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
 using Xunit;
+using UKSF.Api.Tests.Common;
 
 namespace UKSF.Api.ArmaServer.Tests.Telemetry;
 
 [Collection("telemetry-spool")]
 public sealed class TelemetryConfigurationTests : IDisposable
 {
-    private readonly string _home = Path.Combine(Path.GetTempPath(), "telemetry-config-tests", Guid.NewGuid().ToString("N"));
+    private readonly TempDirectory _temp = new("telemetry-config");
     private readonly Mock<IUksfLogger> _logger = new();
     private readonly Mock<IProcessUtilities> _processes = new();
     private string _arguments;
@@ -37,9 +38,9 @@ public sealed class TelemetryConfigurationTests : IDisposable
                   .Returns(7777);
     }
 
-    private string Archive => Path.Combine(_home, "archive");
-    private string State => Path.Combine(_home, "state");
-    private string Spool => Path.Combine(_home, "spool");
+    private string Archive => Path.Combine(_temp.Path, "archive");
+    private string State => Path.Combine(_temp.Path, "state");
+    private string Spool => Path.Combine(_temp.Path, "spool");
 
     public static TheoryData<string, string, string> Invalid =>
         new()
@@ -62,14 +63,14 @@ public sealed class TelemetryConfigurationTests : IDisposable
 
         await startup.StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
         var stored = await service.Store("run", 1, 1, TestSegments.Hash(Segment), new MemoryStream(Segment), CancellationToken.None);
-        var launch = service.Begin("srv", Path.Combine(_home, "arma3server_x64"));
+        var launch = service.Begin("srv", Path.Combine(_temp.Path, "arma3server_x64"));
         launch.Start(_processes.Object, "arma3server_x64", "-port=2302", ProcessPriorityClass.Normal, "dedi");
         await startup.StopAsync(CancellationToken.None);
 
         stored.Status.Should().Be("retry");
         stored.Receipt.Should().BeNull();
         _arguments.Should().Be("-port=2302");
-        FilesUnder(_home).Should().BeEmpty();
+        FilesUnder(_temp.Path).Should().BeEmpty();
         _logger.Verify(x => x.LogError(It.Is<string>(message => message.StartsWith("Telemetry is disabled")), It.IsAny<Exception>()), Times.Once);
     }
 
@@ -111,12 +112,12 @@ public sealed class TelemetryConfigurationTests : IDisposable
                                   )
                                   .Build();
 
-    private string Under(string relative) => relative.Contains('\0') ? relative : Path.Combine(_home, relative);
+    private string Under(string relative) => relative.Contains('\0') ? relative : Path.Combine(_temp.Path, relative);
 
     private static IEnumerable<string> FilesUnder(string root) => Directory.Exists(root) ? Directory.GetFiles(root, "*", SearchOption.AllDirectories) : [];
 
     public void Dispose()
     {
-        if (Directory.Exists(_home)) Directory.Delete(_home, true);
+        _temp.Dispose();
     }
 }

@@ -11,6 +11,7 @@ using Microsoft.Extensions.Configuration;
 using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.Telemetry;
 using Xunit;
+using UKSF.Api.Tests.Common;
 
 namespace UKSF.Api.ArmaServer.Tests.Controllers;
 
@@ -19,10 +20,10 @@ public sealed class TelemetryPublicationTests : IDisposable
 {
     private static readonly byte[] Segment = TestSegments.Sealed("run", 1, 2, "row");
     private static readonly string SegmentHash = TestSegments.Hash(Segment);
-    private readonly string _home = Path.Combine(Path.GetTempPath(), "telemetry-publication-tests", Guid.NewGuid().ToString("N"));
+    private readonly TempDirectory _temp = new("telemetry-publication");
     private readonly ScriptedIndex _index = new();
 
-    private string Root => Path.Combine(_home, "archive");
+    private string Root => Path.Combine(_temp.Path, "archive");
     private string Installed => Path.Combine(Root, SegmentHash);
 
     private static TelemetryEntry Entry(string hash) =>
@@ -45,7 +46,7 @@ public sealed class TelemetryPublicationTests : IDisposable
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
                                                           new Dictionary<string, string>
                                                               {
-                                                                  ["Telemetry:StorageRoot"] = Root, ["Telemetry:StateRoot"] = Path.Combine(_home, "state")
+                                                                  ["Telemetry:StorageRoot"] = Root, ["Telemetry:StateRoot"] = Path.Combine(_temp.Path, "state")
                                                               }
                                                       )
                                                       .Build();
@@ -132,7 +133,7 @@ public sealed class TelemetryPublicationTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_home)) Directory.Delete(_home, true);
+        _temp.Dispose();
     }
 
     private sealed class ScriptedIndex : ITelemetryIndex

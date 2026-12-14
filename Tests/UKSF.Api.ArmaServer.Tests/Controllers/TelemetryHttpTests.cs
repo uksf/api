@@ -16,12 +16,15 @@ using Microsoft.Extensions.DependencyInjection;
 using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Controllers;
 using Xunit;
+using UKSF.Api.Tests.Common;
 
 namespace UKSF.Api.ArmaServer.Tests.Controllers;
 
 public sealed class TelemetryHttpTests : IAsyncLifetime
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "telemetry-http-tests", Guid.NewGuid().ToString("N"));
+    private readonly TempDirectory _temp = new("telemetry-http");
+
+    private string Root => _temp.Combine("archive");
     private WebApplication _app;
     private HttpClient _client;
 
@@ -29,7 +32,7 @@ public sealed class TelemetryHttpTests : IAsyncLifetime
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string> { ["Telemetry:StorageRoot"] = _root });
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string> { ["Telemetry:StorageRoot"] = Root });
         builder.Services.AddSingleton<ITelemetryIndex, TelemetryMemoryIndex>();
         builder.Services.AddSingleton<TelemetryService>();
         builder.Services.AddControllers().AddApplicationPart(typeof(TelemetryController).Assembly);
@@ -84,13 +87,13 @@ public sealed class TelemetryHttpTests : IAsyncLifetime
         request.Content = new ByteArrayContent(bytes);
         var response = await _client.SendAsync(request);
         response.StatusCode.Should().Be(HttpStatusCode.OK);
-        new FileInfo(Path.Combine(_root, Convert.ToHexStringLower(SHA256.HashData(bytes)))).Length.Should().Be(bytes.Length);
+        new FileInfo(Path.Combine(Root, Convert.ToHexStringLower(SHA256.HashData(bytes)))).Length.Should().Be(bytes.Length);
     }
 
     public async Task DisposeAsync()
     {
         _client.Dispose();
         await _app.DisposeAsync();
-        if (Directory.Exists(_root)) Directory.Delete(_root, true);
+        _temp.Dispose();
     }
 }

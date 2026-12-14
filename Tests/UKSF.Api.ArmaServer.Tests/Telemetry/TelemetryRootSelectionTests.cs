@@ -8,25 +8,26 @@ using UKSF.Api.Core;
 using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Tests.Controllers;
 using Xunit;
+using UKSF.Api.Tests.Common;
 
 namespace UKSF.Api.ArmaServer.Tests.Telemetry;
 
 [Collection("telemetry-spool")]
 public sealed class TelemetryRootSelectionTests : IDisposable
 {
-    private readonly string _home = Path.Combine(Path.GetTempPath(), "telemetry-root-tests", Guid.NewGuid().ToString("N"));
+    private readonly TempDirectory _temp = new("telemetry-root");
     private readonly string _previous = Environment.GetEnvironmentVariable("UKSF_TELEMETRY_DIR");
 
-    private string Configured => Path.Combine(_home, "configured");
-    private string FromEnvironment => Path.Combine(_home, "environment");
-    private string Installation => Path.Combine(_home, "arma", "release");
+    private string Configured => Path.Combine(_temp.Path, "configured");
+    private string FromEnvironment => Path.Combine(_temp.Path, "environment");
+    private string Installation => Path.Combine(_temp.Path, "arma", "release");
 
     private string SpoolOf(string configured, string environment)
     {
         Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", environment);
         var settings = new Dictionary<string, string>
         {
-            ["Telemetry:StorageRoot"] = Path.Combine(_home, "archive"), ["Telemetry:StateRoot"] = Path.Combine(_home, "state")
+            ["Telemetry:StorageRoot"] = Path.Combine(_temp.Path, "archive"), ["Telemetry:StateRoot"] = Path.Combine(_temp.Path, "state")
         };
         if (configured is not null) settings["Telemetry:SpoolRoot"] = configured;
         var service = new TelemetryService(new TelemetryMemoryIndex(), new ConfigurationBuilder().AddInMemoryCollection(settings).Build()).Started();
@@ -49,11 +50,11 @@ public sealed class TelemetryRootSelectionTests : IDisposable
     public void InstallationFirstSeenAtLaunchWhoseSpoolEnclosesTheArchive_IsRefusedForThatLaunchAndLogged()
     {
         Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", null);
-        var enclosing = Path.Combine(_home, "late");
+        var enclosing = Path.Combine(_temp.Path, "late");
         var logger = new Mock<IUksfLogger>();
         var settings = new Dictionary<string, string>
         {
-            ["Telemetry:StorageRoot"] = Path.Combine(enclosing, "uksf_telemetry", "archive"), ["Telemetry:StateRoot"] = Path.Combine(_home, "state")
+            ["Telemetry:StorageRoot"] = Path.Combine(enclosing, "uksf_telemetry", "archive"), ["Telemetry:StateRoot"] = Path.Combine(_temp.Path, "state")
         };
         var service = new TelemetryService(
             new TelemetryMemoryIndex(),
@@ -73,6 +74,6 @@ public sealed class TelemetryRootSelectionTests : IDisposable
     public void Dispose()
     {
         Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", _previous);
-        if (Directory.Exists(_home)) Directory.Delete(_home, true);
+        _temp.Dispose();
     }
 }

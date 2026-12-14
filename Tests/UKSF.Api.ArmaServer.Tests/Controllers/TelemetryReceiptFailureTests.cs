@@ -13,6 +13,7 @@ using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.Core;
 using Xunit;
+using UKSF.Api.Tests.Common;
 
 namespace UKSF.Api.ArmaServer.Tests.Controllers;
 
@@ -20,12 +21,12 @@ namespace UKSF.Api.ArmaServer.Tests.Controllers;
 public sealed class TelemetryReceiptFailureTests : IDisposable
 {
     private static readonly byte[] Segment = TestSegments.Sealed("run", 1, 2, "row");
-    private readonly string _home = Path.Combine(Path.GetTempPath(), "telemetry-receipt-tests", Guid.NewGuid().ToString("N"));
+    private readonly TempDirectory _temp = new("telemetry-receipt");
     private readonly TelemetryMemoryIndex _index = new();
     private readonly Mock<IUksfLogger> _logger = new();
     private string _root;
 
-    public TelemetryReceiptFailureTests() => _root = Path.Combine(_home, "archive");
+    public TelemetryReceiptFailureTests() => _root = Path.Combine(_temp.Path, "archive");
 
     private string Installed => Path.Combine(_root, TestSegments.Hash(Segment));
 
@@ -36,7 +37,7 @@ public sealed class TelemetryReceiptFailureTests : IDisposable
             new ConfigurationBuilder().AddInMemoryCollection(
                                           new Dictionary<string, string>
                                               {
-                                                  ["Telemetry:StorageRoot"] = _root, ["Telemetry:StateRoot"] = Path.Combine(_home, "state")
+                                                  ["Telemetry:StorageRoot"] = _root, ["Telemetry:StateRoot"] = Path.Combine(_temp.Path, "state")
                                               }
                                       )
                                       .Build(),
@@ -56,8 +57,8 @@ public sealed class TelemetryReceiptFailureTests : IDisposable
     [Fact]
     public async Task ArchiveThatCannotBeStaged_Returns503WithoutAReceipt()
     {
-        Directory.CreateDirectory(_home);
-        _root = Path.Combine(_home, "archive-file");
+        Directory.CreateDirectory(_temp.Path);
+        _root = Path.Combine(_temp.Path, "archive-file");
         File.WriteAllText(_root, "not a directory");
 
         var result = await Put();
@@ -131,6 +132,6 @@ public sealed class TelemetryReceiptFailureTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_home)) Directory.Delete(_home, true);
+        _temp.Dispose();
     }
 }

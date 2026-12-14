@@ -13,11 +13,12 @@ using UKSF.Api.Core;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public partial class GameDataExportServiceTests
+public partial class GameDataExportServiceTests : IDisposable
 {
     private readonly Mock<IGameDataExportProcessLauncher> _launcher = new();
     private readonly Mock<IGameDataExportsContext> _context = new();
@@ -85,12 +86,11 @@ public partial class GameDataExportServiceTests
         _variablesService.Setup(x => x.GetVariable(key)).Returns(CreateVariable(key, value));
     }
 
-    private static string NewTempDir()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "uksf-gde-" + Guid.NewGuid());
-        Directory.CreateDirectory(dir);
-        return dir;
-    }
+    private readonly TempDirectory _temp = new("uksf-gde");
+
+    private string NewTempDir() => Directory.CreateDirectory(_temp.Combine(Guid.NewGuid().ToString("N"))).FullName;
+
+    public void Dispose() => _temp.Dispose();
 
     private static GameDataExportLaunchResult LaunchResult(int processId, string outDir, string version) =>
         new(

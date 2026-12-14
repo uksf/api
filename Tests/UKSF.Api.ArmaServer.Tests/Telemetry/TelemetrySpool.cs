@@ -9,6 +9,7 @@ using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Tests.Controllers;
 using UKSF.Api.Core;
+using UKSF.Api.Tests.Common;
 
 namespace UKSF.Api.ArmaServer.Tests.Telemetry;
 
@@ -21,13 +22,13 @@ internal sealed class TestClock(DateTimeOffset now) : TimeProvider
 
 internal sealed class TelemetrySpool : IDisposable
 {
-    private readonly string _home = Path.Combine(Path.GetTempPath(), "telemetry-spool-tests", Guid.NewGuid().ToString("N"));
+    private readonly TempDirectory _temp = new("telemetry-spool");
 
     private readonly string _configuredSpool;
 
     public TelemetrySpool(string configuredSpool = null, ITelemetryIndex index = null)
     {
-        Spool = Path.Combine(_home, "spool");
+        Spool = Path.Combine(_temp.Path, "spool");
         Directory.CreateDirectory(Spool);
         Index = index ?? new TelemetryMemoryIndex();
         Logger.Setup(x => x.LogWarning(It.IsAny<string>())).Callback<string>(Warnings.Add);
@@ -52,10 +53,10 @@ internal sealed class TelemetrySpool : IDisposable
             Logger.Object
         );
 
-    public string Archive => Path.Combine(_home, "archive");
-    public string State => Path.Combine(_home, "state");
+    public string Archive => Path.Combine(_temp.Path, "archive");
+    public string State => Path.Combine(_temp.Path, "state");
     public string Spool { get; }
-    public string Home => _home;
+    public string Home => _temp.Path;
     public ITelemetryIndex Index { get; }
     public TestClock Clock { get; } = new(new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero));
     public Mock<IUksfLogger> Logger { get; } = new();
@@ -105,6 +106,6 @@ internal sealed class TelemetrySpool : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_home)) Directory.Delete(_home, true);
+        _temp.Dispose();
     }
 }

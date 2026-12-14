@@ -84,8 +84,10 @@ public partial class DevRunServiceTests : IDisposable
     }
 
     [Fact]
-    public void Trigger_returns_BadModPaths_when_launcher_throws_InvalidModPathException()
+    public async Task Trigger_returns_BadModPaths_when_launcher_throws_InvalidModPathException()
     {
+        var released = new TaskCompletionSource();
+        _gate.Setup(x => x.Release()).Callback(() => released.TrySetResult());
         var missingPaths = new List<string> { "/missing/mod1", "/missing/mod2" };
         _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
                  .Throws(new InvalidModPathException(missingPaths));
@@ -95,6 +97,7 @@ public partial class DevRunServiceTests : IDisposable
 
         result.Outcome.Should().Be(DevRunTriggerOutcome.BadModPaths);
         result.MissingPaths.Should().BeEquivalentTo(missingPaths);
+        await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
         _gate.Verify(x => x.Release(), Times.Once);
     }
 
