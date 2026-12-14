@@ -20,6 +20,7 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using MongoDB.Driver.Core.Events;
 using Moq;
+using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.Controllers;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
@@ -50,7 +51,7 @@ public sealed class ApiHost : IAsyncDisposable
 
     public IMongoDatabase Database { get; }
 
-    public static async Task<ApiHost> Start(Action<IServiceCollection> configure = null)
+    public static async Task<ApiHost> Start(Action<IServiceCollection> configure = null, bool memoryCache = false)
     {
         var runner = TestMongo.Start();
         ConcurrentQueue<(string Name, string Target, bool IdBatch, BsonDocument Command)> commands = new();
@@ -58,11 +59,11 @@ public sealed class ApiHost : IAsyncDisposable
         settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandStartedEvent>(x => commands.Enqueue(Describe(x)));
         var database = new MongoClient(settings).GetDatabase($"api-{ObjectId.GenerateNewId()}");
         var host = new ApiHost(runner, database, commands);
-        await host.Build(configure);
+        await host.Build(configure, memoryCache);
         return host;
     }
 
-    private async Task Build(Action<IServiceCollection> configure)
+    private async Task Build(Action<IServiceCollection> configure, bool memoryCache)
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
@@ -72,7 +73,7 @@ public sealed class ApiHost : IAsyncDisposable
         builder.Services.AddHttpContextAccessor();
 
         Mock<IVariablesService> variables = new();
-        variables.Setup(x => x.GetFeatureState("USE_MEMORY_DATA_CACHE")).Returns(false);
+        variables.Setup(x => x.GetFeatureState("USE_MEMORY_DATA_CACHE")).Returns(memoryCache);
         builder.Services.AddSingleton(variables.Object);
         builder.Services.AddSingleton(Database);
         builder.Services.AddSingleton<IMongoCollectionFactory, MongoCollectionFactory>();
@@ -89,6 +90,7 @@ public sealed class ApiHost : IAsyncDisposable
 
         builder.Services.AddControllers(options => options.Filters.Add<ValidateModelStateFilter>())
                .AddApplicationPart(typeof(CommandRequestsHistoryController).Assembly)
+               .AddApplicationPart(typeof(ResourcesController).Assembly)
                .AddJsonOptions(options =>
                    {
                        options.JsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;

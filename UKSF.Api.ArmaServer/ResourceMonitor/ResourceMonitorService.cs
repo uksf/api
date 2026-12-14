@@ -25,6 +25,7 @@ public interface IResourceMonitor
 public class ResourceMonitorService(
     IGameServersContext gameServersContext,
     IResourceStore store,
+    IResourceRunSummaryStore summaries,
     IHubContext<ResourcesHub, IResourcesClient> hub,
     IOptions<AppSettings> options,
     IClock clock,
@@ -34,11 +35,13 @@ public class ResourceMonitorService(
     private static readonly TimeSpan LiveWindow = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan EventRefresh = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan WarningEvery = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan SummaryEvery = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<string, byte> _watchers = new();
     private readonly ConcurrentQueue<ResourceSample> _recent = new();
     private readonly Dictionary<string, (DateTime At, string Level)> _persistedEvents = [];
     private readonly Dictionary<string, DateTime> _lastWarning = [];
+    private DateTime _lastSummaryPass;
 
     public bool Supported => OperatingSystem.IsLinux();
     public bool Storing => Supported && options.Value.Environment == "Production";
@@ -73,6 +76,15 @@ public class ResourceMonitorService(
             {
                 logger.LogError("Resource monitor could not prepare its collections", exception);
                 runs = new RunTracker([]);
+            }
+
+            try
+            {
+                await store.EnsureSummaryIndexAsync(stoppingToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError("Resource monitor could not create its summary index", exception);
             }
         }
 
@@ -150,6 +162,12 @@ public class ResourceMonitorService(
         foreach (var resourceEvent in result.Events.Where(ShouldPersist))
         {
             await Persist(() => store.SaveEventAsync(resourceEvent, stoppingToken), "write");
+        }
+
+        if (result.Live.At - _lastSummaryPass >= SummaryEvery)
+        {
+            _lastSummaryPass = result.Live.At;
+            await Persist(() => summaries.SummariseSettledRunsAsync(stoppingToken), "summary");
         }
     }
 

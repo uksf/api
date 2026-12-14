@@ -26,6 +26,7 @@ public static class VerifyModeServices
         typeof(NpcIndexes),
         typeof(MissionStatsIndexes),
         typeof(CommandRequestHistoryIndexes),
+        typeof(TrainingCategoryIndexes),
         typeof(WorkshopModSagaRecoveryStartup)
     ];
 
