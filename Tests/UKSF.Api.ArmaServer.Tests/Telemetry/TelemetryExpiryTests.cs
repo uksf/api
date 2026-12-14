@@ -42,6 +42,22 @@ public sealed class TelemetryExpiryTests : IDisposable
     }
 
     [Fact]
+    public async Task PendingWarning_IsSentOncePerDay()
+    {
+        var (_, source) = UncopyableExitedLaunch();
+        int Sent() => _spool.Warnings.Count(x => x.Contains(source));
+
+        await _spool.Pass();
+        await _spool.Pass();
+        var firstDay = Sent();
+        _spool.Clock.Now = _spool.Clock.Now.AddDays(1);
+        await _spool.Pass();
+
+        firstDay.Should().Be(1);
+        Sent().Should().Be(2);
+    }
+
+    [Fact]
     public async Task IncompleteLaunchRecord_BlocksExpiredDeletion()
     {
         var (folder, _) = UncopyableExitedLaunch();
