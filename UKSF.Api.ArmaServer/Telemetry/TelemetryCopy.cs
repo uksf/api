@@ -4,8 +4,6 @@ namespace UKSF.Api.ArmaServer.Telemetry;
 
 internal static class TelemetryCopy
 {
-    private static readonly StringComparison NameComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-
     public static async Task<bool> IngestLaunch(
         TelemetryService service,
         string spool,
@@ -52,10 +50,7 @@ internal static class TelemetryCopy
     private static async Task<bool> IngestProducer(TelemetryService service, string folder, Action<string> report, CancellationToken cancellationToken)
     {
         var files = Files(folder).ToList();
-        var sealedStems = new HashSet<string>(
-            files.Where(Sealed).Select(Stem),
-            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
-        );
+        var sealedByStem = files.Where(Sealed).ToDictionary(Stem, StringComparer.Ordinal);
         var complete = true;
         foreach (var path in files)
         {
@@ -67,9 +62,17 @@ internal static class TelemetryCopy
                     report("unrecognized " + path);
                     complete = false;
                 }
-                else if (Sealed(path) || !sealedStems.Contains(Stem(path)))
+                else if (!Sealed(path) && sealedByStem.TryGetValue(Stem(path), out var sealedPath))
                 {
-                    if (!await Ingest(service, path, report, cancellationToken)) complete = false;
+                    if (!await Redundant(path, sealedPath, cancellationToken))
+                    {
+                        report($"open {path} holds rows its sealed segment {sealedPath} does not");
+                        complete = false;
+                    }
+                }
+                else if (!await Ingest(service, path, report, cancellationToken))
+                {
+                    complete = false;
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -92,29 +95,41 @@ internal static class TelemetryCopy
         }
     }
 
-    private static bool Sealed(string path) => path.EndsWith(".seg.gz", NameComparison);
-    private static bool Open(string path) => path.EndsWith(".open", NameComparison);
+    private static bool Sealed(string path) => path.EndsWith(".seg.gz", StringComparison.Ordinal);
+    private static bool Open(string path) => path.EndsWith(".open", StringComparison.Ordinal);
+
+    private static async Task<bool> Redundant(string openPath, string sealedPath, CancellationToken cancellationToken) =>
+        await ReadBounded(openPath, cancellationToken) is { } open && TelemetrySegment.Begins(sealedPath, TelemetrySegment.CompleteLines(open));
+
+    private static async Task<byte[]> ReadBounded(string path, CancellationToken cancellationToken) =>
+        new FileInfo(path).Length > TelemetrySegment.DecodedLimit ? null : await File.ReadAllBytesAsync(path, cancellationToken);
+
     private static string Stem(string path) => Path.GetFileName(path)[..^(Sealed(path) ? 7 : 5)];
 
     private static async Task<bool> Ingest(TelemetryService service, string path, Action<string> report, CancellationToken cancellationToken)
     {
-        byte[] bytes;
+        var bytes = await ReadBounded(path, cancellationToken);
+        if (bytes is null)
+        {
+            report("oversized " + path);
+            return false;
+        }
+
         SegmentIdentity? identity;
         if (Sealed(path))
         {
-            bytes = await File.ReadAllBytesAsync(path, cancellationToken);
             identity = TelemetrySegment.Header(path);
         }
         else
         {
-            var complete = TelemetrySegment.CompleteLines(await File.ReadAllBytesAsync(path, cancellationToken));
+            var complete = TelemetrySegment.CompleteLines(bytes);
             identity = TelemetrySegment.Identity(complete);
             bytes = identity is null ? [] : TelemetrySegment.Seal(complete);
         }
 
         if (identity is not { } segment)
         {
-            report("unreadable header " + path);
+            report("unreadable or oversized header " + path);
             return false;
         }
 

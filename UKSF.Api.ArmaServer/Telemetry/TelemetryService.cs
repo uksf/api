@@ -10,8 +10,9 @@ public sealed partial class TelemetryService
     private const int TokenLifetimeDays = 31;
     private readonly IConfiguration _configuration;
     private readonly ITelemetryIndex _index;
-    private readonly string _root;
     private readonly HashSet<string> _spools = [];
+    private readonly Lazy<TelemetryStores> _stores;
+    private volatile bool _disabled;
 
     public TelemetryService(ITelemetryIndex index, IConfiguration configuration, TimeProvider clock = null, IUksfLogger logger = null)
     {
@@ -19,19 +20,56 @@ public sealed partial class TelemetryService
         Clock = clock ?? TimeProvider.System;
         Logger = logger;
         _configuration = configuration;
-        _root = Path.GetFullPath(configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
-        Launches = new TelemetryLaunchStore(configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));
+        _stores = new Lazy<TelemetryStores>(ResolveStores);
     }
 
-    public TelemetryLaunchStore Launches { get; }
+    public TelemetryLaunchStore Launches => _stores.Value?.Launches;
+    internal string Archive => _stores.Value?.Archive;
+    internal bool Enabled => !_disabled && _stores.Value is not null;
     internal TimeProvider Clock { get; }
     internal IUksfLogger Logger { get; }
     internal TelemetryDailyGate Diagnostics { get; } = new();
     internal Lock RootLock { get; } = new();
-    internal string Archive => _root;
+    internal TimeSpan LaunchAttempt { get; set; } = TimeSpan.FromMinutes(2);
+
+    private TelemetryStores ResolveStores()
+    {
+        try
+        {
+            var archive = Path.GetFullPath(_configuration["Telemetry:StorageRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry"));
+            var launches = new TelemetryLaunchStore(_configuration["Telemetry:StateRoot"] ?? Path.Combine(AppContext.BaseDirectory, "telemetry-state"));
+            if (TelemetryPaths.Overlap(archive, launches.Root)) throw new InvalidOperationException("Telemetry archive overlaps the telemetry state root");
+            return new TelemetryStores(archive, launches);
+        }
+        catch (Exception exception)
+        {
+            Logger?.LogError("Telemetry is disabled because its archive or state path is invalid", exception);
+            return null;
+        }
+    }
+
+    public void Start(IEnumerable<string> serverRoots)
+    {
+        if (_stores.Value is null) return;
+        try
+        {
+            if (TelemetryRoot.Chosen(_configuration) is { } chosen) Admit(chosen);
+            foreach (var serverRoot in serverRoots ?? [])
+            {
+                if (string.IsNullOrWhiteSpace(serverRoot)) continue;
+                Admit(TelemetryRoot.Resolve(_configuration, ArmaServerExecutable.PathIn(serverRoot.Trim())));
+            }
+        }
+        catch (Exception exception)
+        {
+            _disabled = true;
+            Logger?.LogError("Telemetry is disabled because a spool root is invalid", exception);
+        }
+    }
 
     public TelemetryLaunch Begin(string serverId, string executable)
     {
+        if (!Enabled) return new TelemetryLaunch(this, serverId, null);
         try
         {
             if (!TelemetryLaunchStore.Component(serverId)) throw new InvalidOperationException("Invalid telemetry server identity");
@@ -51,7 +89,7 @@ public sealed partial class TelemetryService
         var full = Path.GetFullPath(spool);
         lock (RootLock)
         {
-            if (TelemetryPaths.Overlap(_root, full)) throw new InvalidOperationException("Telemetry archive overlaps the spool root " + full);
+            if (TelemetryPaths.Overlap(Archive, full)) throw new InvalidOperationException("Telemetry archive overlaps the spool root " + full);
             if (TelemetryPaths.Overlap(Launches.Root, full)) throw new InvalidOperationException("Telemetry state overlaps the spool root " + full);
             _spools.Add(full);
         }
@@ -59,21 +97,10 @@ public sealed partial class TelemetryService
 
     internal IReadOnlyList<string> AdmittedSpools() => [.. _spools];
 
-    public void AdmitConfiguredRoots(IEnumerable<string> serverRoots)
-    {
-        if (TelemetryPaths.Overlap(_root, Launches.Root)) throw new InvalidOperationException("Telemetry archive overlaps the telemetry state root");
-        if (TelemetryRoot.Chosen(_configuration) is { } chosen) Admit(chosen);
-        foreach (var serverRoot in serverRoots ?? [])
-        {
-            if (string.IsNullOrWhiteSpace(serverRoot)) continue;
-            Admit(TelemetryRoot.Resolve(_configuration, ArmaServerExecutable.PathIn(serverRoot.Trim())));
-        }
-    }
-
     public void DeleteAbandonedTemps()
     {
-        if (!Directory.Exists(_root)) return;
-        foreach (var path in Directory.EnumerateFiles(_root))
+        if (!Enabled || !Directory.Exists(Archive)) return;
+        foreach (var path in Directory.EnumerateFiles(Archive))
             if (TelemetryPaths.IsStoreTemp(Path.GetFileName(path)))
                 File.Delete(path);
     }
@@ -99,3 +126,5 @@ public sealed partial class TelemetryService
 
     public static bool ValidIdentity(string runId) => TelemetryLaunchStore.Component(runId);
 }
+
+internal sealed record TelemetryStores(string Archive, TelemetryLaunchStore Launches);

@@ -34,13 +34,15 @@ public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
                 new CreateIndexModel<TelemetryToken>(
                     Builders<TelemetryToken>.IndexKeys.Ascending(x => x.Hash),
                     new CreateIndexOptions { Name = "ix_token_hash", Unique = true }
-                )
+                ),
+                cancellationToken: cancellationToken
             );
             await _tokens.Indexes.CreateOneAsync(
                 new CreateIndexModel<TelemetryToken>(
                     Builders<TelemetryToken>.IndexKeys.Ascending(x => x.ExpiresAt),
                     new CreateIndexOptions { Name = "ix_token_expiry", ExpireAfter = TimeSpan.Zero }
-                )
+                ),
+                cancellationToken: cancellationToken
             );
             _ready = true;
         }

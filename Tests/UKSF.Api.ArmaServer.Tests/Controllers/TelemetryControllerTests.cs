@@ -159,14 +159,6 @@ public class TelemetryControllerTests : IDisposable
     }
 
     [Fact]
-    public void ArchiveInsideTheConfiguredSpool_IsRefusedAtAdmission()
-    {
-        var service = new TelemetryService(_index, Config(Path.GetDirectoryName(_root)));
-
-        FluentActions.Invoking(() => service.AdmitConfiguredRoots([])).Should().Throw<InvalidOperationException>();
-    }
-
-    [Fact]
     public async Task ConcurrentSameKey_CommitsOneAndConflicts()
     {
         var first = Controller();

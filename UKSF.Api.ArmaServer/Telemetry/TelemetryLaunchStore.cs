@@ -70,11 +70,12 @@ public sealed class TelemetryLaunchStore(string stateRoot)
         string error = null;
         try
         {
-            foreach (var path in Directory.EnumerateFiles(Root, "*.json"))
+            foreach (var path in Directory.EnumerateFiles(Root, "*.json").Order(StringComparer.Ordinal))
             {
                 var record = ReadOne(path);
-                if (record is not null && Path.IsPathFullyQualified(record.SpoolRoot ?? "")) roots.Add(Path.GetFullPath(record.SpoolRoot));
-                if (record is { Complete: true } && Path.GetFileName(path) == record.Id + ".json") items.Add(record);
+                var root = SpoolOf(record);
+                if (root is not null) roots.Add(root);
+                if (root is not null && record.Complete && Path.GetFileName(path) == record.Id + ".json") items.Add(record);
                 else error ??= path;
             }
         }
@@ -97,6 +98,18 @@ public sealed class TelemetryLaunchStore(string stateRoot)
             return JsonSerializer.Deserialize<TelemetryLaunchRecord>(File.ReadAllText(path));
         }
         catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static string SpoolOf(TelemetryLaunchRecord record)
+    {
+        try
+        {
+            return record is not null && Path.IsPathFullyQualified(record.SpoolRoot ?? "") ? Path.GetFullPath(record.SpoolRoot) : null;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return null;
         }

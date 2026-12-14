@@ -12,15 +12,23 @@ internal sealed class TelemetryStartup(TelemetryService service, IVariablesServi
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         if (OperatingSystem.IsWindows()) logger?.LogWarning("Telemetry receipts are not power-loss durable on Windows");
-        Guard("Telemetry roots are invalid", () => service.AdmitConfiguredRoots(InstallationRoots()));
-        Guard("Telemetry temp cleanup failed", service.DeleteAbandonedTemps);
+        service.Start(InstallationRoots());
+        try
+        {
+            service.DeleteAbandonedTemps();
+        }
+        catch (Exception exception)
+        {
+            logger?.LogError("Telemetry temp cleanup failed", exception);
+        }
+
         return base.StartAsync(cancellationToken);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         await Task.Yield();
-        while (!stoppingToken.IsCancellationRequested)
+        while (service.Enabled && !stoppingToken.IsCancellationRequested)
         {
             try
             {
@@ -36,18 +44,6 @@ internal sealed class TelemetryStartup(TelemetryService service, IVariablesServi
                 logger?.LogError("Telemetry copy pass failed", exception);
                 await Task.Delay(RetryInterval, service.Clock, stoppingToken).ContinueWith(_ => { }, CancellationToken.None);
             }
-        }
-    }
-
-    private void Guard(string failure, Action action)
-    {
-        try
-        {
-            action();
-        }
-        catch (Exception exception)
-        {
-            logger?.LogError(failure, exception);
         }
     }
 

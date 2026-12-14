@@ -6,6 +6,7 @@ internal static class TelemetryPendingCopy
 {
     public static async Task Run(TelemetryService service, CancellationToken cancellationToken)
     {
+        if (!service.Enabled) return;
         var pending = service.Launches.Read();
         var today = DateOnly.FromDateTime(service.Clock.GetUtcNow().UtcDateTime);
         if (pending.Error is not null)
@@ -24,11 +25,13 @@ internal static class TelemetryPendingCopy
             cancellationToken.ThrowIfCancellationRequested();
             var found = new List<string>();
             var finished = false;
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            attempt.CancelAfter(service.LaunchAttempt);
             try
             {
-                finished = await CopyOne(service, pending, record, found.Add, cancellationToken);
+                finished = await CopyOne(service, pending, record, found.Add, attempt.Token);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }

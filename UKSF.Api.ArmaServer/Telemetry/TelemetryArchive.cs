@@ -16,10 +16,12 @@ public sealed partial class TelemetryService
     )
     {
         if (expectedHash is not { Length: 64 } || expectedHash.Any(c => !char.IsAsciiHexDigitLower(c))) return ("badHash", null);
-        Directory.CreateDirectory(_root);
-        var tempPath = Path.Combine(_root, TelemetryPaths.TempName());
+        if (!Enabled) return ("retry", null);
+        var root = Archive;
+        var tempPath = Path.Combine(root, TelemetryPaths.TempName());
         try
         {
+            Directory.CreateDirectory(root);
             long bytes = 0;
             string hash;
             await using (var temp = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
@@ -40,7 +42,12 @@ public sealed partial class TelemetryService
             }
 
             if (!TelemetrySegment.Readable(tempPath, runId, producerId, segNo)) return ("badFormat", null);
-            return await Commit(runId, producerId, segNo, hash, bytes, tempPath, cancellationToken);
+            return await Commit(root, runId, producerId, segNo, hash, bytes, tempPath, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Logger?.LogWarning($"Telemetry segment {runId}/{producerId}/{segNo} was not stored: {exception.Message}");
+            return ("retry", null);
         }
         finally
         {
@@ -49,6 +56,7 @@ public sealed partial class TelemetryService
     }
 
     private async Task<(string Status, TelemetryReceipt Receipt)> Commit(
+        string root,
         string runId,
         int producerId,
         int segNo,
@@ -64,7 +72,7 @@ public sealed partial class TelemetryService
             var existing = await _index.Get(runId, producerId, segNo, cancellationToken);
             if (existing is not null && existing.Sha256 != hash) return ("conflict", null);
             if (existing is null && await _index.GetLocal(runId, producerId, segNo, cancellationToken) is not null) return ("retry", null);
-            var filePath = Path.Combine(_root, hash);
+            var filePath = Path.Combine(root, hash);
             var existed = File.Exists(filePath);
             var repaired = existed && !await DurableMatch(filePath, hash, cancellationToken);
             if (repaired) File.Delete(filePath);
@@ -74,7 +82,7 @@ public sealed partial class TelemetryService
                 repaired = true;
             }
 
-            TelemetryDiskSync.Sync(_root);
+            TelemetryDiskSync.Sync(root);
             if (existing is not null) return repaired ? ("retry", null) : ("duplicate", Receipt(existing, "duplicate"));
             var inserted = await _index.Insert(
                 new TelemetryEntry
@@ -91,17 +99,12 @@ public sealed partial class TelemetryService
             if (inserted?.Entry is null || inserted.Outcome is not ("inserted" or "found")) return ("retry", null);
             if (inserted.Entry.Sha256 != hash)
             {
-                if (!existed) Unpublish(filePath);
+                if (!existed) Unpublish(root, filePath);
                 return ("conflict", null);
             }
 
             if (inserted.Outcome == "inserted") return ("committed", Receipt(inserted.Entry, "committed"));
             return repaired ? ("retry", null) : ("duplicate", Receipt(inserted.Entry, "duplicate"));
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            Logger?.LogWarning($"Telemetry segment {runId}/{producerId}/{segNo} was not committed: {exception.Message}");
-            return ("retry", null);
         }
         finally
         {
@@ -118,11 +121,11 @@ public sealed partial class TelemetryService
         return true;
     }
 
-    private void Unpublish(string filePath)
+    private static void Unpublish(string root, string filePath)
     {
         if (!File.Exists(filePath)) return;
         File.Delete(filePath);
-        TelemetryDiskSync.Sync(_root);
+        TelemetryDiskSync.Sync(root);
     }
 
     private void DeleteTemp(string tempPath)
@@ -131,7 +134,7 @@ public sealed partial class TelemetryService
         {
             if (File.Exists(tempPath)) File.Delete(tempPath);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        catch (Exception exception)
         {
             Logger?.LogWarning($"Telemetry temp {tempPath} was not deleted: {exception.Message}");
         }
