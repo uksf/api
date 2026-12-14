@@ -117,6 +117,7 @@ public partial class GameServerProcessManager
         await PruneExitedHeadlessClients(server);
         if (server.ProcessId is null)
         {
+            WarnIfHeadlessClientsOrphaned(server);
             return;
         }
 
@@ -124,6 +125,7 @@ public partial class GameServerProcessManager
         {
             case OwnedProcessState.Gone:
                 await HandleProcessGone(server);
+                WarnIfHeadlessClientsOrphaned(server);
                 return;
             case OwnedProcessState.Unknown: return;
         }
@@ -138,6 +140,23 @@ public partial class GameServerProcessManager
         {
             logger.LogWarning($"'{server.Name}' has not acknowledged shutdown, sending it again");
             await SendShutdownCommandAsync(server);
+        }
+    }
+
+    private void WarnIfHeadlessClientsOrphaned(DomainGameServer server)
+    {
+        if (server.HeadlessClients.Count == 0)
+        {
+            _orphanWarned.TryRemove(server.Id, out _);
+            return;
+        }
+
+        if (_orphanWarned.TryAdd(server.Id, true))
+        {
+            var pids = string.Join(", ", server.HeadlessClients.Select(headlessClient => headlessClient.ProcessId));
+            logger.LogWarning(
+                $"'{server.Name}' has no dedicated server, but its headless clients are still running (PIDs {pids}). Use Kill all on the servers page if they are not needed"
+            );
         }
     }
 
@@ -167,6 +186,7 @@ public partial class GameServerProcessManager
         server.Status = new GameServerStatus();
         _shutdownSentAt.TryRemove(server.Id, out _);
         _watchdogWarned.TryRemove(server.Id, out _);
+        _orphanWarned.TryRemove(server.Id, out _);
 
         await gameServersContext.Update(server.Id, GameServerUpdates.ProcessState(server));
 

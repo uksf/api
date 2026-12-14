@@ -31,6 +31,7 @@ public partial class GameServerProcessManager(
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _serverLocks = new();
     private readonly ConcurrentDictionary<string, DateTime> _shutdownSentAt = new();
     private readonly ConcurrentDictionary<string, bool> _watchdogWarned = new();
+    private readonly ConcurrentDictionary<string, bool> _orphanWarned = new();
     private readonly Lock _monitorLock = new();
     private bool _monitorRunning;
 
