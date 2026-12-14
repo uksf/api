@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
@@ -127,6 +128,30 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.Name.Should().Be("Renamed");
         stored.Status.StopPhase.Should().Be(StopPhase.Ending);
+    }
+
+    [Fact]
+    public async Task Kill_KeepsARenameWrittenAfterTheRowIsRead()
+    {
+        var context = new RenameAfterStopRead(Database, Stored);
+        var server = new DomainGameServer
+        {
+            Name = "Live",
+            ApiPort = 2304,
+            ProcessId = 4242,
+            ProcessStartedAt = new DateTime(2026, 12, 1, 7, 0, 0, DateTimeKind.Utc),
+            Status = new GameServerStatus { Running = true }
+        };
+        await context.Add(server);
+        TestProcess.Sight();
+        var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
+
+        await manager.KillServerAsync(new DomainGameServer { Id = server.Id, Name = "stale" });
+
+        var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
+        stored.Name.Should().Be("Renamed");
+        stored.ProcessId.Should().BeNull();
+        stored.Status.Running.Should().BeFalse();
     }
 
     private sealed class RenameAfterStopRead : GameServersContext

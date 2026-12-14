@@ -109,6 +109,36 @@ public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
         read.HeadlessClients[0].StartTicks.Should().BeNull();
     }
 
+    [Fact]
+    public async Task Monitor_PrunesARowThatOnlyHoldsHeadlessClients()
+    {
+        var unknown = new TrackedProcess(4242, Started, "boot-a", 100);
+        var dead = new TrackedProcess(4243, Started, "boot-a", 200);
+        var context = CreateContext();
+        var server = Server(0, Started, [unknown, dead], 2514);
+        server.ProcessId = null;
+        server.ProcessStartedAt = null;
+        await context.Add(server);
+        OwnedProcesses.SightingReader.Value = pid =>
+            pid == dead.ProcessId ? new ProcessSighting(ProcessSight.Absent) : new ProcessSighting(ProcessSight.Unreadable);
+        var manager = CreateManager(context, new Mock<IProcessUtilities>().Object, Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
+
+        try
+        {
+            manager.EnsureMonitorRunning();
+            var stored = await WaitUntil(server.Id, clients => clients.Count == 1);
+
+            stored.HeadlessClients.Should().Equal(unknown);
+            stored.ProcessId.Should().BeNull();
+        }
+        finally
+        {
+            await Stored.UpdateOneAsync(x => x.Id == server.Id, Builders<DomainGameServer>.Update.Set(x => x.HeadlessClients, new List<TrackedProcess>()));
+            await Task.Delay(2500);
+            OwnedProcesses.SightingReader.Value = null;
+        }
+    }
+
     private static Mock<IProcessUtilities> LiveServer(Process serverProcess)
     {
         var processes = new Mock<IProcessUtilities>();
