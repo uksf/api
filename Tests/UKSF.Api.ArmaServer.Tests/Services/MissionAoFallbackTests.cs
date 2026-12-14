@@ -35,6 +35,7 @@ public class MissionAoFallbackTests
                 Y = 8977,
                 Radius = 750,
                 Terrain = "brf_sumava",
+                Grid = "107 089",
                 WorldSize = 20480,
                 Source = MissionAoSource.SameOperation,
                 ComputedAt = Now

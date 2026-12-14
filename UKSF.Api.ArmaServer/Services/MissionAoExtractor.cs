@@ -42,6 +42,12 @@ public static partial class MissionAoExtractor
                     candidate.ComputedAt = now;
                     if (MissionAoBounds.IsValid(candidate))
                     {
+                        candidate.Grid =
+                            candidate.Source != MissionAoSource.Terrain &&
+                            input.TerrainRecord is { } terrain &&
+                            string.Equals(candidate.Terrain, terrain.Name, StringComparison.OrdinalIgnoreCase)
+                                ? MissionAoGrid.Reference(terrain.Grid, terrain.WorldSize, candidate.X, candidate.Y)
+                                : null;
                         return candidate;
                     }
                 }

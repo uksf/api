@@ -176,7 +176,7 @@ public class MissionAoRoutesHttpTests : IAsyncLifetime
         member.StatusCode.Should().Be(HttpStatusCode.OK);
         (await member.Content.ReadAsStringAsync()).Should()
                                                   .Be(
-                                                      "{\"fileName\":\"op.altis.pbo\",\"ao\":{\"name\":\"Altis\",\"x\":15360,\"y\":15360,\"radius\":15360,\"terrain\":\"altis\",\"worldSize\":30720,\"source\":4,\"computedAt\":\"0001-01-01T00:00:00\"}}"
+                                                      "{\"fileName\":\"op.altis.pbo\",\"ao\":{\"name\":\"Altis\",\"x\":15360,\"y\":15360,\"radius\":15360,\"terrain\":\"altis\",\"grid\":null,\"worldSize\":30720,\"source\":4,\"computedAt\":\"0001-01-01T00:00:00\"}}"
                                                   );
     }
 }

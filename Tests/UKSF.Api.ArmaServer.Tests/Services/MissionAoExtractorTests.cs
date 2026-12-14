@@ -28,6 +28,7 @@ public class MissionAoExtractorTests
                 Y = 8977.4355,
                 Radius = 750,
                 Terrain = "brf_sumava",
+                Grid = "107 089",
                 WorldSize = 20480,
                 Source = MissionAoSource.MissionMarker,
                 ComputedAt = Now
