@@ -20,6 +20,12 @@ public sealed class MissionAoMongoTests : IDisposable
 
     private static string WithSumavaSize(int size) => CfgWorldsReaderTests.ConfigExport.Replace("mapSize = 20480;", $"mapSize = {size};");
 
+    private Task SetSumavaGrid() =>
+        _harness.Terrains.Update(
+            _harness.Terrains.FindFirst(x => x.Name == "brf_sumava").Id,
+            Builders<DomainTerrain>.Update.Set(x => x.Grid, new TerrainGrid(0, 20480, 100, -100, 3, 3))
+        );
+
     [Fact]
     public async Task Dry_run_backfill_reports_every_mission_and_writes_nothing()
     {
@@ -50,6 +56,7 @@ public sealed class MissionAoMongoTests : IDisposable
     {
         await _harness.PublishExport("5.23.20", CfgWorldsReaderTests.ConfigExport);
         await _harness.Gazetteer.Import();
+        await SetSumavaGrid();
         var (withFile, warnoOnly, fileless) = await _harness.SeedOperation();
 
         var report = await _harness.Service.Backfill(dryRun: false);
@@ -103,6 +110,7 @@ public sealed class MissionAoMongoTests : IDisposable
     {
         await _harness.PublishExport("5.23.20", CfgWorldsReaderTests.ConfigExport);
         await _harness.Gazetteer.Import();
+        await SetSumavaGrid();
         var (withFile, _, _) = await _harness.SeedOperation();
         var oldAo = new MissionAo
         {
