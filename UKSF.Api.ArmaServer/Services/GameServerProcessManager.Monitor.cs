@@ -161,7 +161,6 @@ public partial class GameServerProcessManager
             await TryFinaliseKilledSessionAsync(activeSessionId);
         }
 
-        await Task.WhenAll(server.HeadlessClients.Where(Matches).Select(Open).Where(process => process is not null).Select(KillProcessAndWaitAsync));
         server.ProcessId = null;
         SetServerProcess(server, null);
         server.HeadlessClients = server.HeadlessClients.Where(headlessClient => OwnedProcesses.Probe(headlessClient) != OwnedProcessState.Gone).ToList();
@@ -181,6 +180,7 @@ public partial class GameServerProcessManager
     private async Task HandleProcessGone(DomainGameServer server)
     {
         var wasTracked = server.ProcessId is not null;
+        await KillHeadlessClientsAsync(server);
         await ResetServerToDeadAsync(server, push: true);
 
         if (wasTracked)

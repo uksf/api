@@ -24,7 +24,7 @@ public partial class DevRunServiceTests
     }
 
     [Fact]
-    public async Task FinishAsync_WhenTheTrackedPidWasReused_DoesNotOpenTheStranger()
+    public async Task FinishAsync_WhenTheTrackedPidWasReused_DoesNotSignalTheStranger()
     {
         _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
                  .Returns(new SyntheticLaunchResult(TestProcess.Launched(4321), "profile", "mission"));
@@ -33,7 +33,7 @@ public partial class DevRunServiceTests
 
         await FinishTriggeredRun();
 
-        _processUtilities.Verify(x => x.FindProcessById(4321), Times.Never);
+        _processUtilities.Verify(x => x.KillProcess(It.IsAny<System.Diagnostics.Process>(), It.IsAny<bool>()), Times.Never);
     }
 
     private async Task FinishTriggeredRun()

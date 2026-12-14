@@ -82,10 +82,41 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         server.ProcessStartedAt = OwnedProcesses.CanonicalStartTime(process.StartTime);
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(process.Id)).Returns(process);
+        var live = TestProcess.Sight(server.ServerProcess);
+        _mockProcessUtilities.Setup(x => x.KillProcess(process, It.IsAny<bool>())).Callback(() => live.Exit(process.Id));
+
+        await _sut.KillServerAsync(server);
+
+        _mockProcessUtilities.Verify(x => x.KillProcess(process, It.IsAny<bool>()), Times.Once);
+        server.ProcessId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task KillServer_OfARowWithNoRecordedIdentity_ClearsItWithoutSignallingAndWarns()
+    {
+        var server = Server(StopPhase.None);
+        _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
 
         await _sut.KillServerAsync(server);
 
         server.ProcessId.Should().BeNull();
+        _mockProcessUtilities.Verify(x => x.FindProcessById(It.IsAny<int>()), Times.Never);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
+        _mockLogger.Verify(x => x.LogWarning(It.Is<string>(m => m.Contains("PID 999999") && m.Contains("was not signalled"))), Times.Once);
+    }
+
+    [Fact]
+    public async Task KillServer_OfARowWhoseRecordedIdentityIsUnreadable_KeepsIt()
+    {
+        var server = Server(StopPhase.None);
+        server.ProcessStartedAt = HeadlessClientStart;
+        _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
+        OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Unreadable);
+
+        await _sut.KillServerAsync(server);
+
+        server.ProcessId.Should().Be(999999);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]
@@ -125,6 +156,8 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     public async Task KillAll_WhenAServerIsSavingWithConfirmation_KillsAndResets()
     {
         var server = Server(StopPhase.Saving);
+        server.ProcessStartedAt = HeadlessClientStart;
+        TestProcess.Sight();
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { server });
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
 
@@ -150,6 +183,8 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     public async Task KillAll_WhenNoMissionHasStarted_KillsWithoutConfirmation()
     {
         var server = Server(StopPhase.Ending, missionSessionId: null);
+        server.ProcessStartedAt = HeadlessClientStart;
+        TestProcess.Sight();
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { server });
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
 

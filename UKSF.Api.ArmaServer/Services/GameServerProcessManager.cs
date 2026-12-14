@@ -132,6 +132,11 @@ public partial class GameServerProcessManager(
             throw new BadRequestException($"Server '{server.Name}' is already running");
         }
 
+        if (!Exited(server))
+        {
+            throw new BadRequestException($"Server '{server.Name}' cannot launch until its previous process PID {server.ProcessId} is proven to have exited");
+        }
+
         await File.WriteAllTextAsync(
             gameServerHelpers.GetGameServerConfigPath(server),
             gameServerHelpers.FormatGameServerConfig(server, playerCount, missionName)

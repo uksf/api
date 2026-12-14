@@ -59,6 +59,7 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
             Id = "s1",
             Name = "Test",
             ProcessId = 1234,
+            ProcessStartedAt = HeadlessClientStart,
             HeadlessClients = [new(5001, HeadlessClientStart), new(5002, HeadlessClientStart)],
             Status = new GameServerStatus { Running = true }
         };
@@ -132,7 +133,7 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
     }
 
     [Fact]
-    public async Task KillAllAsync_WhenOneProcessThrowsOnKill_StillKillsOthersAndCleansUpAllServers()
+    public async Task KillAllAsync_WhenOneProcessThrowsOnKill_StillKillsOthersAndClearsOnlyTheExitedServer()
     {
         var startedAt = TestProcess.StartedAt(Process.GetCurrentProcess())!.Value;
         var servers = new List<DomainGameServer>
@@ -160,19 +161,17 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns(process1);
         _mockProcessUtilities.Setup(x => x.FindProcessById(5678)).Returns(process2);
         _mockProcessUtilities.Setup(x => x.KillProcess(process1, It.IsAny<bool>())).Throws<Win32Exception>();
-        TestProcess.Sight(new TrackedProcess(1234, startedAt), new TrackedProcess(5678, startedAt));
+        var live = TestProcess.Sight(new TrackedProcess(1234, startedAt), new TrackedProcess(5678, startedAt));
+        _mockProcessUtilities.Setup(x => x.KillProcess(process2, It.IsAny<bool>())).Callback(() => live.Exit(5678));
 
         var killed = await _sut.KillAllAsync(_sut.KillAllTargets());
 
         killed.Should().Be(2);
         _mockProcessUtilities.Verify(x => x.KillProcess(process2, It.IsAny<bool>()), Times.Once);
-        servers.Should()
-               .AllSatisfy(s =>
-                   {
-                       s.ProcessId.Should().BeNull();
-                       s.Status.Running.Should().BeFalse();
-                   }
-               );
-        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Exactly(2));
+        servers[0].ProcessId.Should().Be(1234);
+        servers[0].Status.Running.Should().BeTrue();
+        servers[1].ProcessId.Should().BeNull();
+        servers[1].Status.Running.Should().BeFalse();
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
     }
 }

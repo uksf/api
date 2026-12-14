@@ -36,8 +36,16 @@ public static partial class OwnedProcesses
     internal static OwnedProcessState Probe(TrackedProcess tracked) =>
         tracked is null || tracked.ProcessId <= 0 ? OwnedProcessState.Unknown : Classify(tracked, ReadSighting(tracked.ProcessId));
 
-    public static Process TryOpen(this IProcessUtilities processUtilities, TrackedProcess tracked) =>
-        Probe(tracked) == OwnedProcessState.Matches ? processUtilities.FindProcessById(tracked.ProcessId) : null;
+    public static Process TryOpen(this IProcessUtilities processUtilities, TrackedProcess tracked)
+    {
+        if (Probe(tracked) != OwnedProcessState.Matches)
+        {
+            return null;
+        }
+
+        var process = processUtilities.FindProcessById(tracked.ProcessId);
+        return process is not null && Probe(tracked) == OwnedProcessState.Matches ? process : null;
+    }
 
     public static bool TryKill(this IProcessUtilities processUtilities, TrackedProcess tracked)
     {

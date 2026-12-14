@@ -29,6 +29,7 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
         var outcome = await Decide(_ => throw new TaskCanceledException());
 
         outcome.Posts.Should().BeEmpty();
+        outcome.Gets.Should().ContainSingle().Which.Should().Be("http://127.0.0.1:2330/server");
         outcome.Killed.Should().BeFalse();
         outcome.Stored.Status.StopPhase.Should().Be(StopPhase.None);
         outcome.Stored.ProcessId.Should().Be(outcome.ProcessId);
@@ -40,6 +41,7 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
         var outcome = await Decide(_ => new HttpResponseMessage(HttpStatusCode.BadGateway) { Content = new StringContent("down") });
 
         outcome.Posts.Should().BeEmpty();
+        outcome.Gets.Should().ContainSingle().Which.Should().Be("http://127.0.0.1:2330/server");
         outcome.Killed.Should().BeFalse();
         outcome.Stored.Status.StopPhase.Should().Be(StopPhase.None);
         outcome.Stored.ProcessId.Should().Be(outcome.ProcessId);
@@ -60,6 +62,7 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
         var outcome = await Decide(_ => Ok(body));
 
         outcome.Posts.Should().BeEmpty();
+        outcome.Gets.Should().ContainSingle().Which.Should().Be("http://127.0.0.1:2330/server");
         outcome.Killed.Should().BeFalse();
         outcome.Stored.Status.StopPhase.Should().Be(StopPhase.None);
     }
@@ -70,6 +73,7 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
         var outcome = await Decide(_ => Ok("[[\"players\",[\"Ada\"]]]"), hidePlayers: true);
 
         outcome.Posts.Should().BeEmpty();
+        outcome.Gets.Should().ContainSingle().Which.Should().Be("http://127.0.0.1:2330/server");
         outcome.Killed.Should().BeFalse();
         outcome.Stored.ProcessId.Should().Be(outcome.ProcessId);
         outcome.Stored.Status.StopPhase.Should().Be(StopPhase.None);
@@ -81,6 +85,7 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
         var outcome = await Decide(_ => Ok("[[\"players\",[]]]"), skipStatusPoll: true);
 
         outcome.Posts.Should().BeEmpty();
+        outcome.Gets.Should().BeEmpty();
         outcome.Killed.Should().BeFalse();
         outcome.Stored.Status.StopPhase.Should().Be(StopPhase.None);
         outcome.Stored.Status.Players.Should().BeEmpty();
@@ -127,7 +132,13 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
         await CreateCleanup(manager, context).Run();
 
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
-        return new Outcome(_requests.Where(request => request.Method == "POST").ToList(), killed, stored, process.Id);
+        return new Outcome(
+            _requests.Where(request => request.Method == "POST").ToList(),
+            _requests.Where(request => request.Method == "GET").Select(request => request.Url).ToList(),
+            killed,
+            stored,
+            process.Id
+        );
     }
 
     private IHttpClientFactory Http(Func<HttpRequestMessage, HttpResponseMessage> respond)
@@ -178,7 +189,7 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
 
     private sealed record RecordedRequest(string Method, string Url, string Body);
 
-    private sealed record Outcome(List<RecordedRequest> Posts, bool Killed, DomainGameServer Stored, int ProcessId);
+    private sealed record Outcome(List<RecordedRequest> Posts, List<string> Gets, bool Killed, DomainGameServer Stored, int ProcessId);
 
     private sealed class EmptyPlayers : GameServersContext
     {

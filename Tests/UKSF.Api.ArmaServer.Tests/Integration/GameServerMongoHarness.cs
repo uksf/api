@@ -57,7 +57,13 @@ public abstract class GameServerMongoHarness : IDisposable
         return (GameServersContext)typeof(GameServersContext).GetConstructor([typeof(IMongoCollectionFactory), typeof(IEventBus)])!.Invoke([factory, eventBus]);
     }
 
-    protected GameServerProcessManager CreateManager(GameServersContext context, IProcessUtilities processes, IHttpClientFactory http, bool skipStatusPoll)
+    protected GameServerProcessManager CreateManager(
+        GameServersContext context,
+        IProcessUtilities processes,
+        IHttpClientFactory http,
+        bool skipStatusPoll,
+        Action<Mock<IGameServerHelpers>> configureHelpers = null
+    )
     {
         var client = new Mock<IServersClient>();
         client.Setup(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>())).Returns(Task.CompletedTask);
@@ -69,6 +75,7 @@ public abstract class GameServerMongoHarness : IDisposable
         var helpers = new Mock<IGameServerHelpers>();
         helpers.Setup(x => x.GetMaxPlayerCountFromConfig(It.IsAny<DomainGameServer>())).Returns("40");
         helpers.Setup(x => x.StripMilliseconds(It.IsAny<TimeSpan>())).Returns<TimeSpan>(span => span);
+        configureHelpers?.Invoke(helpers);
         var logs = new Mock<IRptLogService>();
         logs.Setup(x => x.GetLogSources(It.IsAny<DomainGameServer>())).Returns([]);
         var variables = new Mock<IVariablesService>();

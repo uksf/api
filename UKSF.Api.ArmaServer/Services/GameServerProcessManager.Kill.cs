@@ -59,11 +59,11 @@ public partial class GameServerProcessManager
                 throw new BadRequestException("The running Arma processes differ from the ones you confirmed. Reload the page and confirm again");
             }
 
-            var processes = actual.Select(Open).Where(process => process is not null).ToList();
+            var processes = actual.Select(processUtilities.TryOpen).Where(process => process is not null).ToList();
             await Task.WhenAll(processes.Select(KillProcessAndWaitAsync));
             foreach (var gameServer in current.Where(Tracked))
             {
-                await ResetServerToDeadAsync(gameServer, push: false);
+                await ClearExitedAsync(gameServer);
             }
 
             return processes.Count;
@@ -78,21 +78,47 @@ public partial class GameServerProcessManager
 
     private static bool Matches(TrackedProcess tracked) => OwnedProcesses.Probe(tracked) == OwnedProcessState.Matches;
 
-    private Process Open(TrackedProcess tracked) => processUtilities.FindProcessById(tracked.ProcessId);
+    private static bool Exited(DomainGameServer server) => server.ProcessId is null || OwnedProcesses.Probe(server.ServerProcess) == OwnedProcessState.Gone;
 
     private async Task KillServerCoreAsync(DomainGameServer server)
     {
-        if (server.ProcessId is { } processId && OwnedProcesses.Probe(server.ServerProcess) != OwnedProcessState.Matches)
+        if (server.ProcessId is { } processId && server.ProcessStartedAt is null && server.ProcessBootId is null && server.ProcessStartTicks is null)
         {
-            logger.LogWarning($"Not killing PID {processId} for '{server.Name}': it is gone or a different process reused the PID");
+            logger.LogWarning(
+                $"'{server.Name}' PID {processId} has no recorded identity, so it was not signalled and may still be running; its row is cleared"
+            );
+            await ResetServerToDeadAsync(server, push: false);
+            return;
         }
 
-        if (Matches(server.ServerProcess) && Open(server.ServerProcess) is { } process)
+        if (processUtilities.TryOpen(server.ServerProcess) is { } process)
         {
             await KillProcessAndWaitAsync(process);
         }
 
+        if (!Exited(server))
+        {
+            logger.LogWarning($"'{server.Name}' (PID {server.ProcessId}) is not proven to have exited, so its process state is kept");
+            return;
+        }
+
+        await KillHeadlessClientsAsync(server);
         await ResetServerToDeadAsync(server, push: false);
+    }
+
+    private Task KillHeadlessClientsAsync(DomainGameServer server) =>
+        Task.WhenAll(server.HeadlessClients.Select(processUtilities.TryOpen).Where(process => process is not null).Select(KillProcessAndWaitAsync));
+
+    private async Task ClearExitedAsync(DomainGameServer server)
+    {
+        if (Exited(server))
+        {
+            await ResetServerToDeadAsync(server, push: false);
+        }
+        else
+        {
+            await PruneExitedHeadlessClients(server);
+        }
     }
 
     private async Task KillProcessAndWaitAsync(Process process)
