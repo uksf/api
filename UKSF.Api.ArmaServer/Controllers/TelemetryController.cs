@@ -40,10 +40,10 @@ public sealed class TelemetryController(TelemetryService service) : ControllerBa
         var result = await service.Store(runId, producerId, segNo, Request.Headers["X-Uksf-Sha256"].ToString(), Request.Body, HttpContext.RequestAborted);
         return result.Status switch
         {
-            "badHash"  => BadRequest(),
-            "conflict" => Conflict(new { error = "identityConflict" }),
-            "retry"    => Unavailable(),
-            _          => Ok(result.Receipt)
+            "badHash" or "badFormat"   => BadRequest(),
+            "conflict"                 => Conflict(new { error = "identityConflict" }),
+            "committed" or "duplicate" => Ok(result.Receipt),
+            _                          => Unavailable()
         };
     }
 

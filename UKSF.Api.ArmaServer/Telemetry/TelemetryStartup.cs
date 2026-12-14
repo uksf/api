@@ -3,36 +3,60 @@ using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
-internal sealed class TelemetryStartup : IHostedService
+internal sealed class TelemetryStartup(TelemetryService service, IVariablesService variables = null, IUksfLogger logger = null) : BackgroundService
 {
     private static readonly string[] InstallationKeys = ["SERVER_PATH_RELEASE", "SERVER_PATH_RC", "SERVER_PATH_DEV"];
-    private readonly IUksfLogger _logger;
-    private readonly TelemetryService _service;
-    private readonly IVariablesService _variables;
 
-    public TelemetryStartup(TelemetryService service, IVariablesService variables = null, IUksfLogger logger = null)
+    internal TimeSpan RetryInterval { get; init; } = TimeSpan.FromSeconds(30);
+
+    public override Task StartAsync(CancellationToken cancellationToken)
     {
-        _service = service;
-        _variables = variables;
-        _logger = logger;
+        if (OperatingSystem.IsWindows()) logger?.LogWarning("Telemetry receipts are not power-loss durable on Windows");
+        Guard("Telemetry roots are invalid", () => service.AdmitConfiguredRoots(InstallationRoots()));
+        Guard("Telemetry temp cleanup failed", service.DeleteAbandonedTemps);
+        return base.StartAsync(cancellationToken);
     }
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (OperatingSystem.IsWindows()) _logger?.LogWarning("Telemetry receipts are not power-loss durable on Windows");
-        _service.ValidateInstallations(InstallationRoots());
-        _service.DeleteAbandonedTemps();
-        return Task.CompletedTask;
+        await Task.Yield();
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await TelemetryPendingCopy.Run(service, stoppingToken);
+                await Task.Delay(RetryInterval, service.Clock, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (Exception exception)
+            {
+                logger?.LogError("Telemetry copy pass failed", exception);
+                await Task.Delay(RetryInterval, service.Clock, stoppingToken).ContinueWith(_ => { }, CancellationToken.None);
+            }
+        }
     }
 
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+    private void Guard(string failure, Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception exception)
+        {
+            logger?.LogError(failure, exception);
+        }
+    }
 
     private IEnumerable<string> InstallationRoots()
     {
-        if (_variables is null) yield break;
+        if (variables is null) yield break;
         foreach (var key in InstallationKeys)
         {
-            var value = _variables.GetVariable(key)?.Item?.ToString();
+            var value = variables.GetVariable(key)?.Item?.ToString();
             if (!string.IsNullOrWhiteSpace(value)) yield return value;
         }
     }

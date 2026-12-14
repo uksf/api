@@ -9,18 +9,54 @@ internal static class TelemetryPaths
 
     public static string TempName() => $".{Guid.NewGuid():N}.tmp";
 
-    public static string SpoolOf(string folder)
+    public static IEnumerable<string> Children(string folder) =>
+        Directory.EnumerateFileSystemEntries(folder, "*", new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 });
+
+    public static bool Reparse(string path)
     {
-        if (string.IsNullOrEmpty(folder)) return null;
-        var current = Path.GetFullPath(folder);
-        for (var step = 0; step < 3; step++)
+        try
         {
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0) return true;
+            return File.ResolveLinkTarget(path, false) is not null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    public static bool Linked(string spool, string folder)
+    {
+        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var root = Trim(Path.GetFullPath(spool));
+        var current = Trim(Path.GetFullPath(folder));
+        while (!current.Equals(root, comparison))
+        {
+            if (Reparse(current)) return true;
             var parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrEmpty(parent)) return FilesystemRoot(current);
-            current = parent;
+            if (string.IsNullOrEmpty(parent) || parent.Equals(current, comparison)) return false;
+            current = Trim(parent);
         }
 
-        return current;
+        return false;
+    }
+
+    public static bool? Present(string path)
+    {
+        try
+        {
+            _ = File.GetAttributes(path);
+            _ = Directory.EnumerateFileSystemEntries(path).FirstOrDefault();
+            return true;
+        }
+        catch (Exception exception) when (exception is DirectoryNotFoundException or FileNotFoundException)
+        {
+            return false;
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+        {
+            return null;
+        }
     }
 
     public static bool IsStoreTemp(string name)
@@ -52,14 +88,6 @@ internal static class TelemetryPaths
         var full = Path.GetFullPath(path);
         var prefix = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
         return full.StartsWith(prefix, comparison);
-    }
-
-    internal static bool LexicalContains(string root, string path)
-    {
-        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        var parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        return full.Equals(parent, comparison) || LexicalUnder(root, path);
     }
 
     internal static string Resolve(string path)
@@ -119,13 +147,6 @@ internal static class TelemetryPaths
 
     [DllImport("libc", EntryPoint = "realpath", SetLastError = true)]
     private static extern IntPtr RealPath(string path, IntPtr buffer);
-
-    private static string FilesystemRoot(string path)
-    {
-        var root = Path.GetPathRoot(path);
-        if (string.IsNullOrEmpty(root)) return path;
-        return root.EndsWith(Path.DirectorySeparatorChar) || root.EndsWith(Path.AltDirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-    }
 
     private static bool Exists(string path) => Directory.Exists(path) || File.Exists(path);
 

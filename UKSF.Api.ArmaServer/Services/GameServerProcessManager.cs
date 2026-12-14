@@ -28,17 +28,9 @@ public partial class GameServerProcessManager(
     TelemetryService telemetryService
 ) : IGameServerProcessManager
 {
-    private readonly ConcurrentDictionary<string, GameServerStatus> StatusCache = new();
-    private readonly ConcurrentDictionary<string, HashSet<string>> _heartbeatObserved = new();
-
-    private void ForgetCachedStatus(string id)
-    {
-        StatusCache.TryRemove(id, out _);
-        _heartbeatObserved.TryRemove(id, out _);
-    }
-
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _serverLocks = new();
     private readonly ConcurrentDictionary<string, DateTime> _shutdownSentAt = new();
+    private readonly ConcurrentDictionary<string, bool> _watchdogWarned = new();
     private readonly Lock _monitorLock = new();
     private bool _monitorRunning;
 
@@ -119,18 +111,23 @@ public partial class GameServerProcessManager(
 
     public async Task LaunchServerAsync(DomainGameServer requested, string missionName, string launchedBy, int playerCount)
     {
-        var launched = await WithCurrentServerAsync(requested.Id, server => LaunchCurrentServerAsync(server, missionName, launchedBy, playerCount));
-        if (!launched)
+        try
         {
-            throw new BadRequestException($"Server '{requested.Name}' no longer exists");
+            var launched = await WithCurrentServerAsync(requested.Id, server => LaunchCurrentServerAsync(server, missionName, launchedBy, playerCount));
+            if (!launched)
+            {
+                throw new BadRequestException($"Server '{requested.Name}' no longer exists");
+            }
         }
-
-        EnsureMonitorRunning();
+        finally
+        {
+            EnsureMonitorRunning();
+        }
     }
 
     private async Task LaunchCurrentServerAsync(DomainGameServer server, string missionName, string launchedBy, int playerCount)
     {
-        if (server.Status.Running || server.Status.Launching || TryOpenOwnedProcess(server.ServerProcess) is not null)
+        if (server.Status.Running || server.Status.Launching || OwnedProcesses.Probe(server.ServerProcess) == OwnedProcessState.Matches)
         {
             throw new BadRequestException($"Server '{server.Name}' is already running");
         }
@@ -141,8 +138,7 @@ public partial class GameServerProcessManager(
         );
 
         server.Status = new GameServerStatus { Launching = true };
-        server.HeadlessClients.Clear();
-        ForgetCachedStatus(server.Id);
+        server.HeadlessClients = server.HeadlessClients.Where(headlessClient => OwnedProcesses.Probe(headlessClient) != OwnedProcessState.Gone).ToList();
 
         if (missionName is not null)
         {
@@ -166,44 +162,55 @@ public partial class GameServerProcessManager(
         }
 
         var executable = gameServerHelpers.GetGameServerExecutablePath(server);
-        var launch = TelemetryLaunchSession.Begin(server.Id, executable, telemetryService);
-        var launchArguments = launch.Decorate(gameServerHelpers.FormatGameServerLaunchArguments(server), "dedi");
-        server.ProcessId = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal, launch.Environment);
-        var dedicated = Track(server.ProcessId.Value);
-        server.ProcessStartedAt = dedicated?.StartedAt;
-        await gameServersContext.Replace(server);
-        NoteLaunch(launch, "dedi", dedicated);
+        var launch = telemetryService.Begin(server.Id, executable);
+        var dedicated = launch.Start(
+            processUtilities,
+            executable,
+            gameServerHelpers.FormatGameServerLaunchArguments(server),
+            ProcessPriorityClass.AboveNormal,
+            "dedi"
+        );
+        server.ProcessId = dedicated.ProcessId;
+        SetServerProcess(server, dedicated.Tracked);
+        if (dedicated.Tracked is null)
+        {
+            logger.LogError($"Server '{server.Name}' started as PID {dedicated.ProcessId} but its process identity could not be read");
+        }
+
+        await gameServersContext.Update(server.Id, GameServerUpdates.ProcessState(server));
 
         await Task.Delay(TimeSpan.FromMilliseconds(50));
 
         for (var index = 0; index < server.NumberHeadlessClients; index++)
         {
             var slot = $"hc-{index}";
-            launchArguments = launch.Decorate(gameServerHelpers.FormatHeadlessClientLaunchArguments(server, index), slot);
-            var headlessPid = processUtilities.LaunchManagedProcess(executable, launchArguments, ProcessPriorityClass.AboveNormal, launch.Environment);
-            var headlessClient = Track(headlessPid);
-            if (headlessClient is not null)
+            var headless = launch.Start(
+                processUtilities,
+                executable,
+                gameServerHelpers.FormatHeadlessClientLaunchArguments(server, index),
+                ProcessPriorityClass.AboveNormal,
+                slot
+            );
+            if (headless.Tracked is not null)
             {
-                server.HeadlessClients.Add(headlessClient);
+                server.HeadlessClients.Add(headless.Tracked);
+            }
+            else
+            {
+                logger.LogError($"Headless client {slot} of '{server.Name}' started as PID {headless.ProcessId} but its identity could not be read");
             }
 
-            await gameServersContext.Replace(server);
-            NoteLaunch(launch, slot, headlessClient);
+            await gameServersContext.Update(server.Id, GameServerUpdates.HeadlessClients(server.HeadlessClients));
             await Task.Delay(TimeSpan.FromMilliseconds(50));
         }
 
         await PushServerUpdateAsync(server);
     }
 
-    private void NoteLaunch(TelemetryLaunchSession launch, string slot, TrackedProcess tracked)
+    private static void SetServerProcess(DomainGameServer server, TrackedProcess tracked)
     {
-        try
-        {
-            launch.Note(slot, tracked);
-        }
-        catch (Exception exception)
-        {
-            logger.LogError($"Telemetry launch record failed for slot {slot}", exception);
-        }
+        server.ProcessStartedAt = tracked?.StartedAt;
+        server.ProcessBootId = tracked?.BootId;
+        server.ProcessStartTicks = tracked?.StartTicks;
     }
 }

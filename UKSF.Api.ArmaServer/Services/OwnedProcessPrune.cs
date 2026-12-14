@@ -17,31 +17,14 @@ public static partial class OwnedProcesses
 {
     internal static readonly AsyncLocal<Func<int, ProcessSighting>> SightingReader = new();
 
-    internal static OwnedProcessProbe Probe(this IProcessUtilities processUtilities, TrackedProcess tracked)
-    {
-        if (tracked is null || tracked.ProcessId <= 0)
-        {
-            return new OwnedProcessProbe(OwnedProcessState.Unknown, null);
-        }
-
-        return new OwnedProcessProbe(Classify(tracked, ReadSighting(tracked.ProcessId)), null);
-    }
-
-    internal static OwnedProcessState Classify(TrackedProcess tracked, ProcessSighting sighting)
-    {
-        if (tracked is null || tracked.ProcessId <= 0)
-        {
-            return OwnedProcessState.Unknown;
-        }
-
-        return sighting.Sight switch
+    internal static OwnedProcessState Classify(TrackedProcess tracked, ProcessSighting sighting) =>
+        sighting.Sight switch
         {
             ProcessSight.Absent     => OwnedProcessState.Gone,
             ProcessSight.Unreadable => OwnedProcessState.Unknown,
             ProcessSight.Present    => ClassifyPresent(tracked, sighting),
             _                       => OwnedProcessState.Unknown
         };
-    }
 
     internal static ProcessSighting SightingFrom(LinuxProcessProbe probe)
     {

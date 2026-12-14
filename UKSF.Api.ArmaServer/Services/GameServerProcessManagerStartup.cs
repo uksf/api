@@ -6,13 +6,12 @@ public class GameServerProcessManagerStartup(IGameServersContext gameServersCont
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        var tracked = gameServersContext.Get().Any(server => server.ProcessId is not null || server.HeadlessClients.Count > 0);
-        if (tracked || processManager.TelemetryCopyPending())
+        if (gameServersContext.Get().Any(GameServerProcessManager.Tracked))
         {
             processManager.EnsureMonitorRunning();
         }
 
-        return processManager.CopyExitedLaunchesAsync(cancellationToken);
+        return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

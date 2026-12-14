@@ -26,7 +26,9 @@ public partial class GameServerProcessManager
         );
     }
 
-    public async Task<int> KillAllAsync(bool confirmDataLoss = false)
+    public List<TrackedProcess> KillAllTargets() => gameServersContext.Get().SelectMany(LiveProcessesOf).ToList();
+
+    public async Task<int> KillAllAsync(IReadOnlyCollection<TrackedProcess> confirmed, bool confirmDataLoss = false)
     {
         var gameServers = gameServersContext.Get().OrderBy(s => s.Id).ToList();
         var locks = new List<SemaphoreSlim>();
@@ -51,25 +53,20 @@ public partial class GameServerProcessManager
                 throw new BadRequestException($"{string.Join(", ", saving)} still saving. {DataLossRefusal}");
             }
 
-            var killed = await KillTrackedProcessesAsync(current);
-            foreach (var gameServer in current)
+            var actual = current.SelectMany(LiveProcessesOf).ToHashSet();
+            if (confirmed is null || !actual.SetEquals(confirmed))
             {
-                if (!string.IsNullOrEmpty(gameServer.Status.CurrentMissionSessionId))
-                {
-                    await TryFinaliseKilledSessionAsync(gameServer.Status.CurrentMissionSessionId);
-                }
-
-                gameServer.ProcessId = null;
-                gameServer.ProcessStartedAt = null;
-                gameServer.LaunchedBy = null;
-                gameServer.Status = new GameServerStatus();
-                gameServer.HeadlessClients.Clear();
-                ForgetCachedStatus(gameServer.Id);
-                _shutdownSentAt.TryRemove(gameServer.Id, out _);
-                await gameServersContext.Replace(gameServer);
+                throw new BadRequestException("The running Arma processes differ from the ones you confirmed. Reload the page and confirm again");
             }
 
-            return killed;
+            var processes = actual.Select(Open).Where(process => process is not null).ToList();
+            await Task.WhenAll(processes.Select(KillProcessAndWaitAsync));
+            foreach (var gameServer in current.Where(Tracked))
+            {
+                await ResetServerToDeadAsync(gameServer, push: false);
+            }
+
+            return processes.Count;
         }
         finally
         {
@@ -77,25 +74,22 @@ public partial class GameServerProcessManager
         }
     }
 
-    private async Task<int> KillTrackedProcessesAsync(IEnumerable<DomainGameServer> servers)
-    {
-        var processes = servers.SelectMany(ProcessesOf).Select(TryOpenOwnedProcess).Where(process => process is not null).ToList();
-        await Task.WhenAll(processes.Select(KillProcessAndWaitAsync));
-        return processes.Count;
-    }
+    private static IEnumerable<TrackedProcess> LiveProcessesOf(DomainGameServer server) => ProcessesOf(server).Where(Matches);
+
+    private static bool Matches(TrackedProcess tracked) => OwnedProcesses.Probe(tracked) == OwnedProcessState.Matches;
+
+    private Process Open(TrackedProcess tracked) => processUtilities.FindProcessById(tracked.ProcessId);
 
     private async Task KillServerCoreAsync(DomainGameServer server)
     {
-        if (server.ProcessId is { } processId)
+        if (server.ProcessId is { } processId && OwnedProcesses.Probe(server.ServerProcess) != OwnedProcessState.Matches)
         {
-            if (TryOpenOwnedProcess(server.ServerProcess) is { } process)
-            {
-                await KillProcessAndWaitAsync(process);
-            }
-            else
-            {
-                logger.LogWarning($"Not killing PID {processId} for '{server.Name}': it is gone or a different process reused the PID");
-            }
+            logger.LogWarning($"Not killing PID {processId} for '{server.Name}': it is gone or a different process reused the PID");
+        }
+
+        if (Matches(server.ServerProcess) && Open(server.ServerProcess) is { } process)
+        {
+            await KillProcessAndWaitAsync(process);
         }
 
         await ResetServerToDeadAsync(server, push: false);

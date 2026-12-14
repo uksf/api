@@ -43,7 +43,8 @@ public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLau
             expectedDir,
             ConfigGlob: $"config_*_uksf-{versionSegment}.cpp",
             CbaSettingsGlob: $"cba_settings_*_uksf-{versionSegment}.sqf",
-            CbaSettingsReferenceGlob: $"cba_settings_reference_*_uksf-{versionSegment}.json"
+            CbaSettingsReferenceGlob: $"cba_settings_reference_*_uksf-{versionSegment}.json",
+            Tracked: launch.Server.Tracked
         );
     }
 

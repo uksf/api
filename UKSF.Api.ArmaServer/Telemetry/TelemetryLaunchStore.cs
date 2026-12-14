@@ -1,0 +1,111 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using UKSF.Api.ArmaServer.Models;
+
+namespace UKSF.Api.ArmaServer.Telemetry;
+
+public sealed class TelemetryLaunchRecord
+{
+    public string Id { get; set; }
+    public string LaunchId { get; set; }
+    public string ServerId { get; set; }
+    public string Slot { get; set; }
+    public int ProcessId { get; set; }
+    public DateTime StartedAt { get; set; }
+    public string BootId { get; set; }
+    public long? StartTicks { get; set; }
+    public string SpoolRoot { get; set; }
+    public bool Ingested { get; set; }
+    public DateTime? ExitSeenAt { get; set; }
+
+    [JsonIgnore]
+    public TrackedProcess Identity => new(ProcessId, StartedAt, BootId, StartTicks);
+
+    [JsonIgnore]
+    public string Folder => Path.Combine(SpoolRoot, ServerId, Slot, LaunchId);
+
+    internal bool Complete =>
+        TelemetryLaunchStore.FileId(Id) &&
+        TelemetryLaunchStore.Component(ServerId) &&
+        TelemetryLaunchStore.Component(Slot) &&
+        TelemetryLaunchStore.Component(LaunchId) &&
+        ProcessId > 0 &&
+        StartedAt != default &&
+        !string.IsNullOrEmpty(SpoolRoot) &&
+        Path.IsPathFullyQualified(SpoolRoot);
+}
+
+public sealed record TelemetryPending(IReadOnlyList<TelemetryLaunchRecord> Items, IReadOnlyList<string> Roots, string Error);
+
+public sealed class TelemetryLaunchStore(string stateRoot)
+{
+    public string Root { get; } = Path.GetFullPath(stateRoot);
+
+    public void Save(TelemetryLaunchRecord record)
+    {
+        if (!FileId(record.Id)) record.Id = Guid.NewGuid().ToString("N");
+        Directory.CreateDirectory(Root);
+        var path = PathOf(record);
+        var temp = path + ".tmp";
+        using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            JsonSerializer.Serialize(file, record);
+            file.Flush(true);
+        }
+
+        File.Move(temp, path, true);
+        TelemetryDiskSync.SyncDirectories(Root);
+    }
+
+    public void Remove(TelemetryLaunchRecord record)
+    {
+        File.Delete(PathOf(record));
+        TelemetryDiskSync.SyncDirectories(Root);
+    }
+
+    public TelemetryPending Read()
+    {
+        var items = new List<TelemetryLaunchRecord>();
+        var roots = new List<string>();
+        string error = null;
+        try
+        {
+            foreach (var path in Directory.EnumerateFiles(Root, "*.json"))
+            {
+                var record = ReadOne(path);
+                if (record is not null && Path.IsPathFullyQualified(record.SpoolRoot ?? "")) roots.Add(Path.GetFullPath(record.SpoolRoot));
+                if (record is { Complete: true } && Path.GetFileName(path) == record.Id + ".json") items.Add(record);
+                else error ??= path;
+            }
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return new TelemetryPending([], [], null);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            error ??= Root;
+        }
+
+        return new TelemetryPending(items, roots.Distinct().ToList(), error);
+    }
+
+    private static TelemetryLaunchRecord ReadOne(string path)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<TelemetryLaunchRecord>(File.ReadAllText(path));
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private string PathOf(TelemetryLaunchRecord record) => Path.Combine(Root, record.Id + ".json");
+
+    internal static bool FileId(string value) => value is { Length: > 0 and <= 64 } && value.All(char.IsAsciiLetterOrDigit);
+
+    internal static bool Component(string value) =>
+        value is { Length: > 0 and <= 128 } && value is not ("." or "..") && value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
+}

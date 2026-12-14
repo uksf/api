@@ -30,9 +30,9 @@ public sealed record TelemetryInsertResult(string Outcome, TelemetryEntry Entry)
 
 public interface ITelemetryIndex
 {
-    Task<TelemetryEntry> Get(string runId, int producerId, int segNo);
-    Task<TelemetryEntry> GetLocal(string runId, int producerId, int segNo);
-    Task<TelemetryInsertResult> Insert(TelemetryEntry entry);
+    Task<TelemetryEntry> Get(string runId, int producerId, int segNo, CancellationToken cancellationToken = default);
+    Task<TelemetryEntry> GetLocal(string runId, int producerId, int segNo, CancellationToken cancellationToken = default);
+    Task<TelemetryInsertResult> Insert(TelemetryEntry entry, CancellationToken cancellationToken = default);
     Task SaveToken(TelemetryToken token);
     Task<bool> ValidToken(string hash, string runId, int producerId, DateTime now);
 }

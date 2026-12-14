@@ -78,7 +78,7 @@ public class GameDataExportService : IGameDataExportService
                 GameVersion = "unknown",
                 TriggeredAt = _current.StartedAt,
                 Status = GameDataExportStatus.Running,
-                Processes = _processUtilities.Track(launch.ProcessId) is { } tracked ? [tracked] : []
+                Processes = launch.Tracked is { } tracked ? [tracked] : []
             };
             _context.Add(record).GetAwaiter().GetResult();
             _ = Task.Run(() => RunWatcherAsync(record, launch));
@@ -105,9 +105,6 @@ public class GameDataExportService : IGameDataExportService
 
         try
         {
-            // Process exit is the completion signal — the SQF calls "uksf" callExtension
-            // ["fileExportFinish", []] when traversal finishes, and the Rust extension does
-            // close + std::process::exit(0). Files are only considered final once arma exits.
             while (DateTime.UtcNow < deadline)
             {
                 await Task.Delay(_pollMs);
@@ -118,8 +115,7 @@ public class GameDataExportService : IGameDataExportService
                 return;
             }
 
-            // Wall-clock timeout — kill the process and salvage whatever's on disk.
-            KillProcess(launch.ProcessId);
+            KillProcess(launch.Tracked);
             await FinishAsync(record, launch, GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.");
         }
         catch (Exception ex)
@@ -129,18 +125,18 @@ public class GameDataExportService : IGameDataExportService
         }
         finally
         {
+            await OwnedProcesses.WaitUntilGoneAsync(record.Processes, _pollMs, _logger, "Game data export");
             _gate.Release();
         }
     }
 
-    private void KillProcess(int pid)
+    private void KillProcess(TrackedProcess tracked)
     {
         try
         {
-            var process = _processUtilities.FindProcessById(pid);
-            if (process is { HasExited: false })
+            if (!_processUtilities.TryKill(tracked))
             {
-                process.Kill(entireProcessTree: true);
+                _logger.LogWarning($"Not killing game data export PID {tracked?.ProcessId}: it is gone or its identity could not be confirmed");
             }
         }
         catch (Exception ex)

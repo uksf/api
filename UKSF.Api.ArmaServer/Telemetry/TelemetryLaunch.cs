@@ -1,0 +1,64 @@
+using System.Diagnostics;
+using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core.Processes;
+
+namespace UKSF.Api.ArmaServer.Telemetry;
+
+public readonly record struct LaunchedProcess(int ProcessId, TrackedProcess Tracked);
+
+public sealed class TelemetryLaunch
+{
+    private readonly string _launchId = Guid.NewGuid().ToString("N");
+    private readonly string _serverId;
+    private readonly TelemetryService _service;
+
+    internal TelemetryLaunch(TelemetryService service, string serverId, string spoolRoot)
+    {
+        _service = service;
+        _serverId = serverId;
+        SpoolRoot = spoolRoot;
+    }
+
+    public string SpoolRoot { get; }
+
+    public static TelemetryLaunch Without(string serverId, string executable) => new(null, serverId, null);
+
+    public LaunchedProcess Start(IProcessUtilities processes, string executable, string arguments, ProcessPriorityClass priority, string slot)
+    {
+        var environment = SpoolRoot is null ? null : new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = SpoolRoot };
+        var processId = processes.LaunchManagedProcess(executable, Decorate(arguments, slot), priority, environment);
+        var tracked = OwnedProcesses.Track(processId);
+        Record(slot, processId, tracked);
+        return new LaunchedProcess(processId, tracked);
+    }
+
+    private string Decorate(string arguments, string slot) =>
+        SpoolRoot is null ? arguments : $"{arguments} -uksfTelemetryServer={_serverId} -uksfTelemetrySlot={slot} -uksfTelemetryLaunch={_launchId}";
+
+    private void Record(string slot, int processId, TrackedProcess tracked)
+    {
+        if (SpoolRoot is null) return;
+        try
+        {
+            if (tracked is null) throw new InvalidOperationException($"process {processId} could not be identified");
+            _service.Launches.Save(
+                new TelemetryLaunchRecord
+                {
+                    ServerId = _serverId,
+                    LaunchId = _launchId,
+                    Slot = slot,
+                    ProcessId = tracked.ProcessId,
+                    StartedAt = tracked.StartedAt,
+                    BootId = tracked.BootId,
+                    StartTicks = tracked.StartTicks,
+                    SpoolRoot = SpoolRoot
+                }
+            );
+        }
+        catch (Exception exception)
+        {
+            _service.Logger?.LogError($"Telemetry launch record failed for {_serverId} slot {slot}", exception);
+        }
+    }
+}

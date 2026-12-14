@@ -149,19 +149,15 @@ public class GameServersController(
         }
     }
 
-    [HttpPost("killall")]
-    [Authorize]
-    public async Task KillAllArmaProcesses([FromQuery] bool confirmDataLoss = false)
-    {
-        var saving = gameServersService.GetServers().Where(server => StopPhaseWatchdog.SaveNotYetStored(server.Status)).ToList();
-        if (saving.Count > 0 && !confirmDataLoss)
-        {
-            throw new BadRequestException(
-                $"{string.Join(", ", saving.Select(server => server.Name))} still saving. Killing now loses persistence data the API has not stored. Reload the page and confirm the kill"
-            );
-        }
+    [HttpGet("killall")]
+    [Permissions(Permissions.Superadmin)]
+    public List<TrackedProcess> KillAllTargets() => processManager.KillAllTargets();
 
-        var killed = await processManager.KillAllAsync(confirmDataLoss);
+    [HttpPost("killall")]
+    [Permissions(Permissions.Superadmin)]
+    public async Task KillAllArmaProcesses([FromBody] List<TrackedProcess> confirmed, [FromQuery] bool confirmDataLoss = false)
+    {
+        var killed = await processManager.KillAllAsync(confirmed, confirmDataLoss);
 
         logger.LogAudit($"Killed {killed} Arma instances");
         await processManager.PushAllServersUpdateAsync();

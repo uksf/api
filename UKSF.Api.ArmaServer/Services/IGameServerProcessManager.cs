@@ -8,9 +8,9 @@ public interface IGameServerProcessManager
     Task StopServerAsync(DomainGameServer server);
     Task StopIfIdleAsync(string id);
     Task KillServerAsync(DomainGameServer server, bool confirmDataLoss = false);
-    Task<int> KillAllAsync(bool confirmDataLoss = false);
+    List<TrackedProcess> KillAllTargets();
+    Task<int> KillAllAsync(IReadOnlyCollection<TrackedProcess> confirmed, bool confirmDataLoss = false);
     int GetInstanceCount();
-    Task<List<DomainGameServer>> GetAllServerStatusesAsync();
     Task HandleStopEndingAsync(int apiPort, DateTime? enqueuedAt = null);
     Task HandleStopSavingAsync(int apiPort, DateTime? enqueuedAt = null);
     Task HandleStopDeliveringAsync(int apiPort, DateTime? enqueuedAt = null);
@@ -20,6 +20,4 @@ public interface IGameServerProcessManager
     Task PushServerUpdateAsync(DomainGameServer server);
     Task PushAllServersUpdateAsync();
     void EnsureMonitorRunning();
-    bool TelemetryCopyPending();
-    Task CopyExitedLaunchesAsync(CancellationToken cancellationToken = default);
 }

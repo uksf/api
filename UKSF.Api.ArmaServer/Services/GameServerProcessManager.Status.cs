@@ -1,41 +1,10 @@
 using System.Globalization;
 using UKSF.Api.ArmaServer.Models;
-using UKSF.Api.ArmaServer.Parsing;
-using static UKSF.Api.ArmaServer.Converters.PersistenceConversionHelpers;
 
 namespace UKSF.Api.ArmaServer.Services;
 
 public partial class GameServerProcessManager
 {
-    public async Task<List<DomainGameServer>> GetAllServerStatusesAsync()
-    {
-        var gameServers = gameServersContext.Get().ToList();
-
-        if (variablesService.GetFeatureState("SKIP_SERVER_STATUS"))
-        {
-            return gameServers;
-        }
-
-        await Task.WhenAll(gameServers.Select(ReconcileServerSafely));
-        return gameServers.Select(server => gameServersContext.GetSingle(server.Id) ?? server).ToList();
-    }
-
-    private async Task ReconcileServerSafely(DomainGameServer snapshot)
-    {
-        try
-        {
-            await WithCurrentServerAsync(
-                snapshot.Id,
-                server => server.ProcessId is null ? ResetServerToDeadAsync(server, push: false) : UpdateServerStatus(server),
-                waitForLock: false
-            );
-        }
-        catch (Exception exception)
-        {
-            logger.LogError($"Error reconciling status for server '{snapshot.Name}'", exception);
-        }
-    }
-
     public Task HandleStopEndingAsync(int apiPort, DateTime? enqueuedAt = null) =>
         AdvanceStopPhaseAsync(apiPort, StopPhase.Ending, "shutdown_ending", enqueuedAt);
 
@@ -72,7 +41,7 @@ public partial class GameServerProcessManager
                 gameServer.Status.StopPhase = phase;
                 gameServer.Status.StopPhaseEnteredAt = now;
                 gameServer.Status.KillAllowedAt = StopPhaseWatchdog.KillOfferAt(gameServer.Status);
-                await gameServersContext.Replace(gameServer);
+                await gameServersContext.Update(gameServer.Id, GameServerUpdates.StopState(gameServer.Status));
                 await PushServerUpdateAsync(gameServer);
             }
         );
@@ -89,19 +58,16 @@ public partial class GameServerProcessManager
                     return;
                 }
 
-                var status = StatusCache.GetOrAdd(gameServer.Id, _ => gameServer.Status ?? new GameServerStatus());
+                var status = gameServer.Status;
                 var observed = ApplyStatusFields(status, data);
-
                 if (!observed.Contains("players"))
                 {
                     logger.LogWarning($"server_status 'players' missing or not a list. Keys: {string.Join(", ", data.Keys)}");
                 }
 
-                if (status.StartedAt is null &&
-                    data.TryGetValue("uptime", out var uptimeRaw) &&
-                    float.TryParse(uptimeRaw?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var startUptime))
+                if (status.StartedAt is null && observed.Contains("uptime"))
                 {
-                    status.StartedAt = DateTime.UtcNow.AddSeconds(-startUptime);
+                    status.StartedAt = DateTime.UtcNow.AddSeconds(-status.Uptime);
                     observed.Add("startedAt");
                 }
 
@@ -109,12 +75,7 @@ public partial class GameServerProcessManager
                 status.Launching = false;
                 status.MaxPlayers = gameServerHelpers.GetMaxPlayerCountFromConfig(gameServer);
                 status.LastEventReceived = DateTime.UtcNow;
-                observed.Add("lastEventReceived");
-                status.CurrentMissionSessionId = gameServer.Status.CurrentMissionSessionId;
-
-                gameServer.Status = status;
-                _heartbeatObserved[gameServer.Id] = new HashSet<string>(observed, StringComparer.Ordinal);
-                await gameServersContext.Update(gameServer.Id, GameServerStatusObservation.Build(status, observed));
+                await gameServersContext.Update(gameServer.Id, GameServerUpdates.Observed(status, observed));
                 await PushServerUpdateAsync(gameServersContext.GetSingle(gameServer.Id) ?? gameServer);
             }
         );
@@ -168,50 +129,5 @@ public partial class GameServerProcessManager
         }
 
         return observed;
-    }
-
-    private async Task UpdateServerStatus(DomainGameServer gameServer)
-    {
-        if (TryOpenOwnedProcess(gameServer.ServerProcess) is null)
-        {
-            await HandleProcessGone(gameServer);
-            return;
-        }
-
-        var body = await ReadStatusPoll(gameServer);
-        if (body is null)
-        {
-            return;
-        }
-
-        Dictionary<string, object> polled;
-        try
-        {
-            polled = ToDict(SqfNotationParser.ParseAndNormalize(body));
-        }
-        catch (FormatException exception)
-        {
-            logger.LogWarning($"Failed to parse polled server status SQF for '{gameServer.Name}': {exception.Message}");
-            return;
-        }
-
-        if (!HasStatusFields(polled))
-        {
-            logger.LogWarning($"Polled status for '{gameServer.Name}' had no status fields");
-            return;
-        }
-
-        var observed = ApplyStatusFields(gameServer.Status, polled);
-        if (observed.Count == 0)
-        {
-            logger.LogWarning($"Polled status for '{gameServer.Name}' had no usable status fields");
-            return;
-        }
-
-        gameServer.Status.MaxPlayers = gameServerHelpers.GetMaxPlayerCountFromConfig(gameServer);
-        gameServer.Status.Running = true;
-        gameServer.Status.Launching = false;
-        OverlayRecentHeartbeat(gameServer, observed);
-        await gameServersContext.Update(gameServer.Id, GameServerStatusObservation.Build(gameServer.Status, observed));
     }
 }

@@ -16,10 +16,10 @@ public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
     private readonly SemaphoreSlim _indexLock = new(1, 1);
     private bool _ready;
 
-    private async Task EnsureIndexes()
+    private async Task EnsureIndexes(CancellationToken cancellationToken = default)
     {
         if (_ready) return;
-        await _indexLock.WaitAsync();
+        await _indexLock.WaitAsync(cancellationToken);
         try
         {
             if (_ready) return;
@@ -27,7 +27,8 @@ public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
                 new CreateIndexModel<TelemetryEntry>(
                     Builders<TelemetryEntry>.IndexKeys.Ascending(x => x.RunId).Ascending(x => x.ProducerId).Ascending(x => x.SegNo),
                     new CreateIndexOptions { Name = "ix_run_producer_segment", Unique = true }
-                )
+                ),
+                cancellationToken: cancellationToken
             );
             await _tokens.Indexes.CreateOneAsync(
                 new CreateIndexModel<TelemetryToken>(
@@ -49,29 +50,29 @@ public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
         }
     }
 
-    public async Task<TelemetryEntry> Get(string runId, int producerId, int segNo)
+    public async Task<TelemetryEntry> Get(string runId, int producerId, int segNo, CancellationToken cancellationToken = default)
     {
-        await EnsureIndexes();
-        return await _entries.Find(x => x.RunId == runId && x.ProducerId == producerId && x.SegNo == segNo).FirstOrDefaultAsync();
+        await EnsureIndexes(cancellationToken);
+        return await _entries.Find(x => x.RunId == runId && x.ProducerId == producerId && x.SegNo == segNo).FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<TelemetryEntry> GetLocal(string runId, int producerId, int segNo)
+    public async Task<TelemetryEntry> GetLocal(string runId, int producerId, int segNo, CancellationToken cancellationToken = default)
     {
-        await EnsureIndexes();
-        return await _local.Find(x => x.RunId == runId && x.ProducerId == producerId && x.SegNo == segNo).FirstOrDefaultAsync();
+        await EnsureIndexes(cancellationToken);
+        return await _local.Find(x => x.RunId == runId && x.ProducerId == producerId && x.SegNo == segNo).FirstOrDefaultAsync(cancellationToken);
     }
 
-    public async Task<TelemetryInsertResult> Insert(TelemetryEntry entry)
+    public async Task<TelemetryInsertResult> Insert(TelemetryEntry entry, CancellationToken cancellationToken = default)
     {
-        await EnsureIndexes();
+        await EnsureIndexes(cancellationToken);
         try
         {
-            await _entries.InsertOneAsync(entry);
+            await _entries.InsertOneAsync(entry, cancellationToken: cancellationToken);
             return new TelemetryInsertResult("inserted", entry);
         }
         catch (MongoWriteException exception) when (exception.WriteError.Category == ServerErrorCategory.DuplicateKey)
         {
-            var found = await Get(entry.RunId, entry.ProducerId, entry.SegNo);
+            var found = await Get(entry.RunId, entry.ProducerId, entry.SegNo, cancellationToken);
             return found is null ? null : new TelemetryInsertResult("found", found);
         }
     }

@@ -1,24 +1,61 @@
-using System.IO.Compression;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
-public static class TelemetryCopy
+internal static class TelemetryCopy
 {
-    internal static async Task<bool> IngestProducer(
+    private static readonly StringComparison NameComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    public static async Task<bool> IngestLaunch(
         TelemetryService service,
-        string folder,
-        CancellationToken cancellationToken,
-        Action<string, string> report = null
+        string spool,
+        string launchFolder,
+        Action<string> report,
+        CancellationToken cancellationToken
     )
     {
-        var files = Files(folder).ToList();
-        var sealedStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var path in files)
-            if (Sealed(path))
-                sealedStems.Add(Stem(path));
+        var complete = true;
+        foreach (var runDir in TelemetryPaths.Children(launchFolder))
+        {
+            var run = Admitted(spool, runDir, report);
+            if (run is null) return false;
+            if (!run.Value)
+            {
+                complete = false;
+                continue;
+            }
 
+            foreach (var producerDir in TelemetryPaths.Children(runDir))
+            {
+                var producer = Admitted(spool, producerDir, report);
+                if (producer is null) return false;
+                if (!producer.Value || !await IngestProducer(service, producerDir, report, cancellationToken)) complete = false;
+            }
+        }
+
+        return complete;
+    }
+
+    private static bool? Admitted(string spool, string directory, Action<string> report)
+    {
+        if (TelemetryPaths.Reparse(directory) || !TelemetryPaths.LexicalUnder(spool, directory) || TelemetryPaths.Linked(spool, directory))
+        {
+            report("link " + directory);
+            return null;
+        }
+
+        if (Directory.Exists(directory) && TelemetryLaunchStore.Component(Path.GetFileName(directory))) return true;
+        report("unrecognized " + directory);
+        return false;
+    }
+
+    private static async Task<bool> IngestProducer(TelemetryService service, string folder, Action<string> report, CancellationToken cancellationToken)
+    {
+        var files = Files(folder).ToList();
+        var sealedStems = new HashSet<string>(
+            files.Where(Sealed).Select(Stem),
+            OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
+        );
         var complete = true;
         foreach (var path in files)
         {
@@ -27,21 +64,17 @@ public static class TelemetryCopy
             {
                 if ((File.GetAttributes(path) & FileAttributes.Directory) != 0 || (!Sealed(path) && !Open(path)))
                 {
-                    report?.Invoke(path, "unrecognized");
+                    report("unrecognized " + path);
                     complete = false;
                 }
-                else if (Sealed(path))
+                else if (Sealed(path) || !sealedStems.Contains(Stem(path)))
                 {
-                    if (!await IngestSealed(service, path, cancellationToken, report)) complete = false;
-                }
-                else if (Open(path) && !sealedStems.Contains(Stem(path)))
-                {
-                    if (!await IngestOpen(service, path, cancellationToken, report)) complete = false;
+                    if (!await Ingest(service, path, report, cancellationToken)) complete = false;
                 }
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                report?.Invoke(path, "read-error");
+                report("read-error " + path);
                 complete = false;
             }
         }
@@ -51,97 +84,61 @@ public static class TelemetryCopy
 
     private static IEnumerable<string> Files(string folder)
     {
-        var options = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 };
-        foreach (var path in Directory.EnumerateFileSystemEntries(folder, "*", options))
+        foreach (var path in TelemetryPaths.Children(folder))
         {
             if (!TelemetryPaths.LexicalUnder(folder, path)) continue;
-            if (Link(path)) throw new IOException("link " + path);
+            if (TelemetryPaths.Reparse(path)) throw new IOException("link " + path);
             yield return path;
         }
     }
 
-    private static bool Link(string path) => File.ResolveLinkTarget(path, false) is not null || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+    private static bool Sealed(string path) => path.EndsWith(".seg.gz", NameComparison);
+    private static bool Open(string path) => path.EndsWith(".open", NameComparison);
+    private static string Stem(string path) => Path.GetFileName(path)[..^(Sealed(path) ? 7 : 5)];
 
-    private static bool Sealed(string path) => path.EndsWith(".seg.gz", StringComparison.OrdinalIgnoreCase);
-    private static bool Open(string path) => path.EndsWith(".open", StringComparison.OrdinalIgnoreCase);
-
-    private static string Stem(string path)
+    private static async Task<bool> Ingest(TelemetryService service, string path, Action<string> report, CancellationToken cancellationToken)
     {
-        var name = Path.GetFileName(path);
-        if (name.EndsWith(".seg.gz", StringComparison.OrdinalIgnoreCase)) return name[..^7];
-        if (name.EndsWith(".open", StringComparison.OrdinalIgnoreCase)) return name[..^5];
-        return name;
-    }
-
-    private static async Task<bool> IngestSealed(TelemetryService service, string path, CancellationToken cancellationToken, Action<string, string> report)
-    {
-        var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
-        if (!TryIdentity(Ungzip(bytes), out var run, out var producer, out var segNo)) return false;
-        return await Store(service, path, run, producer, segNo, bytes, cancellationToken, report);
-    }
-
-    private static async Task<bool> IngestOpen(TelemetryService service, string path, CancellationToken cancellationToken, Action<string, string> report)
-    {
-        var complete = CompleteLines(await File.ReadAllBytesAsync(path, cancellationToken));
-        if (complete.Length == 0 || !TryIdentity(complete, out var run, out var producer, out var segNo)) return false;
-        return await Store(service, path, run, producer, segNo, complete, cancellationToken, report);
-    }
-
-    public static byte[] CompleteLines(byte[] bytes)
-    {
-        if (bytes is not { Length: > 0 }) return [];
-        var end = Array.LastIndexOf(bytes, (byte)'\n');
-        if (end < 0) return [];
-        var complete = new byte[end + 1];
-        Buffer.BlockCopy(bytes, 0, complete, 0, complete.Length);
-        return complete;
-    }
-
-    private static byte[] Ungzip(byte[] bytes)
-    {
-        using var input = new MemoryStream(bytes);
-        using var gzip = new GZipStream(input, CompressionMode.Decompress);
-        using var output = new MemoryStream();
-        gzip.CopyTo(output);
-        return output.ToArray();
-    }
-
-    internal static bool TryIdentity(byte[] text, out string run, out int producer, out int segNo)
-    {
-        run = null;
-        producer = 0;
-        segNo = 0;
-        if (text is not { Length: > 0 }) return false;
-        var header = Encoding.UTF8.GetString(text);
-        var lineEnd = header.IndexOf('\n');
-        if (lineEnd < 0) return false;
-        var fields = header[..lineEnd].TrimEnd('\r').Split('\t');
-        if (fields.Length < 5 || fields[0] != "H" || !TelemetryService.ValidIdentity(fields[1])) return false;
-        if (!int.TryParse(fields[2], out producer) || !int.TryParse(fields[4], out segNo)) return false;
-        run = fields[1];
-        return true;
-    }
-
-    private static async Task<bool> Store(
-        TelemetryService service,
-        string path,
-        string run,
-        int producer,
-        int segNo,
-        byte[] bytes,
-        CancellationToken cancellationToken,
-        Action<string, string> report
-    )
-    {
-        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        await using var body = new MemoryStream(bytes, writable: false);
-        var result = await service.Store(run, producer, segNo, hash, body, cancellationToken);
-        if (result.Status is "retry" or "conflict")
+        byte[] bytes;
+        SegmentIdentity? identity;
+        if (Sealed(path))
         {
-            report?.Invoke(path, result.Status);
+            bytes = await File.ReadAllBytesAsync(path, cancellationToken);
+            identity = TelemetrySegment.Header(path);
+        }
+        else
+        {
+            var complete = TelemetrySegment.CompleteLines(await File.ReadAllBytesAsync(path, cancellationToken));
+            identity = TelemetrySegment.Identity(complete);
+            bytes = identity is null ? [] : TelemetrySegment.Seal(complete);
+        }
+
+        if (identity is not { } segment)
+        {
+            report("unreadable header " + path);
             return false;
         }
 
-        return result.Status is "committed" or "duplicate";
+        if (!PlacedAt(path, segment))
+        {
+            report($"identity {segment.Run}/{segment.Producer}/{segment.SegNo} does not match its place " + path);
+            return false;
+        }
+
+        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        await using var body = new MemoryStream(bytes, false);
+        var result = await service.Store(segment.Run, segment.Producer, segment.SegNo, hash, body, cancellationToken);
+        if (result.Status is "committed" or "duplicate") return true;
+        report(result.Status + " " + path);
+        return false;
+    }
+
+    private static bool PlacedAt(string path, SegmentIdentity segment)
+    {
+        var producerDir = Path.GetDirectoryName(path);
+        var runDir = Path.GetDirectoryName(producerDir);
+        return int.TryParse(Stem(path), out var segNo) &&
+               segNo == segment.SegNo &&
+               Path.GetFileName(producerDir) == segment.Producer.ToString() &&
+               Path.GetFileName(runDir) == segment.Run;
     }
 }

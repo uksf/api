@@ -1,4 +1,3 @@
-using MongoDB.Driver;
 using UKSF.Api.ArmaServer.Models;
 
 namespace UKSF.Api.ArmaServer.Services;
@@ -60,28 +59,22 @@ public partial class GameServerProcessManager
         await BeginGracefulStopAsync(server);
     }
 
-    private async Task StopCurrentServerAsync(DomainGameServer server)
+    private async Task StopCurrentServerAsync(DomainGameServer current)
     {
-        var current = gameServersContext.GetSingle(server.Id);
-        if (current is null)
-        {
-            return;
-        }
-
         if (StopPhaseWatchdog.Rank(current.Status.StopPhase) > 0 && !ShutdownUnacknowledged(current.Status))
         {
             logger.LogWarning($"Ignoring stop for '{current.Name}': it is already stopping in phase {current.Status.StopPhase}");
             return;
         }
 
-        if (!current.Status.Running || !StopPhaseWatchdog.MissionLoaded(current.Status))
+        if (current.Status.Running && StopPhaseWatchdog.MissionLoaded(current.Status))
         {
-            await KillServerCoreAsync(current);
-            await PushServerUpdateAsync(current);
+            await BeginGracefulStopAsync(current);
             return;
         }
 
-        await BeginGracefulStopAsync(current);
+        await KillServerCoreAsync(current);
+        await PushServerUpdateAsync(current);
     }
 
     private async Task BeginGracefulStopAsync(DomainGameServer current)
@@ -92,13 +85,7 @@ public partial class GameServerProcessManager
             current.Status.StopRequestedAt = DateTime.UtcNow;
             current.Status.StopPhaseEnteredAt = null;
             current.Status.KillAllowedAt = StopPhaseWatchdog.KillOfferAt(current.Status);
-            await gameServersContext.Update(
-                current.Id,
-                Builders<DomainGameServer>.Update.Set(x => x.Status.StopPhase, current.Status.StopPhase)
-                                          .Set(x => x.Status.StopRequestedAt, current.Status.StopRequestedAt)
-                                          .Set(x => x.Status.StopPhaseEnteredAt, current.Status.StopPhaseEnteredAt)
-                                          .Set(x => x.Status.KillAllowedAt, current.Status.KillAllowedAt)
-            );
+            await gameServersContext.Update(current.Id, GameServerUpdates.StopState(current.Status));
         }
 
         await SendShutdownCommandAsync(current);
@@ -110,7 +97,7 @@ public partial class GameServerProcessManager
     private async Task SendShutdownCommandAsync(DomainGameServer server)
     {
         _shutdownSentAt[server.Id] = DateTime.UtcNow;
-        if (TryOpenOwnedProcess(server.ServerProcess) is null)
+        if (OwnedProcesses.Probe(server.ServerProcess) != OwnedProcessState.Matches)
         {
             logger.LogWarning($"Not sending shutdown for '{server.Name}': the server process this API launched is no longer running");
             return;

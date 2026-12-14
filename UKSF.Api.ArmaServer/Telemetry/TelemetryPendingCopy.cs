@@ -1,240 +1,116 @@
-using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
-using static UKSF.Api.ArmaServer.Telemetry.TelemetryLaunchFolder;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
 internal static class TelemetryPendingCopy
 {
-    private static readonly SemaphoreSlim Gate = new(1, 1);
-
-    public static async Task Run(
-        TelemetryService service,
-        Func<TrackedProcess, OwnedProcessState> probe,
-        Action<Exception> warn,
-        CancellationToken cancellationToken
-    )
+    public static async Task Run(TelemetryService service, CancellationToken cancellationToken)
     {
-        if (service is null) return;
-        await Gate.WaitAsync(cancellationToken);
-        try
+        var pending = service.Launches.Read();
+        var today = DateOnly.FromDateTime(service.Clock.GetUtcNow().UtcDateTime);
+        if (pending.Error is not null)
         {
-            var today = DateOnly.FromDateTime(service.Clock.GetUtcNow().UtcDateTime);
-            foreach (var record in service.Launches.All())
+            service.Diagnostics.Deliver(
+                "state",
+                today,
+                ["Telemetry launch state is incomplete at " + pending.Error + "; telemetry cleanup is paused"],
+                false,
+                Warn(service)
+            );
+        }
+
+        foreach (var record in pending.Items)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var found = new List<string>();
+            var finished = false;
+            try
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var found = new List<Exception>();
-                try
-                {
-                    await CopyOne(service, record, probe, found.Add, cancellationToken);
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception exception)
-                {
-                    found.Add(exception);
-                }
-
-                service.Diagnostics.Deliver(record?.ServerId + "/" + record?.Slot + "/" + record?.LaunchId, today, found, record?.Copied == true, warn);
+                finished = await CopyOne(service, pending, record, found.Add, cancellationToken);
             }
-        }
-        finally
-        {
-            Gate.Release();
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception exception)
+            {
+                found.Add("Telemetry copy failed for " + record.Folder + ": " + exception.Message);
+            }
+
+            service.Diagnostics.Deliver(record.Id, today, found, finished, Warn(service));
         }
     }
 
-    internal static bool Component(string value)
-    {
-        if (value is not { Length: > 0 and <= 128 } || value is "." or "..") return false;
-        if (Path.IsPathRooted(value) || value.Contains(':')) return false;
-        if (value.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) >= 0) return false;
-        return value.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.');
-    }
+    private static Action<string> Warn(TelemetryService service) => message => service.Logger?.LogWarning(message);
 
-    private static async Task CopyOne(
+    private static async Task<bool> CopyOne(
         TelemetryService service,
+        TelemetryPending pending,
         TelemetryLaunchRecord record,
-        Func<TrackedProcess, OwnedProcessState> probe,
-        Action<Exception> warn,
+        Action<string> report,
         CancellationToken cancellationToken
     )
     {
-        if (record is null || record.Copied) return;
-        if (!Component(record.ServerId) || !Component(record.Slot) || !Component(record.LaunchId))
+        if (OwnedProcesses.Probe(record.Identity) != OwnedProcessState.Gone) return false;
+        if (record.ExitSeenAt is null)
         {
-            Refuse(warn, "Invalid telemetry path component");
-            return;
-        }
-
-        if (record.ProcessId <= 0 || record.StartedAt == default) return;
-        if (probe(record.Identity) != OwnedProcessState.Gone) return;
-        var current = service.ResolveSpool(record.Executable);
-        if (string.IsNullOrEmpty(record.SpoolRoot) || !Same(record.SpoolRoot, current))
-        {
-            if (!string.IsNullOrEmpty(record.SpoolRoot))
-            {
-                var old = Path.GetFullPath(record.SpoolRoot);
-                TelemetryAgedLaunch.DeleteIfExpired(service, record, old, Path.Combine(old, record.ServerId, record.Slot, record.LaunchId), warn);
-            }
-
-            return;
+            record.ExitSeenAt = service.Clock.GetUtcNow().UtcDateTime;
+            service.Launches.Save(record);
         }
 
         var spool = Path.GetFullPath(record.SpoolRoot);
-        try
+        if (TelemetryPaths.Overlap(service.Archive, spool) || TelemetryPaths.Overlap(service.Launches.Root, spool))
         {
-            service.ValidateSpool(spool);
-        }
-        catch (InvalidOperationException exception)
-        {
-            warn?.Invoke(exception);
-            return;
-        }
-
-        var source = Path.GetFullPath(Path.Combine(spool, record.ServerId, record.Slot, record.LaunchId));
-        if (!TelemetryPaths.LexicalUnder(spool, source))
-        {
-            Refuse(warn, "Telemetry source escaped the spool");
-            return;
-        }
-
-        if (Linked(spool, source))
-        {
-            Refuse(warn, "link " + source);
-            return;
-        }
-
-        var access = AccessOf(source);
-        if (access == FolderAccess.Missing)
-        {
-            Refuse(warn, "missing " + source);
-            record.Copied = true;
-            service.Launches.Save(record);
-            return;
-        }
-
-        if (access == FolderAccess.Unreadable)
-        {
-            Refuse(warn, "unreadable " + source);
-            TelemetryAgedLaunch.DeleteIfExpired(service, record, spool, source, warn);
-            return;
-        }
-
-        if (!record.Ingested && !await Ingest(service, record, spool, source, warn, cancellationToken)) return;
-
-        var refused = Remove(service, spool, source);
-        if (refused is not null)
-        {
-            Refuse(warn, "copied but could not delete " + source + ": " + refused);
-            return;
-        }
-
-        record.Copied = true;
-        service.Launches.Save(record);
-    }
-
-    private static async Task<bool> Ingest(
-        TelemetryService service,
-        TelemetryLaunchRecord record,
-        string spool,
-        string source,
-        Action<Exception> warn,
-        CancellationToken cancellationToken
-    )
-    {
-        try
-        {
-            if (!await IngestLaunch(service, spool, source, warn, cancellationToken))
-            {
-                TelemetryAgedLaunch.DeleteIfExpired(service, record, spool, source, warn);
-                return false;
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            if (exception is UnauthorizedAccessException or IOException) Refuse(warn, "unreadable " + source);
-            else warn?.Invoke(exception);
-            TelemetryAgedLaunch.DeleteIfExpired(service, record, spool, source, warn);
+            report("Telemetry spool " + spool + " overlaps the archive or launch state; launch " + record.LaunchId + " is left in place");
             return false;
         }
 
-        record.Ingested = true;
-        service.Launches.Save(record);
+        var source = Path.GetFullPath(record.Folder);
+        if (!TelemetryPaths.LexicalUnder(spool, source) || TelemetryPaths.Linked(spool, source))
+        {
+            report("link " + source);
+            return false;
+        }
+
+        switch (TelemetryPaths.Present(source))
+        {
+            case false:
+                service.Launches.Remove(record);
+                return true;
+            case null:
+                report("unreadable " + source);
+                return TelemetryCleanup.RemoveIfExpired(service, pending, record, spool, report);
+        }
+
+        if (!record.Ingested)
+        {
+            if (!await Ingest(service, spool, source, report, cancellationToken))
+                return TelemetryCleanup.RemoveIfExpired(service, pending, record, spool, report);
+            record.Ingested = true;
+            service.Launches.Save(record);
+        }
+
+        var refused = TelemetryCleanup.Remove(service, pending, spool, source);
+        if (refused is not null)
+        {
+            report("Telemetry launch " + source + " was copied but could not be deleted: " + refused);
+            return false;
+        }
+
+        service.Launches.Remove(record);
         return true;
     }
 
-    private static async Task<bool> IngestLaunch(
-        TelemetryService service,
-        string spool,
-        string launchFolder,
-        Action<Exception> warn,
-        CancellationToken cancellationToken
-    )
+    private static async Task<bool> Ingest(TelemetryService service, string spool, string source, Action<string> report, CancellationToken cancellationToken)
     {
-        var complete = true;
-        foreach (var runDir in Children(launchFolder))
+        try
         {
-            if (Reparse(runDir))
-            {
-                Refuse(warn, "link " + runDir);
-                return false;
-            }
-
-            if (!RecognizedDirectory(runDir, warn))
-            {
-                complete = false;
-                continue;
-            }
-
-            var runFull = Path.GetFullPath(runDir);
-            if (!TelemetryPaths.LexicalUnder(spool, runFull) || Linked(spool, runFull))
-            {
-                Refuse(warn, "link " + runFull);
-                return false;
-            }
-
-            foreach (var producerDir in Children(runFull))
-            {
-                if (Reparse(producerDir))
-                {
-                    Refuse(warn, "link " + producerDir);
-                    return false;
-                }
-
-                if (!RecognizedDirectory(producerDir, warn))
-                {
-                    complete = false;
-                    continue;
-                }
-
-                var producerFull = Path.GetFullPath(producerDir);
-                if (!TelemetryPaths.LexicalUnder(spool, producerFull) || Linked(spool, producerFull))
-                {
-                    Refuse(warn, "link " + producerFull);
-                    return false;
-                }
-
-                if (!await TelemetryCopy.IngestProducer(service, producerFull, cancellationToken, (file, outcome) => Refuse(warn, outcome + " " + file)))
-                    complete = false;
-            }
+            return await TelemetryCopy.IngestLaunch(service, spool, source, report, cancellationToken);
         }
-
-        return complete;
+        catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+        {
+            report("unreadable " + source);
+            return false;
+        }
     }
-
-    private static bool RecognizedDirectory(string path, Action<Exception> warn)
-    {
-        if (Directory.Exists(path) && Component(Path.GetFileName(path))) return true;
-        Refuse(warn, "unrecognized " + path);
-        return false;
-    }
-
-    private static void Refuse(Action<Exception> warn, string reason) => warn?.Invoke(new InvalidOperationException(reason));
 }

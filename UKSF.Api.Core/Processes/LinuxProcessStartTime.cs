@@ -62,9 +62,6 @@ public static class LinuxProcessStartTime
         return ReadIdentity(processId, procRoot);
     }
 
-    public static bool SameIncarnation(string bootId, long? startTicks, LinuxIncarnation? observed) =>
-        observed is { } live && startTicks == live.StartTicks && (string.IsNullOrEmpty(bootId) || bootId == live.BootId);
-
     private static LinuxProcessProbe ReadIdentity(int processId, string procRoot)
     {
         try

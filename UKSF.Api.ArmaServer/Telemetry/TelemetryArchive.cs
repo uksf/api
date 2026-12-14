@@ -1,0 +1,141 @@
+using System.Security.Cryptography;
+
+namespace UKSF.Api.ArmaServer.Telemetry;
+
+public sealed partial class TelemetryService
+{
+    private static readonly SemaphoreSlim CommitLock = new(1, 1);
+
+    public async Task<(string Status, TelemetryReceipt Receipt)> Store(
+        string runId,
+        int producerId,
+        int segNo,
+        string expectedHash,
+        Stream body,
+        CancellationToken cancellationToken
+    )
+    {
+        if (expectedHash is not { Length: 64 } || expectedHash.Any(c => !char.IsAsciiHexDigitLower(c))) return ("badHash", null);
+        Directory.CreateDirectory(_root);
+        var tempPath = Path.Combine(_root, TelemetryPaths.TempName());
+        try
+        {
+            long bytes = 0;
+            string hash;
+            await using (var temp = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
+            {
+                using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                var buffer = new byte[81920];
+                int count;
+                while ((count = await body.ReadAsync(buffer, cancellationToken)) != 0)
+                {
+                    bytes += count;
+                    hasher.AppendData(buffer, 0, count);
+                    await temp.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
+                }
+
+                hash = Convert.ToHexStringLower(hasher.GetHashAndReset());
+                if (hash != expectedHash) return ("badHash", null);
+                temp.Flush(true);
+            }
+
+            if (!TelemetrySegment.Readable(tempPath, runId, producerId, segNo)) return ("badFormat", null);
+            return await Commit(runId, producerId, segNo, hash, bytes, tempPath, cancellationToken);
+        }
+        finally
+        {
+            DeleteTemp(tempPath);
+        }
+    }
+
+    private async Task<(string Status, TelemetryReceipt Receipt)> Commit(
+        string runId,
+        int producerId,
+        int segNo,
+        string hash,
+        long bytes,
+        string tempPath,
+        CancellationToken cancellationToken
+    )
+    {
+        await CommitLock.WaitAsync(cancellationToken);
+        try
+        {
+            var existing = await _index.Get(runId, producerId, segNo, cancellationToken);
+            if (existing is not null && existing.Sha256 != hash) return ("conflict", null);
+            if (existing is null && await _index.GetLocal(runId, producerId, segNo, cancellationToken) is not null) return ("retry", null);
+            var filePath = Path.Combine(_root, hash);
+            var existed = File.Exists(filePath);
+            var repaired = existed && !await DurableMatch(filePath, hash, cancellationToken);
+            if (repaired) File.Delete(filePath);
+            if (!File.Exists(filePath))
+            {
+                File.Move(tempPath, filePath, false);
+                repaired = true;
+            }
+
+            TelemetryDiskSync.Sync(_root);
+            if (existing is not null) return repaired ? ("retry", null) : ("duplicate", Receipt(existing, "duplicate"));
+            var inserted = await _index.Insert(
+                new TelemetryEntry
+                {
+                    RunId = runId,
+                    ProducerId = producerId,
+                    SegNo = segNo,
+                    Sha256 = hash,
+                    Bytes = bytes,
+                    ReceivedAt = DateTime.UtcNow
+                },
+                cancellationToken
+            );
+            if (inserted?.Entry is null || inserted.Outcome is not ("inserted" or "found")) return ("retry", null);
+            if (inserted.Entry.Sha256 != hash)
+            {
+                if (!existed) Unpublish(filePath);
+                return ("conflict", null);
+            }
+
+            if (inserted.Outcome == "inserted") return ("committed", Receipt(inserted.Entry, "committed"));
+            return repaired ? ("retry", null) : ("duplicate", Receipt(inserted.Entry, "duplicate"));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Logger?.LogWarning($"Telemetry segment {runId}/{producerId}/{segNo} was not committed: {exception.Message}");
+            return ("retry", null);
+        }
+        finally
+        {
+            CommitLock.Release();
+        }
+    }
+
+    private static async Task<bool> DurableMatch(string filePath, string hash, CancellationToken cancellationToken)
+    {
+        await using var stored = new FileStream(filePath, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+        var storedHash = Convert.ToHexStringLower(await SHA256.HashDataAsync(stored, cancellationToken));
+        if (storedHash != hash) return false;
+        stored.Flush(true);
+        return true;
+    }
+
+    private void Unpublish(string filePath)
+    {
+        if (!File.Exists(filePath)) return;
+        File.Delete(filePath);
+        TelemetryDiskSync.Sync(_root);
+    }
+
+    private void DeleteTemp(string tempPath)
+    {
+        try
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Logger?.LogWarning($"Telemetry temp {tempPath} was not deleted: {exception.Message}");
+        }
+    }
+
+    private static TelemetryReceipt Receipt(TelemetryEntry entry, string status) => new(entry.RunId, entry.ProducerId, entry.SegNo, entry.Sha256, status);
+}

@@ -38,6 +38,8 @@ public class DomainGameServer : MongoObject
     public int Port { get; set; }
     public int? ProcessId { get; set; }
     public DateTime? ProcessStartedAt { get; set; }
+    public string ProcessBootId { get; set; }
+    public long? ProcessStartTicks { get; set; }
     public string ProfileName { get; set; }
 
     public int? VerifySignatures { get; set; }
@@ -55,7 +57,8 @@ public class DomainGameServer : MongoObject
     public List<RptLogSource> LogSources { get; set; } = [];
 
     [BsonIgnore]
-    public TrackedProcess ServerProcess => ProcessId is { } processId && ProcessStartedAt is { } startedAt ? new TrackedProcess(processId, startedAt) : null;
+    public TrackedProcess ServerProcess =>
+        ProcessId is { } processId && ProcessStartedAt is { } startedAt ? new TrackedProcess(processId, startedAt, ProcessBootId, ProcessStartTicks) : null;
 
     public override string ToString()
     {

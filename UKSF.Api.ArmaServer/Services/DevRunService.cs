@@ -11,7 +11,7 @@ using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.ArmaServer.Services;
 
-public class DevRunService : IDevRunService
+public partial class DevRunService : IDevRunService
 {
     private const int DefaultPollMs = 2000;
     private const int DefaultTimeoutSeconds = 300;
@@ -29,8 +29,8 @@ public class DevRunService : IDevRunService
     private readonly IUksfLogger _logger;
     private readonly int _pollMs;
     private readonly int _defaultTimeoutSeconds;
-    private readonly ConcurrentDictionary<string, IReadOnlyList<int>> _activePids = new();
-    private readonly ConcurrentDictionary<string, IReadOnlyList<ProcessLaunch>> _pendingHeadlessClients = new();
+    private readonly ConcurrentDictionary<string, IReadOnlyList<TrackedProcess>> _activeProcesses = new();
+    private readonly ConcurrentDictionary<string, SyntheticLaunchResult> _pendingHeadlessClients = new();
 
     public DevRunService(
         IDevRunLauncher launcher,
@@ -87,11 +87,12 @@ public class DevRunService : IDevRunService
             CleanUpArtifacts();
 
             var launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients);
-            _activePids[runId] = [launch.ProcessId];
-            RecordProcessesAsync(record.Id, [launch.ProcessId]).GetAwaiter().GetResult();
-            if (launch.PendingHeadlessClients is { Count: > 0 } pendingHeadlessClients)
+            TrackedProcess[] started = launch.Server.Tracked is { } tracked ? [tracked] : [];
+            _activeProcesses[runId] = started;
+            RecordProcessesAsync(record.Id, started).GetAwaiter().GetResult();
+            if (launch.PendingHeadlessClients is { Count: > 0 })
             {
-                _pendingHeadlessClients[runId] = pendingHeadlessClients;
+                _pendingHeadlessClients[runId] = launch;
             }
 
             _ = Task.Run(() => RunWatcherAsync(launch, record, effectiveTimeout));
@@ -186,9 +187,9 @@ public class DevRunService : IDevRunService
             await _context.Update(record.Id, x => x.CompletedAt, (DateTime?)DateTime.UtcNow);
         }
 
-        if (_activePids.TryRemove(runId, out var pids))
+        if (_activeProcesses.TryRemove(runId, out var processes))
         {
-            KillProcesses(pids);
+            KillProcesses(processes);
             return;
         }
 
@@ -213,7 +214,7 @@ public class DevRunService : IDevRunService
                     continue;
                 }
 
-                KillProcesses(ActivePids(record.RunId).Where(pid => pid != launch.ProcessId));
+                KillProcesses(ActiveProcesses(record.RunId));
 
                 var current = _context.GetSingle(x => x.RunId == record.RunId);
                 if (current?.Status == DevRunStatus.Running)
@@ -224,7 +225,7 @@ public class DevRunService : IDevRunService
                 return;
             }
 
-            KillProcesses(ActivePids(record.RunId));
+            KillProcesses(ActiveProcesses(record.RunId));
 
             var afterKill = _context.GetSingle(x => x.RunId == record.RunId);
             if (afterKill?.Status == DevRunStatus.Running)
@@ -234,8 +235,10 @@ public class DevRunService : IDevRunService
         }
         finally
         {
-            _activePids.TryRemove(record.RunId, out _);
+            var processes = ActiveProcesses(record.RunId).Prepend(launch.Server.Tracked).Where(tracked => tracked is not null).ToList();
+            _activeProcesses.TryRemove(record.RunId, out _);
             _pendingHeadlessClients.TryRemove(record.RunId, out _);
+            await OwnedProcesses.WaitUntilGoneAsync(processes, _pollMs, _logger, "Dev run");
             CleanUpArtifacts();
             _gate.Release();
         }
@@ -258,26 +261,4 @@ public class DevRunService : IDevRunService
             _logger.LogWarning($"Dev run cleanup could not delete {failure}");
         }
     }
-
-    private IReadOnlyList<int> ActivePids(string runId) => _activePids.TryGetValue(runId, out var pids) ? pids : [];
-
-    private async Task LaunchPendingHeadlessClientsAsync(string runId, string recordId)
-    {
-        if (!_pendingHeadlessClients.TryRemove(runId, out var headlessClients) || !_activePids.ContainsKey(runId))
-        {
-            return;
-        }
-
-        var launched = headlessClients.Select(x => DevRunProcess.Launch(_processUtilities, x.Executable, x.Arguments, x.Environment)).ToList();
-        _activePids.AddOrUpdate(runId, launched, (_, existing) => [.. existing, .. launched]);
-        await RecordProcessesAsync(recordId, launched);
-    }
-
-    private Task RecordProcessesAsync(string recordId, IEnumerable<int> processIds)
-    {
-        var tracked = processIds.Select(_processUtilities.Track).Where(process => process is not null).ToList();
-        return _context.Update(recordId, Builders<DomainDevRun>.Update.PushEach(x => x.Processes, tracked));
-    }
-
-    private void KillProcesses(IEnumerable<int> pids) => DevRunProcess.Kill(pids, _processUtilities, _logger);
 }

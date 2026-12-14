@@ -1,7 +1,6 @@
 using System.Net.Http.Headers;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Parsing;
-using static UKSF.Api.ArmaServer.Converters.PersistenceConversionHelpers;
 
 namespace UKSF.Api.ArmaServer.Services;
 
@@ -47,32 +46,32 @@ public partial class GameServerProcessManager
 
     private static IdleRoster ParseIdleRoster(string body)
     {
-        Dictionary<string, object> polled;
+        object parsed;
         try
         {
-            polled = ToDict(SqfNotationParser.ParseAndNormalize(body));
+            parsed = SqfNotationParser.Parse(body);
         }
         catch (FormatException)
         {
             return new IdleRoster(null, "status poll was malformed");
         }
 
-        if (!polled.TryGetValue("players", out var players) || players is not List<object> roster)
+        if (parsed is not List<object> pairs || pairs.Any(entry => entry is not List<object> { Count: 2 } pair || pair[0] is not string))
         {
-            return new IdleRoster(null, "status poll had no roster");
+            return new IdleRoster(null, "status poll was malformed");
         }
 
-        var names = new List<string>(roster.Count);
-        foreach (var entry in roster)
+        var rosters = pairs.Cast<List<object>>().Where(pair => (string)pair[0] == "players").ToList();
+        if (rosters.Count != 1 || rosters[0][1] is not List<object> roster)
         {
-            if (entry is not string name || string.IsNullOrWhiteSpace(name))
-            {
-                return new IdleRoster(null, "status poll roster had an invalid player");
-            }
-
-            names.Add(name);
+            return new IdleRoster(null, rosters.Count > 1 ? "status poll had more than one roster" : "status poll had no roster");
         }
 
-        return new IdleRoster(names, null);
+        if (roster.Any(entry => entry is not string name || string.IsNullOrWhiteSpace(name)))
+        {
+            return new IdleRoster(null, "status poll roster had an invalid player");
+        }
+
+        return new IdleRoster(roster.Cast<string>().ToList(), null);
     }
 }
