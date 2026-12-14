@@ -102,7 +102,7 @@ public sealed class SyntheticRun
 
         try
         {
-            var unit = _processUtilities.Units?.NewUnit(DateTime.Now);
+            var unit = _processUtilities.Units?.NewSyntheticUnit(DateTime.Now);
             if (unit is not null)
             {
                 _gate.HoldUnit(RunId, unit);

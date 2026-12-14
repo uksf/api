@@ -13,14 +13,17 @@ public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, s
 {
     private const string Template = "uksf-arma@";
     private const string Suffix = ".service";
+    private const string SyntheticPrefix = Template + "synthetic-";
 
     public static LaunchUnits System { get; } = new(RunSystemctl, "/run/uksf-arma");
 
     public bool Available => Directory.Exists(specDirectory);
 
-    public string NewUnit(DateTime now) =>
+    public static string NewUnit(DateTime now) => Template + LinuxProcesses.UnitInstance(now, Guid.NewGuid()) + Suffix;
+
+    public string NewSyntheticUnit(DateTime now) =>
         Available
-            ? Template + LinuxProcesses.UnitInstance(now, Guid.NewGuid()) + Suffix
+            ? SyntheticPrefix + LinuxProcesses.UnitInstance(now, Guid.NewGuid()) + Suffix
             : throw new InvalidOperationException($"Synthetic launches need the {Template} unit template, but {specDirectory} does not exist");
 
     public int Launch(
@@ -81,31 +84,18 @@ public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, s
 
     public void Stop(string unit) => systemctl(["stop", "--no-block", unit]);
 
-    public IReadOnlyList<string> RunningContaining(IReadOnlyList<string> markers)
+    public IReadOnlyList<string> RunningSynthetic()
     {
         if (!Available)
         {
             return [];
         }
 
-        var units = systemctl(["list-units", Template + "*", "--plain", "--no-legend", "--no-pager"])
-                    .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Select(line => line.Split(' ', 2)[0])
-                    .Where(unit => unit.StartsWith(Template, StringComparison.Ordinal) && unit.EndsWith(Suffix, StringComparison.Ordinal));
-        return units.Where(unit => SpecNames(unit, markers)).ToList();
-    }
-
-    private bool SpecNames(string unit, IReadOnlyList<string> markers)
-    {
-        try
-        {
-            var spec = File.ReadAllText(SpecPath(unit));
-            return markers.Any(marker => spec.Contains(marker, StringComparison.Ordinal));
-        }
-        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
-        {
-            return false;
-        }
+        return systemctl(["list-units", SyntheticPrefix + "*", "--plain", "--no-legend", "--no-pager"])
+               .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+               .Select(line => line.Split(' ', 2)[0])
+               .Where(unit => unit.StartsWith(SyntheticPrefix, StringComparison.Ordinal) && unit.EndsWith(Suffix, StringComparison.Ordinal))
+               .ToList();
     }
 
     private string SpecPath(string unit) => Path.Combine(specDirectory, unit[Template.Length..^Suffix.Length]);

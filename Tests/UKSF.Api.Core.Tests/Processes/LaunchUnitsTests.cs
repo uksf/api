@@ -22,7 +22,7 @@ public sealed class LaunchUnitsTests : IDisposable
 
     private string Launch(string profile = "DevRun_ab")
     {
-        var unit = _systemctl.Units.NewUnit(Now);
+        var unit = _systemctl.Units.NewSyntheticUnit(Now);
         _systemctl.Units.Launch(unit, _server.Combine("arma3server_x64"), $"-profiles={_server.Combine(profile)}", ProcessPriorityClass.Normal, Now);
         return unit;
     }
@@ -64,7 +64,7 @@ public sealed class LaunchUnitsTests : IDisposable
         string specAtStart = null;
         _systemctl.OnStart = unit => specAtStart = File.ReadAllText(Path.Combine(_systemctl.SpecDirectory, unit["uksf-arma@".Length..^".service".Length]));
 
-        var unit = _systemctl.Units.NewUnit(Now);
+        var unit = LaunchUnits.NewUnit(Now);
         var pid = _systemctl.Units.Launch(unit, _server.Combine("arma3server_x64"), "-port=2302", ProcessPriorityClass.Normal, Now);
 
         pid.Should().Be(4242);
@@ -99,32 +99,33 @@ public sealed class LaunchUnitsTests : IDisposable
     }
 
     [Fact]
-    public void NewUnit_WithoutTheTemplateDirectory_RefusesWithOneClearError()
+    public void NewSyntheticUnit_IsANameThePolkitRuleAllowsUnderTheSyntheticPrefix()
+    {
+        _systemctl.Units.NewSyntheticUnit(Now).Should().MatchRegex("^uksf-arma@synthetic-20261110170509042-[0-9a-f]{8}\\.service$");
+    }
+
+    [Fact]
+    public void NewSyntheticUnit_WithoutTheTemplateDirectory_RefusesWithOneClearError()
     {
         var units = new LaunchUnits(_ => throw new InvalidOperationException("must not run"), Path.Combine(_server, "missing"));
 
         units.Available.Should().BeFalse();
-        FluentActions.Invoking(() => units.NewUnit(Now)).Should().Throw<InvalidOperationException>().WithMessage("*uksf-arma@ unit template*does not exist");
+        FluentActions.Invoking(() => units.NewSyntheticUnit(Now))
+                     .Should()
+                     .Throw<InvalidOperationException>()
+                     .WithMessage("*uksf-arma@ unit template*does not exist");
     }
 
     [Fact]
-    public void RunningContaining_ListsLiveUnitsWhoseSpecNamesAMarker()
+    public void RunningSynthetic_ListsLiveSyntheticUnitsByNameWithoutReadingTheirSpec()
     {
-        var devRun = Launch("DevRun_ab");
-        Launch("Main");
+        var running = Launch("DevRun_ab");
         var stopped = Launch("GameDataExport_cd");
         _systemctl.Set(stopped, FakeUnitState.Inactive);
-        _systemctl.Set("uksf-arma@nospec.service", FakeUnitState.Active);
+        _systemctl.Set("uksf-arma@20261110170509042-01234567.service", FakeUnitState.Active);
+        _systemctl.Set("uksf-arma@synthetic-queued.service", FakeUnitState.Queued);
 
-        _systemctl.Units.RunningContaining(["DevRun_", "GameDataExport_"]).Should().Equal(devRun);
-    }
-
-    [Fact]
-    public void RunningContaining_WithAnUnreadableSpec_Throws()
-    {
-        _systemctl.Set("uksf-arma@blocked.service", FakeUnitState.Active);
-        Directory.CreateDirectory(Path.Combine(_systemctl.SpecDirectory, "blocked"));
-
-        FluentActions.Invoking(() => _systemctl.Units.RunningContaining(["DevRun_"])).Should().Throw<UnauthorizedAccessException>();
+        Directory.GetFiles(_systemctl.SpecDirectory).Should().BeEmpty();
+        _systemctl.Units.RunningSynthetic().Should().BeEquivalentTo([running, "uksf-arma@synthetic-queued.service"]);
     }
 }

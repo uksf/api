@@ -94,7 +94,7 @@ public class SyntheticRunRecoveryStartup(
                                                     )
                                             )
                                             .ToList();
-            return new LiveSynthetic(processes, processUtilities.Units?.RunningContaining(SyntheticMarkers) ?? []);
+            return new LiveSynthetic(processes, processUtilities.Units?.RunningSynthetic() ?? []);
         }
         catch (Exception exception)
         {

@@ -111,26 +111,25 @@ public sealed class SyntheticRecoveryDiscoveryTests : SyntheticRestartFixture
     }
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task FirstStartWithoutAnOccupancyRecord_AdoptsALiveLegacyUnitBeforeItsProcessExists(bool devRun)
+    [InlineData(FakeUnitState.Queued)]
+    [InlineData(FakeUnitState.Active)]
+    public async Task FirstStartWithoutAnOccupancyRecord_AdoptsALiveSyntheticUnitWhoseSpecIsGone(FakeUnitState state)
     {
         LaunchInUnits();
         ExportLaunches();
-        var marker = devRun ? DevRunLauncher.ProfileName(LegacyRunId) : GameDataExportProcessLauncher.ProfileName(LegacyRunId);
-        File.WriteAllText(Path.Combine(_systemctl.SpecDirectory, "legacy"), $"/srv\0/p/x.rpt\0/srv/arma3server_x64\0-profiles=/p/{marker}\0");
-        File.WriteAllText(Path.Combine(_systemctl.SpecDirectory, "server"), "/srv\0/p/x.rpt\0/srv/arma3server_x64\0-profiles=/p/Main\0");
-        _systemctl.Set("uksf-arma@legacy.service", FakeUnitState.Activating);
-        _systemctl.Set("uksf-arma@server.service", FakeUnitState.Active);
+        _systemctl.Set("uksf-arma@synthetic-20261110170509042-01234567.service", state);
+        _systemctl.Set("uksf-arma@20261110170509042-89abcdef.service", FakeUnitState.Active);
         _systemctl.StopsTakeEffect = false;
 
         var api = await RestartAsync();
 
         await RecoveryHoldsSurvivors(api);
-        _systemctl.Stops.Should().Equal("uksf-arma@legacy.service");
+        Directory.GetFiles(_systemctl.SpecDirectory).Should().BeEmpty();
+        _systemctl.Stops.Should().Equal("uksf-arma@synthetic-20261110170509042-01234567.service");
         ExpectBothTriggersRefused(api);
-        _systemctl.Set("uksf-arma@legacy.service", FakeUnitState.Inactive);
+        _systemctl.Set("uksf-arma@synthetic-20261110170509042-01234567.service", FakeUnitState.Inactive);
         await WaitUntilAsync(() => ExportTrigger(api) == TriggerOutcome.Started);
-        _systemctl.StateOf("uksf-arma@server.service").Should().Be(FakeUnitState.Active);
+        _systemctl.Stops.Should().NotContain("uksf-arma@20261110170509042-89abcdef.service");
+        _systemctl.StateOf("uksf-arma@20261110170509042-89abcdef.service").Should().Be(FakeUnitState.Active);
     }
 }

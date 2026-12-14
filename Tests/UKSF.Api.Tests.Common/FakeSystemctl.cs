@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UKSF.Api.Core.Processes;
 
@@ -88,6 +89,7 @@ public sealed class FakeSystemctl : IDisposable
         }
 
         Set(unit, AfterStart);
+        if (AfterStart == FakeUnitState.Active) File.Delete(Path.Combine(_specs, unit["uksf-arma@".Length..^".service".Length]));
         return "";
     }
 

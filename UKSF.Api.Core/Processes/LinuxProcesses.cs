@@ -18,7 +18,7 @@ public static class LinuxProcesses
         var units = LaunchUnits.System;
         if (units.Available)
         {
-            return units.Launch(units.NewUnit(now), executable, arguments, priority, now, environment);
+            return units.Launch(LaunchUnits.NewUnit(now), executable, arguments, priority, now, environment);
         }
 
         using var process = Process.Start(SetsidStartInfo(executable, arguments, priority, now, environment));
