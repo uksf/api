@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
+using Moq;
+using UKSF.Api.Core;
 using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Tests.Controllers;
 using Xunit;
@@ -42,6 +44,31 @@ public sealed class TelemetryRootSelectionTests : IDisposable
 
     [Fact]
     public void WithNeitherRoot_EachInstallationDefaultsBesideItsExecutable() => SpoolOf(null, null).Should().Be(Path.Combine(Installation, "uksf_telemetry"));
+
+    [Fact]
+    public void InstallationFirstSeenAtLaunchWhoseSpoolEnclosesTheArchive_IsRefusedForThatLaunchAndLogged()
+    {
+        Environment.SetEnvironmentVariable("UKSF_TELEMETRY_DIR", null);
+        var enclosing = Path.Combine(_home, "late");
+        var logger = new Mock<IUksfLogger>();
+        var settings = new Dictionary<string, string>
+        {
+            ["Telemetry:StorageRoot"] = Path.Combine(enclosing, "uksf_telemetry", "archive"), ["Telemetry:StateRoot"] = Path.Combine(_home, "state")
+        };
+        var service = new TelemetryService(
+            new TelemetryMemoryIndex(),
+            new ConfigurationBuilder().AddInMemoryCollection(settings).Build(),
+            logger: logger.Object
+        ).Started();
+
+        var refused = service.Begin("srv", Path.Combine(enclosing, "arma3server_x64"));
+        var healthy = service.Begin("srv", Path.Combine(Installation, "arma3server_x64"));
+
+        refused.SpoolRoot.Should().BeNull();
+        healthy.SpoolRoot.Should().Be(Path.Combine(Installation, "uksf_telemetry"));
+        service.Enabled.Should().BeTrue();
+        logger.Verify(x => x.LogError("Launching srv without telemetry", It.IsAny<Exception>()), Times.Once);
+    }
 
     public void Dispose()
     {
