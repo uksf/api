@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Moq;
@@ -18,6 +19,8 @@ public partial class DevRunServiceTests
         _processUtilities.Setup(x => x.FindProcessById(4321)).Callback(() => live.Exit(4321)).Returns((System.Diagnostics.Process)null);
 
         await FinishTriggeredRun();
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (live.Count > 0 && DateTime.UtcNow < deadline) await Task.Delay(20);
 
         _processUtilities.Verify(x => x.FindProcessById(4321), Times.Once);
     }

@@ -103,7 +103,7 @@ public static class ApiArmaServerExtensions
                            .AddSingleton<IDevRunService, DevRunService>()
                            .AddHostedService<GameServerProcessManagerStartup>()
                            .AddHostedService<GameDataExportRecoveryStartup>()
-                           .AddHostedService<DevRunRecoveryStartup>()
+                           .AddHostedService<SyntheticRunRecoveryStartup>()
                            .AddSingleton<INpcAudioStore, NpcAudioStore>()
                            .AddSingleton<INpcVoiceStore, NpcVoiceStore>()
                            .AddSingleton<IClacksClient, ClacksClient>()

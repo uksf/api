@@ -16,7 +16,7 @@ public static class VerifyModeServices
     [
         typeof(GameServerProcessManagerStartup),
         typeof(GameDataExportRecoveryStartup),
-        typeof(DevRunRecoveryStartup),
+        typeof(SyntheticRunRecoveryStartup),
         typeof(BackupStartupCheck),
         typeof(NpcVoiceReconciler),
         typeof(NpcMoodGenWorker),

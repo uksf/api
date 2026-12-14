@@ -12,11 +12,13 @@ using UKSF.Api.Core;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Tests.Common;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public abstract class SyntheticSlotFixture
+public abstract class SyntheticSlotFixture : IDisposable
 {
+    protected readonly TempDirectory _temp = new("uksf-synthetic");
     protected readonly ArmaSyntheticLaunchGate _gate = new();
     protected readonly Mock<IProcessUtilities> _processes = new();
     protected readonly Mock<IDevRunLauncher> _devLauncher = new();
@@ -37,17 +39,13 @@ public abstract class SyntheticSlotFixture
         _devLauncher.Setup(x => x.CleanUpPreviousRuns()).Returns([]);
         _devRuns.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         _devRuns.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(new DomainDevRun { Id = "id", Status = DevRunStatus.Running });
-        _exportLauncher.Setup(x => x.Launch(It.IsAny<string>()))
-                       .Returns(() => new GameDataExportLaunchResult(4242, Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), "c*", "s*", "r*"));
+        _exportLauncher.Setup(x => x.Launch(It.IsAny<string>())).Returns(() => new GameDataExportLaunchResult(4242, ExportOutput, "c*", "s*", "r*"));
     }
 
-    private ProcessSighting Sighting(int processId)
-    {
-        lock (_sightings)
-        {
-            return _sightings.GetValueOrDefault(processId, new ProcessSighting(ProcessSight.Absent));
-        }
-    }
+    protected string ExportOutput => _temp.Combine("output");
+    protected string ExportDestination => _temp.Combine("published");
+
+    public void Dispose() => _temp.Dispose();
 
     private protected void Sight(int processId, ProcessSight sight, TrackedProcess identity = null)
     {
@@ -60,10 +58,10 @@ public abstract class SyntheticSlotFixture
     protected DevRunService DevRuns() =>
         new(_devLauncher.Object, _devRuns.Object, _processes.Object, _gate, new Mock<IVariablesService>().Object, new Mock<IUksfLogger>().Object, 20, 30);
 
-    protected GameDataExportService Exports()
+    protected GameDataExportService Exports(int timeoutSeconds = 30)
     {
         var variables = new Mock<IVariablesService>();
-        variables.Setup(x => x.GetVariable(It.IsAny<string>())).Returns(new DomainVariableItem { Item = Path.GetTempPath() });
+        variables.Setup(x => x.GetVariable(It.IsAny<string>())).Returns(new DomainVariableItem { Item = ExportDestination });
         return new GameDataExportService(
             _exportLauncher.Object,
             _exports.Object,
@@ -72,7 +70,7 @@ public abstract class SyntheticSlotFixture
             new Mock<IUksfLogger>().Object,
             _gate,
             20,
-            30
+            timeoutSeconds
         );
     }
 

@@ -192,8 +192,9 @@ public partial class GameDataExportServiceTests
 
         _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
-        Alive(4242, () => true);
-        _processUtilities.Setup(x => x.FindProcessById(4242)).Returns((System.Diagnostics.Process)null);
+        var signalled = false;
+        Alive(4242, () => !signalled);
+        _processUtilities.Setup(x => x.FindProcessById(4242)).Callback(() => signalled = true).Returns((System.Diagnostics.Process)null);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 100, timeoutSeconds: 1);
         sut.Trigger("5.23.9");

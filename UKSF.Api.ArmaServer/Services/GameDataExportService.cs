@@ -27,7 +27,7 @@ public class GameDataExportService : IGameDataExportService
     private readonly int _pollMs;
     private readonly int _timeoutSeconds;
 
-    private volatile CurrentRun _current;
+    private CurrentRun _current;
 
     private record CurrentRun(string RunId, int ProcessId, GameDataExportLaunchResult Launch, DateTime StartedAt, GameDataExportStatus Status);
 
@@ -79,17 +79,18 @@ public class GameDataExportService : IGameDataExportService
                     return new LaunchedProcess(launch.ProcessId, launch.Tracked);
                 }
             );
-            _current = new CurrentRun(runId, launch.ProcessId, launch, DateTime.UtcNow, GameDataExportStatus.Running);
+            var current = new CurrentRun(runId, launch.ProcessId, launch, DateTime.UtcNow, GameDataExportStatus.Running);
+            Volatile.Write(ref _current, current);
             var record = new DomainGameDataExport
             {
                 ModpackVersion = modpackVersion,
                 GameVersion = "unknown",
-                TriggeredAt = _current.StartedAt,
+                TriggeredAt = current.StartedAt,
                 Status = GameDataExportStatus.Running,
                 Processes = [.. run.Processes]
             };
             _context.Add(record).GetAwaiter().GetResult();
-            _ = Task.Run(() => RunWatcherAsync(run, record, launch));
+            _ = Task.Run(() => RunWatcherAsync(run, current, record, launch));
             return new TriggerResult(TriggerOutcome.Started, runId);
         }
         catch
@@ -101,44 +102,43 @@ public class GameDataExportService : IGameDataExportService
 
     public GameDataExportStatusResponse GetStatus()
     {
-        var current = _current;
+        var current = Volatile.Read(ref _current);
         return current is null
             ? new GameDataExportStatusResponse("", GameDataExportStatus.Pending, null)
             : new GameDataExportStatusResponse(current.RunId, current.Status, current.StartedAt);
     }
 
-    private async Task RunWatcherAsync(SyntheticRun run, DomainGameDataExport record, GameDataExportLaunchResult launch)
+    private async Task RunWatcherAsync(SyntheticRun run, CurrentRun current, DomainGameDataExport record, GameDataExportLaunchResult launch)
     {
-        var export = record.Processes.FirstOrDefault();
-        var deadline = DateTime.UtcNow.AddSeconds(_timeoutSeconds);
+        var (status, failureDetail) = await AwaitExitAsync(record.Processes.FirstOrDefault());
+        await run.EndAsync(() => FinishAsync(current, record, launch, status, failureDetail));
+    }
 
+    private async Task<(GameDataExportStatus Status, string FailureDetail)> AwaitExitAsync(TrackedProcess export)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(_timeoutSeconds);
         try
         {
             while (DateTime.UtcNow < deadline)
             {
                 await Task.Delay(_pollMs);
-
-                if (OwnedProcesses.Probe(export) != OwnedProcessState.Gone) continue;
-
-                await FinishAsync(record, launch, GameDataExportStatus.Success);
-                return;
+                if (OwnedProcesses.Probe(export) == OwnedProcessState.Gone)
+                {
+                    return (GameDataExportStatus.Success, null);
+                }
             }
 
-            _ = run.EndAsync();
-            await FinishAsync(record, launch, GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.");
+            return (GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.");
         }
         catch (Exception ex)
         {
             _logger.LogError(ex);
-            await FinishAsync(record, launch, GameDataExportStatus.FailedLaunch, ex.Message);
-        }
-        finally
-        {
-            await run.EndAsync();
+            return (GameDataExportStatus.FailedLaunch, ex.Message);
         }
     }
 
     private async Task FinishAsync(
+        CurrentRun current,
         DomainGameDataExport record,
         GameDataExportLaunchResult launch,
         GameDataExportStatus provisionalStatus,
@@ -183,13 +183,8 @@ public class GameDataExportService : IGameDataExportService
         record.HasCbaSettingsReference = hasReference;
         record.FailureDetail = failureDetail;
         await _context.Replace(record);
-
-        if (_current is not null)
-        {
-            _current = _current with { Status = status };
-        }
-
-        _logger.LogInfo($"GameDataExport run {_current?.RunId}: {status}{(failureDetail is null ? "" : " — " + failureDetail)}");
+        Interlocked.CompareExchange(ref _current, current with { Status = status }, current);
+        _logger.LogInfo($"GameDataExport run {current.RunId}: {status}{(failureDetail is null ? "" : " — " + failureDetail)}");
     }
 
     private record FileSpec(string Glob, string DestRoot, string DestName, int MinBytes, bool ValidateJson, bool ValidateConfigEnd = false);

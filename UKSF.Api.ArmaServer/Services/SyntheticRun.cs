@@ -12,22 +12,13 @@ public sealed class SyntheticRun
     private readonly IUksfLogger _logger;
     private readonly int _pollMs;
     private readonly string _owner;
-    private readonly Action _beforeRelease;
     private readonly Lock _lock = new();
     private readonly List<TrackedProcess> _processes = [];
-    private readonly Lazy<Task> _ended;
+    private Task _ended;
     private int _spawning;
     private bool _closed;
 
-    private SyntheticRun(
-        string runId,
-        IArmaSyntheticLaunchGate gate,
-        IProcessUtilities processUtilities,
-        IUksfLogger logger,
-        int pollMs,
-        string owner,
-        Action beforeRelease
-    )
+    private SyntheticRun(string runId, IArmaSyntheticLaunchGate gate, IProcessUtilities processUtilities, IUksfLogger logger, int pollMs, string owner)
     {
         RunId = runId;
         _gate = gate;
@@ -35,8 +26,6 @@ public sealed class SyntheticRun
         _logger = logger;
         _pollMs = pollMs;
         _owner = owner;
-        _beforeRelease = beforeRelease;
-        _ended = new Lazy<Task>(ReleaseWhenGoneAsync);
     }
 
     public string RunId { get; }
@@ -47,10 +36,27 @@ public sealed class SyntheticRun
         IProcessUtilities processUtilities,
         IUksfLogger logger,
         int pollMs,
-        string owner,
-        Action beforeRelease = null
+        string owner
     ) =>
-        gate.TryAcquire(runId) ? new SyntheticRun(runId, gate, processUtilities, logger, pollMs, owner, beforeRelease) : null;
+        gate.TryAcquire(runId) ? new SyntheticRun(runId, gate, processUtilities, logger, pollMs, owner) : null;
+
+    public void Adopt(IEnumerable<TrackedProcess> processes)
+    {
+        lock (_lock) _processes.AddRange(processes.Where(x => x is not null));
+    }
+
+    public bool IsClosed
+    {
+        get
+        {
+            lock (_lock) return _closed;
+        }
+    }
+
+    public void Close()
+    {
+        lock (_lock) _closed = true;
+    }
 
     public IReadOnlyList<TrackedProcess> Processes
     {
@@ -84,10 +90,13 @@ public sealed class SyntheticRun
         }
     }
 
-    public Task EndAsync()
+    public Task EndAsync(Func<Task> afterExit = null)
     {
-        lock (_lock) _closed = true;
-        return _ended.Value;
+        lock (_lock)
+        {
+            _closed = true;
+            return _ended ??= Task.Run(() => ReleaseWhenGoneAsync(afterExit));
+        }
     }
 
     private bool Spawning
@@ -98,7 +107,7 @@ public sealed class SyntheticRun
         }
     }
 
-    private async Task ReleaseWhenGoneAsync()
+    private async Task ReleaseWhenGoneAsync(Func<Task> afterExit)
     {
         while (Spawning) await Task.Delay(_pollMs);
         var processes = Processes;
@@ -106,7 +115,7 @@ public sealed class SyntheticRun
         await OwnedProcesses.WaitUntilGoneAsync(processes, _pollMs, _logger, _owner);
         try
         {
-            _beforeRelease?.Invoke();
+            if (afterExit is not null) await afterExit();
         }
         catch (Exception exception)
         {

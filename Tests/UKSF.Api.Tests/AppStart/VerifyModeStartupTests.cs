@@ -35,7 +35,7 @@ public class VerifyModeStartupTests
     [
         typeof(GameServerProcessManagerStartup),
         typeof(GameDataExportRecoveryStartup),
-        typeof(DevRunRecoveryStartup),
+        typeof(SyntheticRunRecoveryStartup),
         typeof(BackupStartupCheck),
         typeof(NpcVoiceReconciler),
         typeof(NpcMoodGenWorker),
@@ -135,7 +135,9 @@ public class VerifyModeStartupTests
     [Fact]
     public void ForcedFeaturesDescription_ListsTheForcedFeatures()
     {
-        VerifyModeServices.ForcedFeaturesDescription(new FeatureOverrides(null, "notifications", true)).Should().Be("verify mode: features forced on: NOTIFICATIONS");
+        VerifyModeServices.ForcedFeaturesDescription(new FeatureOverrides(null, "notifications", true))
+                          .Should()
+                          .Be("verify mode: features forced on: NOTIFICATIONS");
     }
 
     [Fact]

@@ -65,7 +65,7 @@ public partial class DevRunService : IDevRunService
     public DevRunTriggerResult Trigger(string sqf, IReadOnlyList<string> mods, int? timeoutSeconds, string worldName = null, int headlessClients = 0)
     {
         var runId = Guid.NewGuid().ToString();
-        var run = SyntheticRun.TryBegin(runId, _gate, _processUtilities, _logger, _pollMs, "Dev run", () => Retire(runId));
+        var run = SyntheticRun.TryBegin(runId, _gate, _processUtilities, _logger, _pollMs, "Dev run");
         if (run is null)
         {
             return new DevRunTriggerResult(DevRunTriggerOutcome.AlreadyRunning, _gate.CurrentRunId ?? "");
@@ -103,12 +103,12 @@ public partial class DevRunService : IDevRunService
         }
         catch (InvalidModPathException ex)
         {
-            _ = run.EndAsync();
+            _ = EndRunAsync(run);
             return new DevRunTriggerResult(DevRunTriggerOutcome.BadModPaths, runId, ex.MissingPaths);
         }
         catch
         {
-            _ = run.EndAsync();
+            _ = EndRunAsync(run);
             throw;
         }
     }
@@ -192,7 +192,7 @@ public partial class DevRunService : IDevRunService
         _pendingHeadlessClients.TryRemove(runId, out _);
         if (_runs.TryGetValue(runId, out var run))
         {
-            _ = run.EndAsync();
+            run.Close();
         }
     }
 
@@ -205,6 +205,10 @@ public partial class DevRunService : IDevRunService
             while (DateTime.UtcNow < deadline)
             {
                 await Task.Delay(_pollMs);
+                if (run.IsClosed)
+                {
+                    return;
+                }
 
                 if (OwnedProcesses.Probe(dedicated) == OwnedProcessState.Gone)
                 {
@@ -217,16 +221,19 @@ public partial class DevRunService : IDevRunService
         }
         finally
         {
-            await run.EndAsync();
+            await EndRunAsync(run);
         }
     }
 
-    private void Retire(string runId)
-    {
-        _runs.TryRemove(runId, out _);
-        _pendingHeadlessClients.TryRemove(runId, out _);
-        CleanUpArtifacts();
-    }
+    private Task EndRunAsync(SyntheticRun run) =>
+        run.EndAsync(() =>
+            {
+                _runs.TryRemove(run.RunId, out _);
+                _pendingHeadlessClients.TryRemove(run.RunId, out _);
+                CleanUpArtifacts();
+                return Task.CompletedTask;
+            }
+        );
 
     private async Task FailIfRunningAsync(string runId, DevRunStatus status, string failureDetail)
     {
