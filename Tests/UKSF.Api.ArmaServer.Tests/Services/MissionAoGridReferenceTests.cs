@@ -1,0 +1,44 @@
+using System;
+using System.Text.Json;
+using FluentAssertions;
+using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Services;
+using Xunit;
+
+namespace UKSF.Api.ArmaServer.Tests.Services;
+
+public class MissionAoGridReferenceTests
+{
+    [Theory]
+    [InlineData(0, 20480, 20480, 100, -100, "010 020")]
+    [InlineData(0, 12800, 12288, 100, -100, "010 020")]
+    [InlineData(500, 0, 20480, 200, 200, "010 020")]
+    public void Warno_grid_round_trips_through_the_ao_position(double offsetX, double offsetY, double worldSize, double stepX, double stepY, string reference)
+    {
+        var terrain = new DomainTerrain
+        {
+            Name = "testmap",
+            WorldSize = worldSize,
+            Grid = new TerrainGrid(offsetX, offsetY, stepX, stepY, 3, 3)
+        };
+        var ao = MissionAoExtractor.Extract(new MissionAoInput("testmap", terrain, null, $"GR {reference}"), DateTime.UtcNow);
+
+        ao.Source.Should().Be(MissionAoSource.WarnoGrid);
+        JsonSerializer.SerializeToElement(ao).GetProperty("Grid").GetString().Should().Be(reference);
+    }
+
+    [Fact]
+    public void Terrain_centre_has_no_grid_reference()
+    {
+        var terrain = new DomainTerrain
+        {
+            Name = "testmap",
+            WorldSize = 20480,
+            Grid = new TerrainGrid(0, 20480, 100, -100, 3, 3)
+        };
+        var ao = MissionAoExtractor.Extract(new MissionAoInput("testmap", terrain, null, ""), DateTime.UtcNow);
+
+        ao.Source.Should().Be(MissionAoSource.Terrain);
+        JsonSerializer.SerializeToElement(ao).GetProperty("Grid").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+}
