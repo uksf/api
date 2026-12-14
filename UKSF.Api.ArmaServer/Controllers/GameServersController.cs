@@ -22,7 +22,8 @@ public class GameServersController(
     IRptLogService rptLogService,
     IUksfLogger logger,
     IHttpContextService httpContextService,
-    IGameServerLaunchService gameServerLaunchService
+    IGameServerLaunchService gameServerLaunchService,
+    IMissionFileAoService missionFileAoService
 ) : ControllerBase
 {
     [HttpGet]
@@ -33,6 +34,10 @@ public class GameServersController(
         foreach (var server in servers)
         {
             server.LogSources = rptLogService.GetLogSources(server);
+            if (server.Status is not null)
+            {
+                server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
+            }
         }
 
         return new GameServersUpdate

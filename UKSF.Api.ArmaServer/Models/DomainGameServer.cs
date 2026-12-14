@@ -83,4 +83,7 @@ public class GameServerStatus
     public DateTime LastEventReceived { get; set; }
     public DateTime? StartedAt { get; set; }
     public string CurrentMissionSessionId { get; set; }
+
+    [BsonIgnore]
+    public MissionAo Ao { get; set; }
 }

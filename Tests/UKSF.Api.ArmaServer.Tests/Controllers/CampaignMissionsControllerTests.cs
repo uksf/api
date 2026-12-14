@@ -22,6 +22,7 @@ public class CampaignMissionsControllerTests
     private readonly Mock<IOperationsContext> _mockOperations = new();
     private readonly Mock<ICampaignsContext> _mockCampaigns = new();
     private readonly Mock<ICampaignMissionsService> _mockService = new();
+    private readonly Mock<IMissionAoService> _mockAoService = new();
     private readonly Mock<IGameServersService> _mockGameServers = new();
     private readonly Mock<IHttpContextService> _mockHttp = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
@@ -57,6 +58,7 @@ public class CampaignMissionsControllerTests
             _mockOperations.Object,
             _mockCampaigns.Object,
             _mockService.Object,
+            _mockAoService.Object,
             _mockGameServers.Object,
             _mockHttp.Object,
             _mockLogger.Object

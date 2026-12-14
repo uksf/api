@@ -24,6 +24,7 @@ public class MissionsControllerTests
     private readonly Mock<IHubClients<IServersClient>> _mockClients = new();
     private readonly Mock<IServersClient> _mockClient = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
+    private readonly Mock<IMissionAoService> _mockAoService = new();
     private readonly MissionsController _sut;
 
     public MissionsControllerTests()
@@ -33,7 +34,7 @@ public class MissionsControllerTests
         _mockClients.Setup(x => x.AllExcept(It.IsAny<IReadOnlyList<string>>())).Returns(_mockClient.Object);
         _mockClient.Setup(x => x.ReceiveMissionsUpdate(It.IsAny<List<MissionFile>>())).Returns(Task.CompletedTask);
 
-        _sut = new MissionsController(_mockMissionsService.Object, _mockServersHub.Object, _mockLogger.Object)
+        _sut = new MissionsController(_mockMissionsService.Object, _mockAoService.Object, _mockServersHub.Object, _mockLogger.Object)
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

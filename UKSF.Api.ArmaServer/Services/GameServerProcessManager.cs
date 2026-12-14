@@ -23,7 +23,8 @@ public partial class GameServerProcessManager(
     IMissionStatsService missionStatsService,
     IMissionSessionCaptureService missionSessionCaptureService,
     IVariablesService variablesService,
-    IUksfLogger logger
+    IUksfLogger logger,
+    IMissionFileAoService missionFileAoService
 ) : IGameServerProcessManager
 {
     private readonly ConcurrentDictionary<string, GameServerStatus> StatusCache = new();
@@ -89,6 +90,11 @@ public partial class GameServerProcessManager(
     public async Task PushServerUpdateAsync(DomainGameServer server)
     {
         server.LogSources = rptLogService.GetLogSources(server);
+        if (server.Status is not null)
+        {
+            server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
+        }
+
         var update = new GameServerUpdate { Server = server, InstanceCount = GetInstanceCount() };
         await serversHub.Clients.All.ReceiveServerUpdate(update);
     }
@@ -99,6 +105,10 @@ public partial class GameServerProcessManager(
         foreach (var server in servers)
         {
             server.LogSources = rptLogService.GetLogSources(server);
+            if (server.Status is not null)
+            {
+                server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
+            }
         }
 
         var update = new GameServersUpdate

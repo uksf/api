@@ -54,6 +54,7 @@ internal sealed class CampaignHierarchyMongoHarness : IDisposable
             Operations,
             Campaigns,
             CampaignMissionsService,
+            AoService.Object,
             GameServers.Object,
             Http.Object,
             Logger.Object
@@ -76,6 +77,7 @@ internal sealed class CampaignHierarchyMongoHarness : IDisposable
     public Mock<IMissionsService> FileMissions { get; } = new();
     public Mock<IGameServersService> GameServers { get; } = new();
     public Mock<IGameServerLaunchService> Launch { get; } = new();
+    public Mock<IMissionAoService> AoService { get; } = new();
     public Mock<IUksfLogger> Logger { get; } = new();
 
     public static string NewId() => ObjectId.GenerateNewId().ToString();

@@ -29,6 +29,8 @@ public class SqmReader : ISqmReader
     public static SqmClassNode MissionEntities(SqmClassNode root) =>
         root.Class("Mission")?.Class("Entities") ?? root.Descendants.FirstOrDefault(node => node.Name.Equals("Entities", StringComparison.OrdinalIgnoreCase));
 
+    public static bool IsPlayableObject(SqmClassNode node) => node.OwnOrAttributeValue("isPlayable") == "1" || node.OwnOrAttributeValue("isPlayer") == "1";
+
     public static SqmPropertyNode NextIdProperty(SqmClassNode root) =>
         (root.Class("EditorData")?.Class("ItemIDProvider") ?? root.Class("ItemIDProvider"))?.Property("nextID");
 
@@ -59,7 +61,7 @@ public class SqmReader : ISqmReader
                 return new SqmObject
                 {
                     Node = node,
-                    IsPlayable = node.OwnOrAttributeValue("isPlayable") == "1" || node.OwnOrAttributeValue("isPlayer") == "1",
+                    IsPlayable = IsPlayableObject(node),
                     Type = node.Value("type")
                 };
             }

@@ -34,7 +34,8 @@ public class GameServersControllerKillGuardTests
             _mockRptLogService.Object,
             _mockLogger.Object,
             _mockHttpContextService.Object,
-            Mock.Of<IGameServerLaunchService>()
+            Mock.Of<IGameServerLaunchService>(),
+            Mock.Of<IMissionFileAoService>()
         );
 
         _sut.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
@@ -140,10 +141,10 @@ public class GameServersControllerKillGuardTests
                                .Returns(
                                    [
                                        new DomainGameServer
-                                       {
-                                           Name = "Saving",
-                                           Status = new GameServerStatus { StopPhase = StopPhase.Delivering, CurrentMissionSessionId = "sess-1" }
-                                       }
+                                           {
+                                               Name = "Saving",
+                                               Status = new GameServerStatus { StopPhase = StopPhase.Delivering, CurrentMissionSessionId = "sess-1" }
+                                           }
                                    ]
                                );
 
@@ -160,9 +161,10 @@ public class GameServersControllerKillGuardTests
                                .Returns(
                                    [
                                        new DomainGameServer
-                                       {
-                                           Name = "Saving", Status = new GameServerStatus { StopPhase = StopPhase.Saving, CurrentMissionSessionId = "sess-1" }
-                                       }
+                                           {
+                                               Name = "Saving",
+                                               Status = new GameServerStatus { StopPhase = StopPhase.Saving, CurrentMissionSessionId = "sess-1" }
+                                           }
                                    ]
                                );
 

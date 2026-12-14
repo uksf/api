@@ -33,7 +33,8 @@ public class GameServersControllerRptTests : IDisposable
             _mockRptLogService.Object,
             _mockLogger.Object,
             Mock.Of<IHttpContextService>(),
-            Mock.Of<IGameServerLaunchService>()
+            Mock.Of<IGameServerLaunchService>(),
+            Mock.Of<IMissionFileAoService>()
         );
 
         _sut.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
