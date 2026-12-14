@@ -61,9 +61,10 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     public async Task KillServer_WhenThePidWasReused_DoesNotKillTheStranger()
     {
         var process = Process.GetCurrentProcess();
+        var stranger = new TrackedProcess(process.Id, HeadlessClientStart, "boot-a", 500);
         var server = Server(StopPhase.None);
-        server.ProcessId = process.Id;
-        server.ProcessStartedAt = OwnedProcesses.CanonicalStartTime(process.StartTime).AddMinutes(-10);
+        TestProcess.Assign(server, TestProcess.Reused(stranger));
+        TestProcess.Sight(stranger);
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(process.Id)).Returns(process);
 
