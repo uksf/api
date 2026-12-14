@@ -34,6 +34,7 @@ public sealed class TelemetryHttpTests : IAsyncLifetime
         builder.Services.AddSingleton<TelemetryService>();
         builder.Services.AddControllers().AddApplicationPart(typeof(TelemetryController).Assembly);
         _app = builder.Build();
+        _app.Services.GetRequiredService<TelemetryService>().Start([]);
         _app.Use(async (context, next) =>
             {
                 context.Connection.RemoteIpAddress = context.Request.Headers.ContainsKey("Test-Remote") ? IPAddress.Parse("198.51.100.1") : IPAddress.Loopback;

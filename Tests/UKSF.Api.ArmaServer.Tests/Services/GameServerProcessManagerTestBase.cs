@@ -62,7 +62,7 @@ public abstract class GameServerProcessManagerTestBase
             _mockOpSessionCaptureService.Object,
             _mockVariablesService.Object,
             _mockLogger.Object,
-            telemetry ?? new TelemetryService(new TelemetryMemoryIndex(), new ConfigurationBuilder().Build())
+            (telemetry ?? new TelemetryService(new TelemetryMemoryIndex(), new ConfigurationBuilder().Build())).Started()
         );
     }
 }

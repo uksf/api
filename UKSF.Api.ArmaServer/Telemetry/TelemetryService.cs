@@ -12,7 +12,7 @@ public sealed partial class TelemetryService
     private readonly ITelemetryIndex _index;
     private readonly HashSet<string> _spools = [];
     private readonly Lazy<TelemetryStores> _stores;
-    private volatile bool _disabled;
+    private volatile bool _admitted;
 
     public TelemetryService(ITelemetryIndex index, IConfiguration configuration, TimeProvider clock = null, IUksfLogger logger = null)
     {
@@ -25,7 +25,7 @@ public sealed partial class TelemetryService
 
     public TelemetryLaunchStore Launches => _stores.Value?.Launches;
     internal string Archive => _stores.Value?.Archive;
-    internal bool Enabled => !_disabled && _stores.Value is not null;
+    internal bool Enabled => _admitted && _stores.Value is not null;
     internal TimeProvider Clock { get; }
     internal IUksfLogger Logger { get; }
     internal TelemetryDailyGate Diagnostics { get; } = new();
@@ -53,18 +53,24 @@ public sealed partial class TelemetryService
         if (_stores.Value is null) return;
         try
         {
-            if (TelemetryRoot.Chosen(_configuration) is { } chosen) Admit(chosen);
-            foreach (var serverRoot in serverRoots ?? [])
-            {
-                if (string.IsNullOrWhiteSpace(serverRoot)) continue;
-                Admit(TelemetryRoot.Resolve(_configuration, ArmaServerExecutable.PathIn(serverRoot.Trim())));
-            }
+            foreach (var spool in RootInventory(serverRoots)) Admit(spool);
+            _admitted = true;
         }
         catch (Exception exception)
         {
-            _disabled = true;
             Logger?.LogError("Telemetry is disabled because a spool root is invalid", exception);
         }
+    }
+
+    private IEnumerable<string> RootInventory(IEnumerable<string> serverRoots)
+    {
+        if (TelemetryRoot.Chosen(_configuration) is { } chosen) yield return chosen;
+        foreach (var serverRoot in serverRoots ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(serverRoot)) yield return TelemetryRoot.Resolve(_configuration, ArmaServerExecutable.PathIn(serverRoot.Trim()));
+        }
+
+        foreach (var recorded in Launches.Read().Roots) yield return recorded;
     }
 
     public TelemetryLaunch Begin(string serverId, string executable)

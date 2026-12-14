@@ -37,7 +37,7 @@ public class TelemetryControllerTests : IDisposable
 
     private TelemetryController Controller(ITelemetryIndex index = null)
     {
-        var controller = new TelemetryController(new TelemetryService(index ?? _index, Config()));
+        var controller = new TelemetryController(new TelemetryService(index ?? _index, Config()).Started());
         controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
         controller.HttpContext.Connection.RemoteIpAddress = IPAddress.Loopback;
         return controller;

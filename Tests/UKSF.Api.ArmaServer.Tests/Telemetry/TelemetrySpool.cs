@@ -23,27 +23,34 @@ internal sealed class TelemetrySpool : IDisposable
 {
     private readonly string _home = Path.Combine(Path.GetTempPath(), "telemetry-spool-tests", Guid.NewGuid().ToString("N"));
 
+    private readonly string _configuredSpool;
+
     public TelemetrySpool(string configuredSpool = null, ITelemetryIndex index = null)
     {
         Spool = Path.Combine(_home, "spool");
         Directory.CreateDirectory(Spool);
         Index = index ?? new TelemetryMemoryIndex();
         Logger.Setup(x => x.LogWarning(It.IsAny<string>())).Callback<string>(Warnings.Add);
-        Service = new TelemetryService(
+        _configuredSpool = configuredSpool ?? Spool;
+        Service = Restarted();
+        Service.Start([]);
+    }
+
+    public TelemetryService Restarted() =>
+        new(
             Index,
             new ConfigurationBuilder().AddInMemoryCollection(
                                           new Dictionary<string, string>
                                           {
                                               ["Telemetry:StorageRoot"] = Archive,
                                               ["Telemetry:StateRoot"] = State,
-                                              ["Telemetry:SpoolRoot"] = configuredSpool ?? Spool
+                                              ["Telemetry:SpoolRoot"] = _configuredSpool
                                           }
                                       )
                                       .Build(),
             Clock,
             Logger.Object
         );
-    }
 
     public string Archive => Path.Combine(_home, "archive");
     public string State => Path.Combine(_home, "state");

@@ -89,12 +89,12 @@ public sealed class TelemetryLaunchTests : IDisposable
     }
 
     [Fact]
-    public void SpoolOverlappingTheArchive_LaunchesWithoutTelemetryAndLogs()
+    public void SpoolFirstSeenAfterStartupInsideTheArchive_LaunchesWithoutTelemetryAndLogs()
     {
-        using var broken = new TelemetrySpool(Path.Combine(Path.GetTempPath(), "telemetry-spool-tests"));
+        using var broken = new TelemetrySpool("");
         TestProcess.Sight(Spawned);
 
-        var launch = broken.Service.Begin("srv", "arma3server_x64");
+        var launch = broken.Service.Begin("srv", Path.Combine(broken.Archive, "arma3server_x64"));
         var started = launch.Start(_processes.Object, "arma3server_x64", "-port=2302", ProcessPriorityClass.Normal, "dedi");
 
         started.ProcessId.Should().Be(Spawned.ProcessId);
@@ -103,6 +103,7 @@ public sealed class TelemetryLaunchTests : IDisposable
         _environment.Should().BeNull();
         broken.Service.Launches.Read().Items.Should().BeEmpty();
         broken.Logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains("without telemetry")), It.IsAny<Exception>()), Times.Once);
+        broken.Service.Enabled.Should().BeTrue();
     }
 
     public void Dispose() => _spool.Dispose();

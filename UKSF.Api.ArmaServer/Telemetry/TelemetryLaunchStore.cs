@@ -63,7 +63,7 @@ public sealed class TelemetryLaunchStore(string stateRoot)
         TelemetryDiskSync.SyncDirectories(Root);
     }
 
-    public TelemetryPending Read()
+    public TelemetryPending Read(CancellationToken cancellationToken = default)
     {
         var items = new List<TelemetryLaunchRecord>();
         var roots = new List<string>();
@@ -72,6 +72,7 @@ public sealed class TelemetryLaunchStore(string stateRoot)
         {
             foreach (var path in Directory.EnumerateFiles(Root, "*.json").Order(StringComparer.Ordinal))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var record = ReadOne(path);
                 var root = SpoolOf(record);
                 if (root is not null) roots.Add(root);

@@ -49,7 +49,7 @@ public sealed class TelemetryPublicationTests : IDisposable
                                                               }
                                                       )
                                                       .Build();
-        var controller = new TelemetryController(new TelemetryService(_index, configuration))
+        var controller = new TelemetryController(new TelemetryService(_index, configuration).Started())
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
         };

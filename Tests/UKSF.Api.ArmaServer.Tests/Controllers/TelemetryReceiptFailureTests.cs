@@ -41,7 +41,7 @@ public sealed class TelemetryReceiptFailureTests : IDisposable
                                       )
                                       .Build(),
             logger: _logger.Object
-        );
+        ).Started();
         var controller = new TelemetryController(service) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
         controller.HttpContext.Connection.RemoteIpAddress = IPAddress.Loopback;
         controller.Request.Body = new MemoryStream(Segment);

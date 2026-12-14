@@ -28,6 +28,12 @@ internal static class TestSegments
         return output.ToArray();
     }
 
+    public static TelemetryService Started(this TelemetryService service)
+    {
+        service.Start([]);
+        return service;
+    }
+
     public static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
     public static string Unseal(string path)

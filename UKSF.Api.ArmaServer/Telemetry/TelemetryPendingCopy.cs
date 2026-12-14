@@ -7,7 +7,8 @@ internal static class TelemetryPendingCopy
     public static async Task Run(TelemetryService service, CancellationToken cancellationToken)
     {
         if (!service.Enabled) return;
-        var pending = service.Launches.Read();
+        cancellationToken.ThrowIfCancellationRequested();
+        var pending = service.Launches.Read(cancellationToken);
         var today = DateOnly.FromDateTime(service.Clock.GetUtcNow().UtcDateTime);
         if (pending.Error is not null)
         {
@@ -62,12 +63,6 @@ internal static class TelemetryPendingCopy
         }
 
         var spool = Path.GetFullPath(record.SpoolRoot);
-        if (TelemetryPaths.Overlap(service.Archive, spool) || TelemetryPaths.Overlap(service.Launches.Root, spool))
-        {
-            report("Telemetry spool " + spool + " overlaps the archive or launch state; launch " + record.LaunchId + " is left in place");
-            return false;
-        }
-
         var source = Path.GetFullPath(record.Folder);
         if (!TelemetryPaths.LexicalUnder(spool, source) || TelemetryPaths.Linked(spool, source))
         {

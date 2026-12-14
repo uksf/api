@@ -15,6 +15,7 @@ internal static class TelemetryCopy
         var complete = true;
         foreach (var runDir in TelemetryPaths.Children(launchFolder))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var run = Admitted(spool, runDir, report);
             if (run is null) return false;
             if (!run.Value)
@@ -25,6 +26,7 @@ internal static class TelemetryCopy
 
             foreach (var producerDir in TelemetryPaths.Children(runDir))
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 var producer = Admitted(spool, producerDir, report);
                 if (producer is null) return false;
                 if (!producer.Value || !await IngestProducer(service, producerDir, report, cancellationToken)) complete = false;
@@ -49,7 +51,7 @@ internal static class TelemetryCopy
 
     private static async Task<bool> IngestProducer(TelemetryService service, string folder, Action<string> report, CancellationToken cancellationToken)
     {
-        var files = Files(folder).ToList();
+        var files = Files(folder, cancellationToken).ToList();
         var sealedByStem = files.Where(Sealed).ToDictionary(Stem, StringComparer.Ordinal);
         var complete = true;
         foreach (var path in files)
@@ -85,10 +87,11 @@ internal static class TelemetryCopy
         return complete;
     }
 
-    private static IEnumerable<string> Files(string folder)
+    private static IEnumerable<string> Files(string folder, CancellationToken cancellationToken)
     {
         foreach (var path in TelemetryPaths.Children(folder))
         {
+            cancellationToken.ThrowIfCancellationRequested();
             if (!TelemetryPaths.LexicalUnder(folder, path)) continue;
             if (TelemetryPaths.Reparse(path)) throw new IOException("link " + path);
             yield return path;
