@@ -59,42 +59,6 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
     }
 
     [Fact]
-    public async Task Monitor_WhenProcessGone_KillsHeadlessClientsAndFinalisesSession()
-    {
-        var server = new DomainGameServer
-        {
-            Id = "s1",
-            Name = "Test",
-            ProcessId = 1234,
-            ProcessStartedAt = HeadlessClientStart,
-            HeadlessClients = [new(5001, HeadlessClientStart), new(5002, HeadlessClientStart)],
-            Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "sess-1" }
-        };
-        _servers.Add(server);
-
-        var live = TestProcess.Sight([.. server.HeadlessClients]);
-        _mockProcessUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Callback<int>(live.Exit).Returns((Process)null);
-        var callCount = 0;
-        _mockContext.Setup(x => x.Get())
-                    .Returns(() =>
-                        {
-                            callCount++;
-                            return callCount == 1 ? new List<DomainGameServer> { server } : new List<DomainGameServer>();
-                        }
-                    );
-
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(1000);
-
-        _mockProcessUtilities.Verify(x => x.FindProcessById(5001), Times.Once);
-        _mockProcessUtilities.Verify(x => x.FindProcessById(5002), Times.Once);
-        server.HeadlessClients.Should().BeEmpty();
-        _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync("sess-1"), Times.Once);
-        _mockOpSessionCaptureService.Verify(x => x.CaptureEndedAsync("sess-1"), Times.Once);
-        _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
-    }
-
-    [Fact]
     public async Task Monitor_WhenNoServersAndNoOrphanedProcesses_ExitsAndPushesZeroCount()
     {
         _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer>());

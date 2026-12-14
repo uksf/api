@@ -178,15 +178,8 @@ public partial class GameServerProcessManager
 
     private async Task HandleProcessGone(DomainGameServer server)
     {
-        var wasTracked = server.ProcessId is not null;
-        await KillAndWaitAsync(server.HeadlessClients);
-        server.HeadlessClients = WithoutGone(server.HeadlessClients);
         await ResetServerToDeadAsync(server, push: true);
-
-        if (wasTracked)
-        {
-            logger.LogInfo($"Process monitor detected server '{server.Name}' is offline");
-        }
+        logger.LogInfo($"Process monitor detected server '{server.Name}' is offline");
     }
 
     private bool MonitorNeeded() => gameServersContext.Get().Any(Tracked);
