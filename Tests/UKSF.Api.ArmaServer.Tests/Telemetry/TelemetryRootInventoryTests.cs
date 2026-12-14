@@ -11,6 +11,7 @@ using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Tests.Controllers;
 using UKSF.Api.Core.Processes;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace UKSF.Api.ArmaServer.Tests.Telemetry;
 
@@ -21,8 +22,11 @@ public sealed class TelemetryRootInventoryTests : IDisposable
     private readonly Mock<IProcessUtilities> _processes = new();
     private string _arguments;
 
-    public TelemetryRootInventoryTests()
+    public TelemetryRootInventoryTests(ITestOutputHelper output)
     {
+        _spool.Logger.Setup(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()))
+              .Callback<string, Exception>((message, exception) => output.WriteLine($"{message}{Environment.NewLine}{exception}"));
+        _spool.Logger.Setup(x => x.LogError(It.IsAny<Exception>())).Callback<Exception>(exception => output.WriteLine(exception.ToString()));
         _processes.Setup(x => x.LaunchManagedProcess(
                              It.IsAny<string>(),
                              It.IsAny<string>(),
@@ -68,12 +72,20 @@ public sealed class TelemetryRootInventoryTests : IDisposable
         TestProcess.Sight();
         _spool.Launch(new TrackedProcess(4242, DateTime.UnixEpoch, "boot-a", 1));
         var restarted = _spool.Restarted();
+        var startup = new TelemetryStartup(restarted);
 
-        await new TelemetryStartup(restarted).StartAsync(CancellationToken.None);
-        var stored = await restarted.Store("run", 1, 1, TestSegments.Hash(Segment), new MemoryStream(Segment), CancellationToken.None);
+        try
+        {
+            await startup.StartAsync(CancellationToken.None);
+            var stored = await restarted.Store("run", 1, 1, TestSegments.Hash(Segment), new MemoryStream(Segment), CancellationToken.None);
 
-        stored.Status.Should().Be("committed");
-        restarted.Enabled.Should().BeTrue();
+            stored.Status.Should().Be("committed");
+            restarted.Enabled.Should().BeTrue();
+        }
+        finally
+        {
+            await startup.StopAsync(CancellationToken.None);
+        }
     }
 
     public void Dispose() => _spool.Dispose();
