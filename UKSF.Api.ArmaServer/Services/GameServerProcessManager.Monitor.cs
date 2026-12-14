@@ -100,7 +100,7 @@ public partial class GameServerProcessManager
         }
     }
 
-    private async Task CheckServer(DomainGameServer snapshot)
+    internal async Task CheckServer(DomainGameServer snapshot)
     {
         try
         {
