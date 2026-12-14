@@ -28,6 +28,21 @@ internal static class TestSegments
         return output.ToArray();
     }
 
+    public static byte[] WithHeaderCrc(byte[] member, bool damaged)
+    {
+        var header = member[..10];
+        header[3] |= 0x02;
+        var crc = 0xFFFFFFFFu;
+        foreach (var value in header)
+        {
+            crc ^= value;
+            for (var bit = 0; bit < 8; bit++) crc = (crc & 1) != 0 ? 0xEDB88320 ^ (crc >> 1) : crc >> 1;
+        }
+
+        var check = (ushort)(~crc ^ (damaged ? 0xFFFFu : 0u));
+        return [.. header, (byte)check, (byte)(check >> 8), .. member[10..]];
+    }
+
     public static TelemetryService Started(this TelemetryService service)
     {
         service.Start([]);

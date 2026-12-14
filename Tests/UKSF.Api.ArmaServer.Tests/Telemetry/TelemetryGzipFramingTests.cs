@@ -16,12 +16,17 @@ public sealed class TelemetryGzipFramingTests : IDisposable
 {
     private readonly TelemetrySpool _spool = new();
 
-    public static TheoryData<string> Malformations => ["junk then trailer", "repeated trailer"];
+    public static TheoryData<string> Malformations => ["junk then trailer", "repeated trailer", "damaged header crc"];
 
     private static byte[] Malformed(string malformation, byte[] member)
     {
         var trailer = member[^8..];
-        return malformation == "repeated trailer" ? [.. member, .. trailer] : [.. member, .. "junk"u8.ToArray(), .. trailer];
+        return malformation switch
+        {
+            "repeated trailer"   => [.. member, .. trailer],
+            "damaged header crc" => TestSegments.WithHeaderCrc(member, true),
+            _                    => [.. member, .. "junk"u8.ToArray(), .. trailer]
+        };
     }
 
     private TelemetryLaunchRecord ExitedLaunch()
@@ -81,6 +86,17 @@ public sealed class TelemetryGzipFramingTests : IDisposable
         File.WriteAllBytes(path, TestSegments.SealedOfAtLeast("run", 1, 2, 200_000));
 
         TelemetrySegment.Validate(path, CancellationToken.None).Should().Be(new SegmentIdentity("run", 1, 2));
+    }
+
+    [Fact]
+    public async Task MemberWithAValidHeaderCrc_IsCommittedThroughPut()
+    {
+        var body = TestSegments.WithHeaderCrc(TestSegments.Sealed("run", 1, 2, "row"), false);
+
+        var result = await _spool.Service.Store("run", 1, 2, TestSegments.Hash(body), new MemoryStream(body), CancellationToken.None);
+
+        result.Status.Should().Be("committed");
+        (await _spool.Index.Get("run", 1, 2)).Should().NotBeNull();
     }
 
     public void Dispose() => _spool.Dispose();

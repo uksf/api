@@ -70,8 +70,20 @@ internal static class TelemetrySegment
 
         if ((flags & 0x08) != 0 && !SkipZeroTerminated(file)) return false;
         if ((flags & 0x10) != 0 && !SkipZeroTerminated(file)) return false;
-        if ((flags & 0x02) != 0) file.Seek(2, SeekOrigin.Current);
-        return file.Position <= file.Length;
+        if (file.Position > file.Length) return false;
+        return (flags & 0x02) == 0 || HeaderCrcMatches(file);
+    }
+
+    private static bool HeaderCrcMatches(Stream file)
+    {
+        var header = new byte[file.Position];
+        Span<byte> stored = stackalloc byte[2];
+        file.ReadExactly(stored);
+        var end = file.Position;
+        file.Seek(0, SeekOrigin.Begin);
+        file.ReadExactly(header);
+        file.Seek(end, SeekOrigin.Begin);
+        return BinaryPrimitives.ReadUInt16LittleEndian(stored) == (ushort)~Crc(0xFFFFFFFFu, header);
     }
 
     private static bool SkipZeroTerminated(Stream file)
