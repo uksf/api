@@ -32,7 +32,7 @@ public sealed class RecruitmentSr1AvailabilityTests
         var events = new Mock<IEventBus>();
         var recruitment = new Mock<IRecruitmentService>();
         recruitment.Setup(x => x.IsRecruiter(It.IsAny<DomainAccount>()))
-                   .Returns<DomainAccount>(x => scenario != "non-recruiter-target" && (x.Id == caller || x.Id == other));
+                   .Returns<DomainAccount>(x => x.Id == caller ? scenario != "lead" : x.Id == other && scenario != "non-recruiter-target");
         await using var host = await ApiHost.Start(services =>
             {
                 ApiHost.Replace(services, recruitment.Object);
@@ -59,9 +59,40 @@ public sealed class RecruitmentSr1AvailabilityTests
         var response = await client.PutAsJsonAsync($"/recruitment/recruiters/{target}/sr1-enabled", new { sr1Enabled = true });
 
         response.StatusCode.Should().Be(expected, await response.Content.ReadAsStringAsync());
-        var account = await host.Database.GetCollection<DomainAccount>("accounts").Find(x => x.Id == target).SingleAsync();
-        account.Settings.Sr1Enabled.Should().Be(expected == HttpStatusCode.OK);
+        var accounts = host.Database.GetCollection<DomainAccount>("accounts");
+        var callerAccount = await accounts.Find(x => x.Id == caller).SingleAsync();
+        var otherAccount = await accounts.Find(x => x.Id == other).SingleAsync();
+        callerAccount.Settings.Sr1Enabled.Should().Be(expected == HttpStatusCode.OK && target == caller);
+        otherAccount.Settings.Sr1Enabled.Should().Be(expected == HttpStatusCode.OK && target == other);
         events.Verify(x => x.Send(It.Is<EventModel>(e => e.EventSource == "accounts.Update")), expected == HttpStatusCode.OK ? Times.Once() : Times.Never());
         if (scenario == "non-recruiter-target") (await response.Content.ReadAsStringAsync()).Should().Contain("Target account must be a recruiter");
+    }
+
+    [Fact]
+    public async Task Missing_availability_is_rejected_without_changing_enabled_recruiter()
+    {
+        var caller = ObjectId.GenerateNewId().ToString();
+        var recruitment = new Mock<IRecruitmentService>();
+        recruitment.Setup(x => x.IsRecruiter(It.IsAny<DomainAccount>())).Returns(true);
+        await using var host = await ApiHost.Start(services => ApiHost.Replace(services, recruitment.Object));
+        var accounts = host.Database.GetCollection<DomainAccount>("accounts");
+        await accounts.InsertOneAsync(new DomainAccount { Id = caller, Settings = new AccountSettings { Sr1Enabled = true } });
+
+        var response = await host.As(caller, Permissions.Recruiter).PutAsJsonAsync($"/recruitment/recruiters/{caller}/sr1-enabled", new { });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        (await accounts.Find(x => x.Id == caller).SingleAsync()).Settings.Sr1Enabled.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Malformed_target_id_is_rejected_for_lead()
+    {
+        var caller = ObjectId.GenerateNewId().ToString();
+        await using var host = await ApiHost.Start();
+
+        var response = await host.As(caller, Permissions.RecruiterLead)
+                                 .PutAsJsonAsync("/recruitment/recruiters/not-an-object-id/sr1-enabled", new { sr1Enabled = true });
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
     }
 }
