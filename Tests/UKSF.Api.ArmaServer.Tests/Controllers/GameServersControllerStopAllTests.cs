@@ -38,7 +38,7 @@ public class GameServersControllerStopAllTests
     [Fact]
     public async Task StopsRunningAndLaunchingOnly()
     {
-        var running = new DomainGameServer { Name = "running", Status = new GameServerStatus { Running = true } };
+        var running = new DomainGameServer { Name = "running", Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "session" } };
         var launching = new DomainGameServer { Name = "launching", Status = new GameServerStatus { Launching = true } };
         var stopping = new DomainGameServer { Name = "stopping", Status = new GameServerStatus { Running = true, StopPhase = StopPhase.Stopping } };
         var stopped = new DomainGameServer { Name = "stopped" };
