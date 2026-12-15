@@ -5,6 +5,13 @@ using UKSF.Api.Core.Processes;
 
 namespace UKSF.Api.ArmaServer.Services;
 
+public enum SyntheticRunEnd
+{
+    Closed,
+    Exited,
+    TimedOut
+}
+
 public sealed class SyntheticRun
 {
     private readonly IArmaSyntheticLaunchGate _gate;
@@ -60,6 +67,19 @@ public sealed class SyntheticRun
 
     public bool MainExited =>
         _gate.Units is { } units ? units.MainState == LaunchUnitState.Gone : OwnedProcesses.Probe(Processes.FirstOrDefault()) == OwnedProcessState.Gone;
+
+    public async Task<SyntheticRunEnd> WatchAsync(int timeoutSeconds)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(_pollMs);
+            if (IsClosed) return SyntheticRunEnd.Closed;
+            if (MainExited) return SyntheticRunEnd.Exited;
+        }
+
+        return SyntheticRunEnd.TimedOut;
+    }
 
     public bool TrySpawn(Func<string, LaunchedProcess> start)
     {

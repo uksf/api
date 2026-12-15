@@ -199,26 +199,15 @@ public partial class DevRunService : IDevRunService
 
     private async Task RunWatcherAsync(SyntheticRun run, DomainDevRun record, int timeoutSeconds)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
-
         try
         {
-            while (DateTime.UtcNow < deadline)
+            switch (await run.WatchAsync(timeoutSeconds))
             {
-                await Task.Delay(_pollMs);
-                if (run.IsClosed)
-                {
-                    return;
-                }
-
-                if (run.MainExited)
-                {
-                    await FailIfRunningAsync(record.RunId, DevRunStatus.FailedNoOutput, "Process exited without signalling completion.");
-                    return;
-                }
+                case SyntheticRunEnd.Exited:
+                    await FailIfRunningAsync(record.RunId, DevRunStatus.FailedNoOutput, "Process exited without signalling completion."); break;
+                case SyntheticRunEnd.TimedOut:
+                    await FailIfRunningAsync(record.RunId, DevRunStatus.FailedTimeout, $"Dev run did not complete within {timeoutSeconds} s."); break;
             }
-
-            await FailIfRunningAsync(record.RunId, DevRunStatus.FailedTimeout, $"Dev run did not complete within {timeoutSeconds} s.");
         }
         finally
         {

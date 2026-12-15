@@ -117,19 +117,11 @@ public class GameDataExportService : IGameDataExportService
 
     private async Task<(GameDataExportStatus Status, string FailureDetail)> AwaitExitAsync(SyntheticRun run)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(_timeoutSeconds);
         try
         {
-            while (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(_pollMs);
-                if (run.MainExited)
-                {
-                    return (GameDataExportStatus.Success, null);
-                }
-            }
-
-            return (GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.");
+            return await run.WatchAsync(_timeoutSeconds) == SyntheticRunEnd.TimedOut
+                ? (GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.")
+                : (GameDataExportStatus.Success, null);
         }
         catch (Exception ex)
         {
