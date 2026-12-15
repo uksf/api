@@ -155,7 +155,7 @@ public partial class GameServerProcessManager
         {
             var pids = string.Join(", ", server.HeadlessClients.Select(headlessClient => headlessClient.ProcessId));
             logger.LogWarning(
-                $"'{server.Name}' has no dedicated server, but its headless clients are still running (PIDs {pids}). Use Kill all on the servers page if they are not needed"
+                $"'{server.Name}' has no dedicated server, but its headless clients are still running (PIDs {pids}). Use Kill on this server if they are not needed"
             );
         }
     }

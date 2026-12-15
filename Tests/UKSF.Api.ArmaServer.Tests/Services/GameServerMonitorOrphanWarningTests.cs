@@ -9,7 +9,7 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public class GameServerMonitorOrphanWarningTests : GameServerProcessManagerTestBase
 {
     private const string OrphanWarning =
-        "'Test' has no dedicated server, but its headless clients are still running (PIDs 5001). Use Kill all on the servers page if they are not needed";
+        "'Test' has no dedicated server, but its headless clients are still running (PIDs 5001). Use Kill on this server if they are not needed";
 
     private static readonly TrackedProcess Dedicated = new(1234, HeadlessClientStart);
     private static readonly TrackedProcess HeadlessClient = new(5001, HeadlessClientStart);
