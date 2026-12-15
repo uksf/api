@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text;
 using System.Threading.Tasks;
 using FluentAssertions;
 using MongoDB.Bson;
@@ -68,8 +70,10 @@ public sealed class RecruitmentSr1AvailabilityTests
         if (scenario == "non-recruiter-target") (await response.Content.ReadAsStringAsync()).Should().Contain("Target account must be a recruiter");
     }
 
-    [Fact]
-    public async Task Missing_availability_is_rejected_without_changing_enabled_recruiter()
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("{\"sr1Enabled\":null}")]
+    public async Task Missing_availability_is_rejected_without_changing_enabled_recruiter(string body)
     {
         var caller = ObjectId.GenerateNewId().ToString();
         var recruitment = new Mock<IRecruitmentService>();
@@ -85,7 +89,8 @@ public sealed class RecruitmentSr1AvailabilityTests
         var accounts = host.Database.GetCollection<DomainAccount>("accounts");
         await accounts.InsertOneAsync(new DomainAccount { Id = caller, Settings = new AccountSettings { Sr1Enabled = true } });
 
-        var response = await host.As(caller, Permissions.Recruiter).PutAsJsonAsync($"/recruitment/recruiters/{caller}/sr1-enabled", new { });
+        var response = await host.As(caller, Permissions.Recruiter)
+                                 .PutAsync($"/recruitment/recruiters/{caller}/sr1-enabled", new StringContent(body, Encoding.UTF8, "application/json"));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
         (await accounts.Find(x => x.Id == caller).SingleAsync()).Settings.Sr1Enabled.Should().BeTrue();
