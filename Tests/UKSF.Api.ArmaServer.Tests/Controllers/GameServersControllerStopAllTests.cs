@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Moq;
 using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.Models;
@@ -53,15 +54,18 @@ public class GameServersControllerStopAllTests
             }
         );
 
+        _processes.Setup(x => x.StopGracefullyAsync(running)).ReturnsAsync(true);
+        _processes.Setup(x => x.StopGracefullyAsync(launching)).ReturnsAsync(false);
+
         var count = await _sut.StopAllServers();
 
-        count.Should().Be(2);
-        _processes.Verify(x => x.StopServerAsync(running), Times.Once);
-        _processes.Verify(x => x.StopServerAsync(launching), Times.Once);
-        _processes.Verify(x => x.StopServerAsync(stopping), Times.Never);
-        _processes.Verify(x => x.StopServerAsync(stopped), Times.Never);
+        count.Should().Be(1);
+        _processes.Verify(x => x.StopGracefullyAsync(running), Times.Once);
+        _processes.Verify(x => x.StopGracefullyAsync(launching), Times.Once);
+        _processes.Verify(x => x.StopGracefullyAsync(stopping), Times.Never);
+        _processes.Verify(x => x.StopGracefullyAsync(stopped), Times.Never);
         _logger.Verify(x => x.LogAudit("Game server stopped 'running'"), Times.Once);
-        _logger.Verify(x => x.LogAudit("Game server stopped 'launching'"), Times.Once);
+        _logger.Verify(x => x.LogAudit("Game server stopped 'launching'"), Times.Never);
     }
 
     [Fact]
@@ -70,14 +74,24 @@ public class GameServersControllerStopAllTests
         var failed = new DomainGameServer { Name = "failed", Status = new GameServerStatus { Running = true } };
         var next = new DomainGameServer { Name = "next", Status = new GameServerStatus { Running = true } };
         _servers.Setup(x => x.GetServers()).Returns(new List<DomainGameServer> { failed, next });
-        _processes.Setup(x => x.StopServerAsync(failed)).ThrowsAsync(new InvalidOperationException("failure"));
+        _processes.Setup(x => x.StopGracefullyAsync(failed)).ThrowsAsync(new InvalidOperationException("failure"));
+        _processes.Setup(x => x.StopGracefullyAsync(next)).ReturnsAsync(true);
 
         var count = await _sut.StopAllServers();
 
         count.Should().Be(1);
-        _processes.Verify(x => x.StopServerAsync(failed), Times.Once);
-        _processes.Verify(x => x.StopServerAsync(next), Times.Once);
+        _processes.Verify(x => x.StopGracefullyAsync(failed), Times.Once);
+        _processes.Verify(x => x.StopGracefullyAsync(next), Times.Once);
         _logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains("failed") && message.Contains("failure")), It.IsAny<Exception>()), Times.Once);
+    }
+
+    [Fact]
+    public void ValidationAndStopAllHaveDistinctRoutes()
+    {
+        typeof(GameServersController).GetMethod(nameof(GameServersController.CheckGameServers))!.GetCustomAttribute<HttpPostAttribute>()!.Template.Should()
+                                     .Be("check/{check}");
+        typeof(GameServersController).GetMethod(nameof(GameServersController.StopAllServers))!.GetCustomAttribute<HttpPostAttribute>()!.Template.Should()
+                                     .Be("stopall");
     }
 
     [Fact]
