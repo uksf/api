@@ -33,7 +33,8 @@ public class TelemetryControllerTests : IDisposable
                                       {
                                           ["Telemetry:StorageRoot"] = Root,
                                           ["Telemetry:StateRoot"] = Root + "-state",
-                                          ["Telemetry:SpoolRoot"] = spool
+                                          ["Telemetry:SpoolRoot"] = spool,
+                                          ["AppSettings:ApiUrl"] = "https://api-dev.example"
                                       }
                                   )
                                   .Build();
@@ -179,7 +180,9 @@ public class TelemetryControllerTests : IDisposable
     {
         var issuer = Controller();
         var issued = (OkObjectResult)await issuer.IssueToken("run", new TelemetryProducerRequest(1));
-        var token = ((TelemetryTokenResponse)issued.Value).Token;
+        var response = (TelemetryTokenResponse)issued.Value;
+        response.UploadUrl.Should().Be("https://api-dev.example");
+        var token = response.Token;
         var remote = Controller();
         remote.HttpContext.Connection.RemoteIpAddress = IPAddress.Parse("198.51.100.1");
         var body = TestSegments.Sealed("run", 1, 1, "remote");

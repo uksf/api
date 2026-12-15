@@ -27,6 +27,7 @@ public sealed partial class TelemetryService
     public TelemetryLaunchStore Launches => _stores.Value?.Launches;
     internal string Archive => _stores.Value?.Archive;
     internal bool Enabled => _admitted && _stores.Value is not null;
+    internal string UploadUrl => _configuration["AppSettings:ApiUrl"] ?? "";
     internal string InstanceId { get; } = Guid.NewGuid().ToString("N");
     internal TimeProvider Clock { get; }
     internal IUksfLogger Logger { get; }

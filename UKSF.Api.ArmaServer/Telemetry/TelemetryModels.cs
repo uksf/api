@@ -24,7 +24,7 @@ public sealed record TelemetryReceipt(string Run, int Producer, int SegNo, strin
 
 public sealed record TelemetryProducerRequest(int ProducerId);
 
-public sealed record TelemetryTokenResponse(string Token);
+public sealed record TelemetryTokenResponse(string Token, string UploadUrl);
 
 public sealed record TelemetryInsertResult(string Outcome, TelemetryEntry Entry);
 
