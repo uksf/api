@@ -15,6 +15,8 @@ using UKSF.Api.Queries;
 
 namespace UKSF.Api.Controllers;
 
+public record Sr1EnabledRequest(bool Sr1Enabled);
+
 [Route("recruitment")]
 public class RecruitmentController(
     IAccountContext accountContext,
@@ -122,6 +124,26 @@ public class RecruitmentController(
         }
 
         logger.LogAudit($"Application recruiter changed for {accountId} to {assignRecruiterRequest.NewRecruiter}");
+    }
+
+    [HttpPut("recruiters/{accountId}/sr1-enabled")]
+    [Authorize]
+    public async Task<IActionResult> SetSr1Enabled([FromRoute] string accountId, [FromBody] Sr1EnabledRequest request)
+    {
+        var isLead = httpContextService.UserHasPermission(Permissions.RecruiterLead);
+        if (!isLead && (httpContextService.GetUserId() != accountId || !httpContextService.UserHasPermission(Permissions.Recruiter)))
+        {
+            throw new AccessDeniedException();
+        }
+
+        var account = accountContext.GetSingle(accountId);
+        if (account == null || !recruitmentService.IsRecruiter(account))
+        {
+            return BadRequest("Target account must be a recruiter.");
+        }
+
+        await accountContext.Update(accountId, x => x.Settings.Sr1Enabled, request.Sr1Enabled);
+        return Ok(new Sr1EnabledRequest(accountContext.GetSingle(accountId).Settings.Sr1Enabled));
     }
 
     [HttpGet("recruiters")]
