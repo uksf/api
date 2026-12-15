@@ -143,6 +143,7 @@ public class RecruitmentController(
         }
 
         await accountContext.Update(accountId, x => x.Settings.Sr1Enabled, request.Sr1Enabled);
+        logger.LogAudit($"SR1 availability for {accountId} set to {request.Sr1Enabled}");
         return Ok(new Sr1EnabledRequest(accountContext.GetSingle(accountId).Settings.Sr1Enabled));
     }
 
