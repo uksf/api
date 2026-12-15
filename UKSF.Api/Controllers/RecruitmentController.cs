@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Bson;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Commands;
 using UKSF.Api.Core.Context;
@@ -15,7 +16,7 @@ using UKSF.Api.Queries;
 
 namespace UKSF.Api.Controllers;
 
-public record Sr1EnabledRequest(bool Sr1Enabled);
+public record Sr1EnabledRequest(bool? Sr1Enabled);
 
 [Route("recruitment")]
 public class RecruitmentController(
@@ -136,13 +137,18 @@ public class RecruitmentController(
             throw new AccessDeniedException();
         }
 
+        if (!ObjectId.TryParse(accountId, out _) || request?.Sr1Enabled == null)
+        {
+            return BadRequest();
+        }
+
         var account = accountContext.GetSingle(accountId);
         if (account == null || !recruitmentService.IsRecruiter(account))
         {
             return BadRequest("Target account must be a recruiter.");
         }
 
-        await accountContext.Update(accountId, x => x.Settings.Sr1Enabled, request.Sr1Enabled);
+        await accountContext.Update(accountId, x => x.Settings.Sr1Enabled, request.Sr1Enabled.Value);
         logger.LogAudit($"SR1 availability for {accountId} set to {request.Sr1Enabled}");
         return Ok(new Sr1EnabledRequest(accountContext.GetSingle(accountId).Settings.Sr1Enabled));
     }
