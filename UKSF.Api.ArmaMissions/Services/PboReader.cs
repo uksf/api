@@ -10,6 +10,7 @@ public static class PboReader
     private const int MaxLzssExpansion = 9;
     public const long MaxExtractedBytes = 512L * 1024 * 1024;
     public const int MaxEntries = 50_000;
+    public const long MaxReadFileBytes = 64L * 1024 * 1024;
     public const int MaxPathComponents = 200_000;
     private static readonly string[] CanonicalMissionFiles = ["mission.sqm", "description.ext", "cba_settings.sqf"];
 
@@ -17,6 +18,54 @@ public static class PboReader
     {
         byte[] bytes = File.ReadAllBytes(pboPath);
         int position = 0;
+        List<Entry> entries = ReadEntries(bytes, ref position, pboPath, maxEntries, maxPathComponents);
+
+        Directory.CreateDirectory(folderPath);
+        foreach (Entry entry in entries)
+        {
+            Span<byte> block = EntryBlock(bytes, ref position, entry);
+            string outputPath = Path.Combine([folderPath, ..entry.Parts]);
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+            File.WriteAllBytes(outputPath, IsCompressed(entry) ? Decompress(block, entry) : block.ToArray());
+        }
+    }
+
+    public static byte[] ReadFile(string pboPath, string fileName)
+    {
+        if (new FileInfo(pboPath).Length > MaxReadFileBytes)
+        {
+            throw new PboOperationException($"{Path.GetFileName(pboPath)} is larger than {MaxReadFileBytes} bytes");
+        }
+
+        byte[] bytes = File.ReadAllBytes(pboPath);
+        int position = 0;
+        List<Entry> entries = ReadEntries(bytes, ref position, pboPath, MaxEntries, MaxPathComponents);
+        foreach (Entry entry in entries)
+        {
+            Span<byte> block = EntryBlock(bytes, ref position, entry);
+            if (entry.Name.Equals(fileName, StringComparison.OrdinalIgnoreCase))
+            {
+                return IsCompressed(entry) ? Decompress(block, entry) : block.ToArray();
+            }
+        }
+
+        return null;
+    }
+
+    private static Span<byte> EntryBlock(byte[] bytes, ref int position, Entry entry)
+    {
+        if (position + entry.DataSize > bytes.Length)
+        {
+            throw new PboOperationException($"{entry.Name}: data past end of file");
+        }
+
+        Span<byte> block = bytes.AsSpan(position, (int)entry.DataSize);
+        position += (int)entry.DataSize;
+        return block;
+    }
+
+    private static List<Entry> ReadEntries(byte[] bytes, ref int position, string pboPath, int maxEntries, int maxPathComponents)
+    {
         int pathComponents = 0;
         List<Entry> entries = [];
         while (true)
@@ -58,21 +107,7 @@ public static class PboReader
         }
 
         CheckEntries(entries);
-
-        Directory.CreateDirectory(folderPath);
-        foreach (Entry entry in entries)
-        {
-            if (position + entry.DataSize > bytes.Length)
-            {
-                throw new PboOperationException($"{entry.Name}: data past end of file");
-            }
-
-            Span<byte> block = bytes.AsSpan(position, (int)entry.DataSize);
-            position += (int)entry.DataSize;
-            string outputPath = Path.Combine([folderPath, ..entry.Parts]);
-            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
-            File.WriteAllBytes(outputPath, IsCompressed(entry) ? Decompress(block, entry) : block.ToArray());
-        }
+        return entries;
     }
 
     public static byte[] LzssDecode(ReadOnlySpan<byte> input, int outputSize, out int consumed)

@@ -81,6 +81,11 @@ public abstract class MongoContextBase<T>(IMongoCollectionFactory mongoCollectio
         return _mongoCollection.GetPaged(page, pageSize, aggregator, sortDefinition, filterDefinition);
     }
 
+    public List<T> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<T> projection)
+    {
+        return _mongoCollection.GetByIds(ids, projection);
+    }
+
     public virtual T GetSingle(string id)
     {
         return _mongoCollection.GetSingle(id);
@@ -148,6 +153,11 @@ public abstract class MongoContextBase<T>(IMongoCollectionFactory mongoCollectio
     protected Task<T> FindAndUpdateDocument(Expression<Func<T, bool>> filterExpression, UpdateDefinition<T> update)
     {
         return _mongoCollection.FindAndUpdateAsync(Builders<T>.Filter.Where(filterExpression), update);
+    }
+
+    protected PagedResult<T> GetSortedPage(FilterDefinition<T> filter, SortDefinition<T> sort, int page, int pageSize, TimeSpan maxTime)
+    {
+        return _mongoCollection.GetSortedPage(filter, sort, page, pageSize, maxTime);
     }
 
     public virtual async Task Replace(T item)

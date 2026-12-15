@@ -205,7 +205,7 @@ public partial class CommandRequestsController(
             _                                                                                                           => Icons.Request
         };
 
-    private static string ResolveColorKey(string type) =>
+    internal static string ResolveColorKey(string type) =>
         type switch
         {
             CommandRequestType.Promotion              => "promotion",

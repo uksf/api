@@ -17,6 +17,7 @@ public class CampaignMissionsController(
     IOperationsContext operationsContext,
     ICampaignsContext campaignsContext,
     ICampaignMissionsService campaignMissionsService,
+    IMissionAoService missionAoService,
     IGameServersService gameServersService,
     IHttpContextService httpContextService,
     IUksfLogger logger
@@ -58,6 +59,7 @@ public class CampaignMissionsController(
 
         mission.OperationId = operation.Id;
         campaignMissionsService.ApplyDefaults(mission);
+        mission.Ao = missionAoService.ComputeForSave(mission, null);
         await campaignMissionsContext.Add(mission);
         logger.LogAudit($"Mission '{mission.Title}' added for operation '{operation.Title}'");
     }
@@ -79,6 +81,7 @@ public class CampaignMissionsController(
 
         mission.Id = stored.Id;
         mission.OperationId = operationId;
+        mission.Ao = missionAoService.ComputeForSave(mission, stored.Ao);
         await campaignMissionsContext.Replace(mission);
         logger.LogAudit($"Mission '{mission.Title}' updated for operation '{operationsContext.GetSingle(operationId).Title}'");
     }

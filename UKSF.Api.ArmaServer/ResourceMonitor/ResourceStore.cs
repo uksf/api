@@ -7,6 +7,7 @@ namespace UKSF.Api.ArmaServer.ResourceMonitor;
 public interface IResourceStore
 {
     Task EnsureCollectionsAsync(CancellationToken cancellationToken);
+    Task EnsureSummaryIndexAsync(CancellationToken cancellationToken);
     Task InsertSampleAsync(bool fast, ResourceSample sample, CancellationToken cancellationToken);
     Task SaveRunAsync(ResourceRun run, CancellationToken cancellationToken);
     Task SaveEventAsync(ResourceEvent resourceEvent, CancellationToken cancellationToken);
@@ -28,6 +29,7 @@ public class ResourceStore(IMongoDatabase database) : IResourceStore
 
     private IMongoCollection<StoredRun> Runs => database.GetCollection<StoredRun>("resourceRuns");
     private IMongoCollection<StoredEvent> Events => database.GetCollection<StoredEvent>("resourceEvents");
+    private IMongoCollection<ResourceRunSummary> RunSummaries => database.GetCollection<ResourceRunSummary>(ResourceRunSummaryStore.Collection);
     private IMongoCollection<BsonDocument> Samples(bool fast) => database.GetCollection<BsonDocument>(fast ? FastCollection : SlowCollection);
 
     public async Task EnsureCollectionsAsync(CancellationToken cancellationToken)
@@ -69,6 +71,9 @@ public class ResourceStore(IMongoDatabase database) : IResourceStore
             cancellationToken
         );
     }
+
+    public Task EnsureSummaryIndexAsync(CancellationToken cancellationToken) =>
+        RunSummaries.Indexes.CreateOneAsync(ResourceRunSummaryStore.ExpiryIndex, cancellationToken: cancellationToken);
 
     public Task InsertSampleAsync(bool fast, ResourceSample sample, CancellationToken cancellationToken) =>
         Samples(fast).InsertOneAsync(CompactSample.ToBson(sample), cancellationToken: cancellationToken);

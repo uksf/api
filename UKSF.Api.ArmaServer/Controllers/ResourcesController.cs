@@ -9,7 +9,7 @@ public record ResourcesLive(bool Supported, bool Storing, IReadOnlyList<Resource
 
 [Route("resources")]
 [Permissions(Permissions.Admin)]
-public class ResourcesController(IResourceMonitor monitor, IResourceStore store) : ControllerBase
+public class ResourcesController(IResourceMonitor monitor, IResourceStore store, IResourceRunSummaryStore summaries) : ControllerBase
 {
     public static readonly TimeSpan MaxRange = TimeSpan.FromDays(31);
     public static readonly TimeSpan FastRangeLimit = TimeSpan.FromHours(6);
@@ -19,6 +19,10 @@ public class ResourcesController(IResourceMonitor monitor, IResourceStore store)
 
     [HttpGet("runs")]
     public async Task<List<ResourceRun>> Runs([FromQuery] int limit = 200) => monitor.Storing ? await store.RunsAsync(Math.Clamp(limit, 1, 500)) : [];
+
+    [HttpGet("runs/summary")]
+    public async Task<List<ResourceRunSummary>> RunSummaries([FromQuery] int limit = 200) =>
+        monitor.Storing ? await summaries.SummariesAsync(Math.Clamp(limit, 1, 500)) : [];
 
     [HttpGet("events")]
     public async Task<List<ResourceEvent>> Events([FromQuery] DateTime from, [FromQuery] DateTime to)

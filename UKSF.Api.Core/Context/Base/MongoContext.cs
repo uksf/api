@@ -39,6 +39,7 @@ public interface IMongoContext<T> where T : MongoObject
         FilterDefinition<TOut> filterDefinition
     );
 
+    List<T> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<T> projection);
     T GetSingle(string id);
     T GetSingle(Func<T, bool> predicate);
     T FindFirst(Expression<Func<T, bool>> filter, Expression<Func<T, object>> sortDescending = null);

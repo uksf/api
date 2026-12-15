@@ -42,7 +42,8 @@ public class VerifyModeStartupTests
         typeof(NpcWarmKeeper),
         typeof(NpcTraceMaintenance),
         typeof(NpcIndexes),
-        typeof(MissionStatsIndexes)
+        typeof(MissionStatsIndexes),
+        typeof(CommandRequestHistoryIndexes)
     ];
 
     private static readonly Type[] AllowedInVerifyMode = [typeof(NpcTraceWriter)];

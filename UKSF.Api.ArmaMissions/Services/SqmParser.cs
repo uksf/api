@@ -3,18 +3,20 @@ namespace UKSF.Api.ArmaMissions.Services;
 public static class SqmParser
 {
     private const string Utf8ByteOrderMarkAsLatin1 = "\u00EF\u00BB\u00BF";
+    public const int MaxDepth = RapDecoder.MaxDepth;
 
     public static SqmClassNode Parse(string text)
     {
         var root = new SqmClassNode { End = text.Length, HasBody = true };
         var index = text.StartsWith(Utf8ByteOrderMarkAsLatin1, StringComparison.Ordinal) ? Utf8ByteOrderMarkAsLatin1.Length : 0;
-        ParseBody(text, ref index, root, false);
+        ParseBody(text, ref index, root, 0);
         root.BodyClose = text.Length;
         return root;
     }
 
-    private static void ParseBody(string text, ref int index, SqmClassNode node, bool braced)
+    private static void ParseBody(string text, ref int index, SqmClassNode node, int depth)
     {
+        var braced = depth > 0;
         while (true)
         {
             SkipTrivia(text, ref index);
@@ -47,7 +49,7 @@ public static class SqmParser
             var word = ReadIdentifier(text, ref index);
             if (word == "class")
             {
-                node.Classes.Add(ParseClass(text, ref index, start));
+                node.Classes.Add(ParseClass(text, ref index, start, depth + 1));
             }
             else
             {
@@ -56,8 +58,13 @@ public static class SqmParser
         }
     }
 
-    private static SqmClassNode ParseClass(string text, ref int index, int start)
+    private static SqmClassNode ParseClass(string text, ref int index, int start, int depth)
     {
+        if (depth > MaxDepth)
+        {
+            throw new SqmSyntaxException($"mission file nests deeper than {MaxDepth}");
+        }
+
         SkipTrivia(text, ref index);
         var nameStart = index;
         var name = ReadIdentifier(text, ref index);
@@ -87,7 +94,7 @@ public static class SqmParser
 
         Expect(text, ref index, '{');
         node.HasBody = true;
-        ParseBody(text, ref index, node, true);
+        ParseBody(text, ref index, node, depth);
         return node;
     }
 

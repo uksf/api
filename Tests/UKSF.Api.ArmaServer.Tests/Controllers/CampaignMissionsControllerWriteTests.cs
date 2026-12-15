@@ -22,6 +22,7 @@ public class CampaignMissionsControllerWriteTests
     private readonly Mock<IOperationsContext> _mockOperations = new();
     private readonly Mock<ICampaignsContext> _mockCampaigns = new();
     private readonly Mock<ICampaignMissionsService> _mockService = new();
+    private readonly Mock<IMissionAoService> _mockAoService = new();
     private readonly Mock<IGameServersService> _mockGameServers = new();
     private readonly Mock<IHttpContextService> _mockHttp = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
@@ -57,6 +58,7 @@ public class CampaignMissionsControllerWriteTests
             _mockOperations.Object,
             _mockCampaigns.Object,
             _mockService.Object,
+            _mockAoService.Object,
             _mockGameServers.Object,
             _mockHttp.Object,
             _mockLogger.Object
@@ -101,6 +103,39 @@ public class CampaignMissionsControllerWriteTests
         await _controller.Put("c1", "op1", "m1", payload);
 
         _mockMissions.Verify(x => x.Replace(It.Is<DomainMission>(m => m.Id == "m1" && m.OperationId == "op1" && m.Title == "Updated")), Times.Once);
+    }
+
+    [Fact]
+    public async Task Saving_a_mission_stores_the_ao_computed_from_the_saved_payload_not_the_client_value()
+    {
+        MissionAo computed = new()
+        {
+            Name = "Lipová Lhota",
+            X = 5500,
+            Y = 6000,
+            Source = MissionAoSource.WarnoPlace
+        };
+        _mockAoService.Setup(x => x.ComputeForSave(It.Is<DomainMission>(m => m.Warno == "warno"), It.IsAny<MissionAo>())).Returns(computed);
+        _mockMissions.Setup(x => x.GetSingle("m1")).Returns(new DomainMission { Id = "m1", OperationId = "op1" });
+        DomainMission posted = new()
+        {
+            Title = "Alpha",
+            Warno = "warno",
+            Ao = new MissionAo { Name = "client" }
+        };
+        DomainMission put = new()
+        {
+            Id = "m1",
+            Title = "Alpha",
+            Warno = "warno",
+            Ao = new MissionAo { Name = "client" }
+        };
+
+        await _controller.Post("c1", "op1", posted);
+        await _controller.Put("c1", "op1", "m1", put);
+
+        _mockMissions.Verify(x => x.Add(It.Is<DomainMission>(m => m.Ao == computed)), Times.Once);
+        _mockMissions.Verify(x => x.Replace(It.Is<DomainMission>(m => m.Ao == computed)), Times.Once);
     }
 
     [Fact]

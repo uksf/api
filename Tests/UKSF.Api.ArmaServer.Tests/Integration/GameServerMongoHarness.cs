@@ -92,6 +92,7 @@ public abstract class GameServerMongoHarness : IDisposable
             Mock.Of<IMissionSessionCaptureService>(),
             variables.Object,
             Mock.Of<IUksfLogger>(),
+            Mock.Of<IMissionFileAoService>(),
             new TelemetryService(new TelemetryMemoryIndex(), new ConfigurationBuilder().Build())
         );
     }

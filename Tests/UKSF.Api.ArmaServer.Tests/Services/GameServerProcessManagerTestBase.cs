@@ -33,6 +33,7 @@ public abstract class GameServerProcessManagerTestBase
     protected readonly Mock<IMissionSessionCaptureService> _mockOpSessionCaptureService = new();
     protected readonly Mock<IVariablesService> _mockVariablesService = new();
     protected readonly Mock<IUksfLogger> _mockLogger = new();
+    protected readonly Mock<IMissionFileAoService> _mockMissionFileAo = new();
     protected readonly Mock<IServersClient> _mockServersClient;
     protected readonly GameServerProcessManager _sut;
     protected readonly List<DomainGameServer> _servers = [];
@@ -62,6 +63,7 @@ public abstract class GameServerProcessManagerTestBase
             _mockOpSessionCaptureService.Object,
             _mockVariablesService.Object,
             _mockLogger.Object,
+            _mockMissionFileAo.Object,
             (telemetry ?? new TelemetryService(new TelemetryMemoryIndex(), new ConfigurationBuilder().Build())).Started()
         );
     }

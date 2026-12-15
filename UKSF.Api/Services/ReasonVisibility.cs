@@ -1,0 +1,31 @@
+using UKSF.Api.Core;
+using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Services;
+
+namespace UKSF.Api.Services;
+
+public static class ReasonVisibility
+{
+    public static readonly string[] LoaReasonViewers = [Permissions.Nco, Permissions.Command, Permissions.Recruiter];
+    public static readonly string[] DischargeReasonViewers = [Permissions.Personnel, Permissions.Nco, Permissions.Recruiter];
+
+    private static readonly Dictionary<string, string[]> RestrictedRequestReasons = new()
+    {
+        [CommandRequestType.Loa] = LoaReasonViewers, [CommandRequestType.Discharge] = DischargeReasonViewers
+    };
+
+    public static bool CanViewLoaReason(IHttpContextService httpContextService, bool inChainOfCommand)
+    {
+        return inChainOfCommand || HasAny(httpContextService, LoaReasonViewers);
+    }
+
+    public static List<string> HiddenRequestReasonTypes(IHttpContextService httpContextService)
+    {
+        return RestrictedRequestReasons.Where(x => !HasAny(httpContextService, x.Value)).Select(x => x.Key).ToList();
+    }
+
+    private static bool HasAny(IHttpContextService httpContextService, IEnumerable<string> permissions)
+    {
+        return permissions.Any(httpContextService.UserHasPermission);
+    }
+}

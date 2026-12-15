@@ -25,6 +25,7 @@ public partial class GameServerProcessManager(
     IMissionSessionCaptureService missionSessionCaptureService,
     IVariablesService variablesService,
     IUksfLogger logger,
+    IMissionFileAoService missionFileAoService,
     TelemetryService telemetryService
 ) : IGameServerProcessManager
 {
@@ -89,6 +90,11 @@ public partial class GameServerProcessManager(
     public async Task PushServerUpdateAsync(DomainGameServer server)
     {
         server.LogSources = rptLogService.GetLogSources(server);
+        if (server.Status is not null)
+        {
+            server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
+        }
+
         var update = new GameServerUpdate { Server = server, InstanceCount = GetInstanceCount() };
         await serversHub.Clients.All.ReceiveServerUpdate(update);
     }
@@ -99,6 +105,10 @@ public partial class GameServerProcessManager(
         foreach (var server in servers)
         {
             server.LogSources = rptLogService.GetLogSources(server);
+            if (server.Status is not null)
+            {
+                server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
+            }
         }
 
         var update = new GameServersUpdate

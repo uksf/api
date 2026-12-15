@@ -34,7 +34,8 @@ public class GameServersControllerKillGuardTests
             _mockRptLogService.Object,
             _mockLogger.Object,
             _mockHttpContextService.Object,
-            Mock.Of<IGameServerLaunchService>()
+            Mock.Of<IGameServerLaunchService>(),
+            Mock.Of<IMissionFileAoService>()
         );
 
         _sut.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };

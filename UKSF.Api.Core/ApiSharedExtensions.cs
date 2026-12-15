@@ -89,6 +89,7 @@ public static class ApiSharedExtensions
                            .AddCachedContext<IRanksContext, RanksContext>()
                            .AddCachedContext<IRolesContext, RolesContext>()
                            .AddCachedContext<ITrainingsContext, TrainingsContext>()
+                           .AddCachedContext<ITrainingCategoriesContext, TrainingCategoriesContext>()
                            .AddCachedContext<IUnitsContext, UnitsContext>()
                            .AddCachedContext<IVariablesContext, VariablesContext>();
         }

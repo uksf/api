@@ -46,6 +46,7 @@ public sealed class GameServersKillAllHttpTests : IAsyncLifetime
         builder.Services.AddSingleton(Mock.Of<IUksfLogger>());
         builder.Services.AddSingleton(Mock.Of<IHttpContextService>());
         builder.Services.AddSingleton(Mock.Of<IGameServerLaunchService>());
+        builder.Services.AddSingleton(Mock.Of<IMissionFileAoService>());
         builder.Services.AddControllers().AddApplicationPart(typeof(GameServersController).Assembly);
         _app = builder.Build();
         _app.UseAuthentication();

@@ -42,6 +42,7 @@ public static class ApiArmaServerExtensions
                            .AddHostedService<NpcTraceWriter>()
                            .AddHostedService<NpcTraceMaintenance>()
                            .AddSingleton<IResourceStore, ResourceStore>()
+                           .AddSingleton<IResourceRunSummaryStore, ResourceRunSummaryStore>()
                            .AddSingleton<ResourceMonitorService>()
                            .AddSingleton<IResourceMonitor>(provider => provider.GetRequiredService<ResourceMonitorService>())
                            .AddHostedService(provider => provider.GetRequiredService<ResourceMonitorService>());
@@ -66,7 +67,8 @@ public static class ApiArmaServerExtensions
                            .AddCachedContext<ICampaignsContext, CampaignsContext>()
                            .AddCachedContext<IOperationsContext, OperationsContext>()
                            .AddCachedContext<ICampaignMissionsContext, CampaignMissionsContext>()
-                           .AddCachedContext<IIntelPagesContext, IntelPagesContext>();
+                           .AddCachedContext<IIntelPagesContext, IntelPagesContext>()
+                           .AddContext<ITerrainsContext, TerrainsContext>();
         }
 
         private IServiceCollection AddServices()
@@ -120,6 +122,10 @@ public static class ApiArmaServerExtensions
                            .AddSingleton<INpcBrokerService, NpcBrokerService>()
                            .AddTransient<IOperationsService, OperationsService>()
                            .AddTransient<ICampaignMissionsService, CampaignMissionsService>()
+                           .AddTransient<IMissionAoService, MissionAoService>()
+                           .AddTransient<ITerrainGazetteer, TerrainGazetteer>()
+                           .AddSingleton<IMissionFileAoCache, MissionFileAoCache>()
+                           .AddTransient<IMissionFileAoService, MissionFileAoService>()
                            .AddTransient<IMissionSessionCaptureService, MissionSessionCaptureService>()
                            .AddTransient<IGameServerLaunchService, GameServerLaunchService>();
         }

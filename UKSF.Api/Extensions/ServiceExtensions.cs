@@ -43,6 +43,7 @@ public static class ServiceExtensions
                            .AddActions()
                            .AddMiddlewares()
                            .AddSingleton<MigrationUtility>()
+                           .AddHostedService<CommandRequestHistoryIndexes>()
                            .AddComponents(configuration, currentEnvironment);
         }
 
@@ -85,6 +86,8 @@ public static class ServiceExtensions
                            .AddTransient<ICommentThreadService, CommentThreadService>()
                            .AddTransient<IBoardService, BoardService>()
                            .AddTransient<IApplicationFunnelService, ApplicationFunnelService>()
+                           .AddTransient<ITrainingCategoriesService, TrainingCategoriesService>()
+                           .AddHostedService<TrainingCategoryIndexes>()
                            .AddScoped<IDocumentFolderService, DocumentFolderService>()
                            .AddScoped<IDocumentService, DocumentService>()
                            .AddScoped<IDocumentPermissionsService, DocumentPermissionsService>();

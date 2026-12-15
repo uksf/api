@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -23,6 +24,7 @@ public class GameServersControllerTests
     private readonly Mock<IRptLogService> _mockRptLogService = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
     private readonly Mock<IHttpContextService> _mockHttpContextService = new();
+    private readonly Mock<IMissionFileAoService> _mockMissionFileAoService = new();
     private readonly GameServersController _sut;
 
     public GameServersControllerTests()
@@ -34,7 +36,8 @@ public class GameServersControllerTests
             _mockRptLogService.Object,
             _mockLogger.Object,
             _mockHttpContextService.Object,
-            Mock.Of<IGameServerLaunchService>()
+            Mock.Of<IGameServerLaunchService>(),
+            _mockMissionFileAoService.Object
         );
 
         _sut.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
@@ -53,6 +56,46 @@ public class GameServersControllerTests
         result.Servers.Should().HaveCount(1);
         result.InstanceCount.Should().Be(1);
         result.Missions.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void GetGameServers_WithANullStatusServer_ReturnsEveryServer()
+    {
+        var running = new GameServerStatus
+        {
+            Running = true,
+            Mission = "op_test",
+            Map = "altis"
+        };
+        var ao = new MissionAo
+        {
+            Name = "Kavala",
+            X = 3500,
+            Y = 13000
+        };
+        var servers = new List<DomainGameServer>
+        {
+            new()
+            {
+                Id = "s1",
+                Name = "Broken",
+                Status = null
+            },
+            new()
+            {
+                Id = "s2",
+                Name = "Running",
+                Status = running
+            }
+        };
+        _mockGameServersService.Setup(x => x.GetServers()).Returns(servers);
+        _mockMissionsService.Setup(x => x.GetActiveMissions()).Returns([]);
+        _mockMissionFileAoService.Setup(x => x.ForRunningServer(running)).Returns(ao);
+
+        var result = _sut.GetGameServers();
+
+        result.Servers.Select(x => x.Id).Should().Equal("s1", "s2");
+        result.Servers.Single(x => x.Id == "s2").Status.Ao.Should().BeSameAs(ao);
     }
 
     [Fact]

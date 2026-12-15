@@ -1,15 +1,23 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Controllers;
 
 [Permissions(Permissions.Member)]
 [Route("trainings")]
-public class TrainingsController(ITrainingsContext trainingsContext, IAccountContext accountContext, IUksfLogger logger) : ControllerBase
+public class TrainingsController(
+    ITrainingsContext trainingsContext,
+    IAccountContext accountContext,
+    ITrainingCategoriesService categoriesService,
+    IUksfLogger logger
+) : ControllerBase
 {
     [Authorize]
     [HttpGet]
@@ -37,6 +45,7 @@ public class TrainingsController(ITrainingsContext trainingsContext, IAccountCon
     [HttpPost]
     public async Task AddTraining([FromBody] DomainTraining training)
     {
+        training.CategoryId = null;
         await trainingsContext.Add(training);
         logger.LogAudit($"Training added '{training.Name}, {training.ShortName}, {training.TeamspeakGroup}'");
     }
@@ -70,4 +79,22 @@ public class TrainingsController(ITrainingsContext trainingsContext, IAccountCon
 
         return trainingsContext.Get();
     }
+
+    [Permissions(Permissions.Command)]
+    [HttpPut("{trainingId}/category")]
+    public async Task<IEnumerable<DomainTraining>> SetCategory([FromRoute] string trainingId, [FromBody] JsonElement body)
+    {
+        await categoriesService.AssignAsync(trainingId, RequestedCategoryId(body));
+        return trainingsContext.Get();
+    }
+
+    private static string RequestedCategoryId(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object && body.TryGetProperty("categoryId", out var value)
+            ? value.ValueKind switch
+            {
+                JsonValueKind.Null   => null,
+                JsonValueKind.String => value.GetString(),
+                _                    => throw new BadRequestException("categoryId must be a category id or null")
+            }
+            : throw new BadRequestException("categoryId is required");
 }

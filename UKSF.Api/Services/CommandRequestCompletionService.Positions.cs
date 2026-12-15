@@ -6,9 +6,9 @@ namespace UKSF.Api.Services;
 
 public partial class CommandRequestCompletionService
 {
-    private async Task ChainOfCommandPosition(DomainCommandRequest request)
+    private async Task ChainOfCommandPosition(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             if (request.SecondaryValue == "None")
             {
@@ -71,6 +71,6 @@ public partial class CommandRequestCompletionService
             }
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 }

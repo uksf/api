@@ -18,6 +18,9 @@ public interface IMongoCollection<T> where T : MongoObject
         FilterDefinition<TOut> filterDefinition
     );
 
+    PagedResult<T> GetSortedPage(FilterDefinition<T> filter, SortDefinition<T> sort, int page, int pageSize, TimeSpan maxTime);
+
+    List<T> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<T> projection);
     T GetSingle(string id);
     T GetSingle(Func<T, bool> predicate);
     T FindFirst(Expression<Func<T, bool>> filter, Expression<Func<T, object>> sortDescending = null);
@@ -67,13 +70,29 @@ public class MongoCollection<T>(IMongoDatabase database, string collectionName) 
 
         var aggregateFluent = aggregator(GetCollection());
         var filter = aggregateFluent.Match(filterDefinition);
-        var aggregation = filter.Facet(countFacet, dataFacet);
-        var aggregateCountResults = aggregation.First().Facets.First(x => x.Name == "count").Output<AggregateCountResult>();
-        var count = (int)(aggregateCountResults.FirstOrDefault()?.Count ?? 0);
-
-        var data = aggregation.First().Facets.First(x => x.Name == "data").Output<TOut>();
+        var facets = filter.Facet(countFacet, dataFacet).First().Facets;
+        var count = (int)(facets.First(x => x.Name == "count").Output<AggregateCountResult>().FirstOrDefault()?.Count ?? 0);
+        var data = facets.First(x => x.Name == "data").Output<TOut>();
 
         return new PagedResult<TOut>(count, data);
+    }
+
+    public PagedResult<T> GetSortedPage(FilterDefinition<T> filter, SortDefinition<T> sort, int page, int pageSize, TimeSpan maxTime)
+    {
+        var countFacet = AggregateFacet.Create("count", PipelineDefinition<T, AggregateCountResult>.Create([PipelineStageDefinitionBuilder.Count<T>()]));
+        var dataFacet = AggregateFacet.Create(
+            "data",
+            PipelineDefinition<T, T>.Create([PipelineStageDefinitionBuilder.Skip<T>((page - 1) * pageSize), PipelineStageDefinitionBuilder.Limit<T>(pageSize)])
+        );
+
+        var facets = GetCollection().Aggregate(new AggregateOptions { MaxTime = maxTime }).Match(filter).Sort(sort).Facet(countFacet, dataFacet).First().Facets;
+        var count = (int)(facets.First(x => x.Name == "count").Output<AggregateCountResult>().FirstOrDefault()?.Count ?? 0);
+        return new PagedResult<T>(count, facets.First(x => x.Name == "data").Output<T>());
+    }
+
+    public List<T> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<T> projection)
+    {
+        return GetCollection().Find(Builders<T>.Filter.In(x => x.Id, ids)).Project<T>(projection).ToList();
     }
 
     public T GetSingle(string id)

@@ -35,59 +35,78 @@ public partial class CommandRequestCompletionService(
 {
     public async Task Resolve(string id)
     {
-        if (commandRequestService.IsRequestApproved(id) || commandRequestService.IsRequestRejected(id))
+        var approved = commandRequestService.IsRequestApproved(id);
+        if ((approved || commandRequestService.IsRequestRejected(id)) && await ClaimOutcome(id, approved))
         {
-            var request = commandRequestContext.GetSingle(id);
-            switch (request.Type)
+            try
             {
-                case CommandRequestType.Promotion:
-                case CommandRequestType.Demotion: await Rank(request); break;
-                case CommandRequestType.Loa:                    await Loa(request); break;
-                case CommandRequestType.Discharge:              await Discharge(request); break;
-                case CommandRequestType.Role:                   await IndividualRole(request); break;
-                case CommandRequestType.ChainOfCommandPosition: await ChainOfCommandPosition(request); break;
-                case CommandRequestType.Transfer:
-                case CommandRequestType.AuxiliaryTransfer:
-                case CommandRequestType.SecondaryTransfer: await Transfer(request); break;
-                case CommandRequestType.UnitRemoval:     await UnitRemoval(request); break;
-                case CommandRequestType.ReinstateMember: await Reinstate(request); break;
-                case CommandRequestType.MedicAttachment: await MedicAttachment(request); break;
-                default:                                 throw new BadRequestException($"Request type not recognized: '{request.Type}'");
+                await Apply(commandRequestContext.GetSingle(id), approved);
+            }
+            catch
+            {
+                await commandRequestContext.Update(id, Builders<DomainCommandRequest>.Update.Unset(x => x.Outcome));
+                throw;
             }
         }
 
         await commandRequestsHub.Clients.All.ReceiveRequestUpdate();
     }
 
-    private async Task Rank(DomainCommandRequest request)
+    private async Task Apply(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        switch (request.Type)
+        {
+            case CommandRequestType.Promotion:
+            case CommandRequestType.Demotion: await Rank(request, approved); break;
+            case CommandRequestType.Loa:                    await Loa(request, approved); break;
+            case CommandRequestType.Discharge:              await Discharge(request, approved); break;
+            case CommandRequestType.Role:                   await IndividualRole(request, approved); break;
+            case CommandRequestType.ChainOfCommandPosition: await ChainOfCommandPosition(request, approved); break;
+            case CommandRequestType.Transfer:
+            case CommandRequestType.AuxiliaryTransfer:
+            case CommandRequestType.SecondaryTransfer: await Transfer(request, approved); break;
+            case CommandRequestType.UnitRemoval:     await UnitRemoval(request, approved); break;
+            case CommandRequestType.ReinstateMember: await Reinstate(request, approved); break;
+            case CommandRequestType.MedicAttachment: await MedicAttachment(request, approved); break;
+            default:                                 throw new BadRequestException($"Request type not recognized: '{request.Type}'");
+        }
+    }
+
+    private Task<bool> ClaimOutcome(string id, bool approved)
+    {
+        var outcome = approved ? ReviewState.Approved : ReviewState.Rejected;
+        return commandRequestContext.FindAndUpdate(x => x.Id == id && x.Outcome == null, Builders<DomainCommandRequest>.Update.Set(x => x.Outcome, outcome));
+    }
+
+    private async Task Rank(DomainCommandRequest request, bool approved)
+    {
+        if (approved)
         {
             var role = HandleRecruitPromotion(request.Recipient, request.Value);
             var notification = await assignmentService.UpdateUnitRankAndRole(request.Recipient, rankString: request.Value, role: role, reason: request.Reason);
             notificationsService.Add(notification);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task Loa(DomainCommandRequest request)
+    private async Task Loa(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             await loaService.SetLoaState(request.Value, LoaReviewState.Approved);
         }
-        else if (commandRequestService.IsRequestRejected(request.Id))
+        else
         {
             await loaService.SetLoaState(request.Value, LoaReviewState.Rejected);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task IndividualRole(DomainCommandRequest request)
+    private async Task IndividualRole(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             var notification = await assignmentService.UpdateUnitRankAndRole(
                 request.Recipient,
@@ -97,12 +116,12 @@ public partial class CommandRequestCompletionService(
             notificationsService.Add(notification);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task UnitRemoval(DomainCommandRequest request)
+    private async Task UnitRemoval(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             var unit = unitsContext.GetSingle(request.Value);
             await assignmentService.UnassignUnit(request.Recipient, unit.Id);
@@ -120,24 +139,24 @@ public partial class CommandRequestCompletionService(
             );
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task Transfer(DomainCommandRequest request)
+    private async Task Transfer(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             var unit = unitsContext.GetSingle(request.Value);
             var notification = await assignmentService.UpdateUnitRankAndRole(request.Recipient, unit.Name, reason: request.Reason);
             notificationsService.Add(notification);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task Reinstate(DomainCommandRequest request)
+    private async Task Reinstate(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             var dischargeCollection = dischargeContext.GetSingle(x => x.AccountId == request.Recipient);
             await dischargeContext.Update(dischargeCollection.Id, x => x.Reinstated, true);
@@ -154,12 +173,12 @@ public partial class CommandRequestCompletionService(
             notificationsService.Add(notification);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task MedicAttachment(DomainCommandRequest request)
+    private async Task MedicAttachment(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             if (string.IsNullOrEmpty(request.Value))
             {
@@ -185,12 +204,11 @@ public partial class CommandRequestCompletionService(
             }
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task ResolveAndAudit(DomainCommandRequest request)
+    private async Task ResolveAndAudit(DomainCommandRequest request, bool approved)
     {
-        var approved = commandRequestService.IsRequestApproved(request.Id);
         var outcome = approved ? "approved" : "rejected";
         var isOverridden = request.OverriddenState.HasValue && request.OverriddenState.Value != ReviewState.Pending;
         var actorId = isOverridden ? request.OverriddenBy : httpContextService.GetUserId();
