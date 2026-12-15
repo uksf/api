@@ -43,6 +43,8 @@ public static class ApiArmaServerExtensions
                            .AddHostedService<NpcTraceMaintenance>()
                            .AddSingleton<IResourceStore, ResourceStore>()
                            .AddSingleton<IResourceRunSummaryStore, ResourceRunSummaryStore>()
+                           .AddSingleton<IResourceServerState, ResourceServerState>()
+                           .AddSingleton<ResourcePublisher>()
                            .AddSingleton<ResourceMonitorService>()
                            .AddSingleton<IResourceMonitor>(provider => provider.GetRequiredService<ResourceMonitorService>())
                            .AddHostedService(provider => provider.GetRequiredService<ResourceMonitorService>());

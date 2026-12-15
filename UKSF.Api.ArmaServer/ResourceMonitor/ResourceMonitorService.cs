@@ -1,11 +1,8 @@
 using System.Collections.Concurrent;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
-using UKSF.Api.ArmaServer.Signalr.Clients;
-using UKSF.Api.ArmaServer.Signalr.Hubs;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Services;
@@ -26,7 +23,7 @@ public class ResourceMonitorService(
     IGameServersContext gameServersContext,
     IResourceStore store,
     IResourceRunSummaryStore summaries,
-    IHubContext<ResourcesHub, IResourcesClient> hub,
+    ResourcePublisher publisher,
     IOptions<AppSettings> options,
     IClock clock,
     IUksfLogger logger
@@ -136,7 +133,7 @@ public class ResourceMonitorService(
         Remember(result.Live);
         if (!_watchers.IsEmpty)
         {
-            await Persist(() => hub.Clients.All.ReceiveResourceSample(result.Live), "broadcast");
+            await Persist(() => publisher.Publish(result.Live), "broadcast");
         }
 
         if (!Storing)

@@ -5,24 +5,35 @@ using UKSF.Api.Core.Exceptions;
 
 namespace UKSF.Api.ArmaServer.Controllers;
 
-public record ResourcesLive(bool Supported, bool Storing, IReadOnlyList<ResourceSample> Samples, ResourceSample Latest);
+public record ResourcesLive(bool Supported, bool Storing, IReadOnlyList<ResourceSample> Samples, ResourceSample Latest, IReadOnlyList<RunningServer> Servers);
 
 [Route("resources")]
 [Permissions(Permissions.Admin)]
-public class ResourcesController(IResourceMonitor monitor, IResourceStore store, IResourceRunSummaryStore summaries) : ControllerBase
+public class ResourcesController(IResourceMonitor monitor, IResourceStore store, IResourceRunSummaryStore summaries, IResourceServerState servers)
+    : ControllerBase
 {
     public static readonly TimeSpan MaxRange = TimeSpan.FromDays(31);
     public static readonly TimeSpan FastRangeLimit = TimeSpan.FromHours(6);
 
     [HttpGet("live")]
-    public ResourcesLive Live() => new(monitor.Supported, monitor.Storing, monitor.Recent(), monitor.Latest());
+    public ResourcesLive Live() => new(monitor.Supported, monitor.Storing, monitor.Recent(), monitor.Latest(), servers.Running());
 
     [HttpGet("runs")]
     public async Task<List<ResourceRun>> Runs([FromQuery] int limit = 200) => monitor.Storing ? await store.RunsAsync(Math.Clamp(limit, 1, 500)) : [];
 
     [HttpGet("runs/summary")]
-    public async Task<List<ResourceRunSummary>> RunSummaries([FromQuery] int limit = 200) =>
-        monitor.Storing ? await summaries.SummariesAsync(Math.Clamp(limit, 1, 500)) : [];
+    public async Task<List<ResourceRunSummary>> RunSummaries([FromQuery] int limit = 200)
+    {
+        if (!monitor.Storing)
+        {
+            return [];
+        }
+
+        var capped = Math.Clamp(limit, 1, 500);
+        var list = await summaries.SummariesAsync(capped);
+        servers.ApplyMissions(await store.RunsAsync(capped), list);
+        return list;
+    }
 
     [HttpGet("events")]
     public async Task<List<ResourceEvent>> Events([FromQuery] DateTime from, [FromQuery] DateTime to)

@@ -21,6 +21,9 @@ public class ResourceRunSummary
     [BsonIgnore]
     public bool Pending { get; set; }
 
+    [BsonIgnore]
+    public string Mission { get; set; }
+
     [JsonIgnore]
     public DateTime ExpireAt { get; set; }
 

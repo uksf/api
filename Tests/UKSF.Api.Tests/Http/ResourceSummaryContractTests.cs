@@ -7,7 +7,10 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
+using MongoDB.Driver;
 using Moq;
+using UKSF.Api.ArmaServer.DataContext;
+using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.ResourceMonitor;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Services;
@@ -31,6 +34,9 @@ public sealed class ResourceSummaryContractTests : IAsyncLifetime
                 services.AddSingleton(_monitor.Object);
                 services.AddSingleton<IResourceStore, ResourceStore>();
                 services.AddSingleton<IResourceRunSummaryStore, ResourceRunSummaryStore>();
+                services.AddSingleton<IGameServersContext, GameServersContext>();
+                services.AddSingleton<IMissionSessionsContext, MissionSessionsContext>();
+                services.AddSingleton<IResourceServerState, ResourceServerState>();
             }
         );
         _store = new ResourceStore(_host.Database);
@@ -79,7 +85,8 @@ public sealed class ResourceSummaryContractTests : IAsyncLifetime
                          "avgArmaCpuCentiCores",
                          "avgArmaMemoryMiB",
                          "partial",
-                         "pending"
+                         "pending",
+                         "mission"
                      }
                  );
         var oldest = summaries[2];
@@ -127,6 +134,77 @@ public sealed class ResourceSummaryContractTests : IAsyncLifetime
                      .BeEquivalentTo("id", "kind", "runKey", "label", "start", "end", "instances", "lastArma", "lastSeen", "expireAt");
         run.GetProperty("kind").GetString().Should().Be(RunKinds.Op);
         run.GetProperty("instances").EnumerateArray().Select(x => x.GetString()).Should().Equal("Main");
+    }
+
+    [Fact]
+    public async Task Summary_mission_name_is_the_overlapping_session()
+    {
+        var started = Start.AddMinutes(5);
+        await _host.Database.GetCollection<MissionSession>("missionSessions")
+                   .InsertOneAsync(
+                       new MissionSession
+                       {
+                           SessionId = "session-1",
+                           Mission = "Iron Wake",
+                           MissionStarted = started,
+                           MissionEnded = started.AddMinutes(20),
+                           ServerFps = [40, 41, -5]
+                       }
+                   );
+
+        var response = await Admin().GetAsync(Path);
+        var summaries = (await TrainingsHost.Json(response)).EnumerateArray().ToList();
+        summaries[2].GetProperty("mission").GetString().Should().Be("Iron Wake");
+        summaries[0].GetProperty("mission").ValueKind.Should().Be(System.Text.Json.JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Live_servers_serialise_fps_ai_mission_and_headless_fps()
+    {
+        var started = new DateTime(2026, 12, 12, 18, 52, 0, DateTimeKind.Utc);
+        var server = new DomainGameServer
+        {
+            Name = "Main",
+            Status = new GameServerStatus
+            {
+                Running = true,
+                Mission = "status mission",
+                AiCount = 182,
+                CurrentMissionSessionId = "session-live"
+            }
+        };
+        await _host.Database.GetCollection<DomainGameServer>("gameServers").InsertOneAsync(server);
+        await _host.Database.GetCollection<MissionSession>("missionSessions")
+                   .InsertOneAsync(
+                       new MissionSession
+                       {
+                           SessionId = "session-live",
+                           Mission = "Iron Wake",
+                           MissionStarted = started,
+                           ServerFps = [40, 41, -8],
+                           HeadlessClientPerformance = [new HeadlessClientPerformance { Name = "Jarvis", Fps = [24, -2] }]
+                       }
+                   );
+        _monitor.Setup(x => x.Supported).Returns(true);
+        _monitor.Setup(x => x.Recent()).Returns([]);
+        _monitor.Setup(x => x.Latest()).Returns((ResourceSample)null);
+
+        var response = await Admin().GetAsync("/resources/live");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var root = await TrainingsHost.Json(response);
+        TrainingsHost.PropertyNames(root).Should().BeEquivalentTo("supported", "storing", "samples", "latest", "servers");
+        var running = root.GetProperty("servers").EnumerateArray().Single();
+        TrainingsHost.PropertyNames(running).Should().BeEquivalentTo("id", "name", "fps", "aiCount", "mission", "startedAt", "headless");
+        running.GetProperty("name").GetString().Should().Be("Main");
+        running.GetProperty("fps").GetInt32().Should().Be(41);
+        running.GetProperty("aiCount").GetInt32().Should().Be(182);
+        running.GetProperty("mission").GetString().Should().Be("Iron Wake");
+        running.GetProperty("startedAt").GetDateTime().ToUniversalTime().Should().Be(started);
+        var headless = running.GetProperty("headless").EnumerateArray().Single();
+        TrainingsHost.PropertyNames(headless).Should().BeEquivalentTo("name", "fps");
+        headless.GetProperty("name").GetString().Should().Be("Jarvis");
+        headless.GetProperty("fps").GetInt32().Should().Be(24);
     }
 
     private HttpClient Admin() => _host.As(ObjectId.GenerateNewId().ToString(), Permissions.Member, Permissions.Admin);
