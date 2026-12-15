@@ -116,6 +116,33 @@ public class GameServersController(
         await processManager.StopServerAsync(gameServer);
     }
 
+    [HttpPost("stopall")]
+    [Authorize]
+    public async Task<int> StopAllServers()
+    {
+        var stopped = 0;
+        foreach (var server in gameServersService.GetServers()
+                                                 .Where(server => server.Status != null &&
+                                                                  (server.Status.Launching || server.Status.Running) &&
+                                                                  server.Status.StopPhase == StopPhase.None
+                                                 ))
+        {
+            try
+            {
+                await processManager.StopServerAsync(server);
+                stopped++;
+                logger.LogAudit($"Game server stopped '{server.Name}'");
+                await processManager.PushServerUpdateAsync(server);
+            }
+            catch (Exception exception)
+            {
+                logger.LogError($"Failed to stop game server '{server.Name}': {exception.Message}", exception);
+            }
+        }
+
+        return stopped;
+    }
+
     [HttpPost("{id}/kill")]
     [Authorize]
     public async Task KillServer(string id, [FromQuery] bool confirmDataLoss = false)
