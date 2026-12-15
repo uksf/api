@@ -132,7 +132,6 @@ public class GameServersController(
                 await processManager.StopServerAsync(server);
                 stopped++;
                 logger.LogAudit($"Game server stopped '{server.Name}'");
-                await processManager.PushServerUpdateAsync(server);
             }
             catch (Exception exception)
             {

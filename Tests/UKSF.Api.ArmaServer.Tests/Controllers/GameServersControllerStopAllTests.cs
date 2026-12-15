@@ -60,8 +60,6 @@ public class GameServersControllerStopAllTests
         _processes.Verify(x => x.StopServerAsync(launching), Times.Once);
         _processes.Verify(x => x.StopServerAsync(stopping), Times.Never);
         _processes.Verify(x => x.StopServerAsync(stopped), Times.Never);
-        _processes.Verify(x => x.PushServerUpdateAsync(running), Times.Once);
-        _processes.Verify(x => x.PushServerUpdateAsync(launching), Times.Once);
         _logger.Verify(x => x.LogAudit("Game server stopped 'running'"), Times.Once);
         _logger.Verify(x => x.LogAudit("Game server stopped 'launching'"), Times.Once);
     }
