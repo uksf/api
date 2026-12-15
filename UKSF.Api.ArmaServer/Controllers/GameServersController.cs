@@ -48,7 +48,7 @@ public class GameServersController(
         };
     }
 
-    [HttpPost("{check}")]
+    [HttpPost("check/{check}")]
     [Authorize]
     public DomainGameServer CheckGameServers(string check, [FromBody] DomainGameServer gameServer = null)
     {
@@ -129,9 +129,11 @@ public class GameServersController(
         {
             try
             {
-                await processManager.StopServerAsync(server);
-                stopped++;
-                logger.LogAudit($"Game server stopped '{server.Name}'");
+                if (await processManager.StopGracefullyAsync(server))
+                {
+                    stopped++;
+                    logger.LogAudit($"Game server stopped '{server.Name}'");
+                }
             }
             catch (Exception exception)
             {

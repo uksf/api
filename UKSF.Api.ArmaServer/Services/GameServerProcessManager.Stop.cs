@@ -13,6 +13,28 @@ public partial class GameServerProcessManager
         EnsureMonitorRunning();
     }
 
+    public async Task<bool> StopGracefullyAsync(DomainGameServer requested)
+    {
+        var started = false;
+        var found = await WithCurrentServerAsync(
+            requested.Id,
+            async server =>
+            {
+                if (!server.Status.Running || !StopPhaseWatchdog.MissionLoaded(server.Status) || server.Status.StopPhase != StopPhase.None)
+                {
+                    logger.LogInfo($"Not stopping '{server.Name}': it is not eligible for graceful shutdown");
+                    return;
+                }
+
+                await BeginGracefulStopAsync(server);
+                started = true;
+            }
+        );
+        if (!found) logger.LogInfo($"Not stopping server '{requested.Id}': it no longer exists");
+        if (started) EnsureMonitorRunning();
+        return started;
+    }
+
     public async Task StopIfIdleAsync(string id)
     {
         var found = await WithCurrentServerAsync(id, StopIfIdleCurrentAsync);
