@@ -105,8 +105,10 @@ internal static class TelemetryCopy
         await ReadBounded(openPath, cancellationToken) is { } open &&
         TelemetrySegment.Validate(sealedPath, cancellationToken, TelemetrySegment.CompleteLines(open)) is not null;
 
+    internal static Func<string, CancellationToken, Task<byte[]>> ReadFile = File.ReadAllBytesAsync;
+
     private static async Task<byte[]> ReadBounded(string path, CancellationToken cancellationToken) =>
-        new FileInfo(path).Length > TelemetrySegment.DecodedLimit ? null : await File.ReadAllBytesAsync(path, cancellationToken);
+        new FileInfo(path).Length > TelemetrySegment.DecodedLimit ? null : await ReadFile(path, cancellationToken);
 
     private static string Stem(string path) => Path.GetFileName(path)[..^(Sealed(path) ? 7 : 5)];
 
@@ -122,7 +124,7 @@ internal static class TelemetryCopy
         SegmentIdentity? identity;
         if (Sealed(path))
         {
-            identity = TelemetrySegment.Validate(path, cancellationToken);
+            identity = TelemetrySegment.Validate(bytes, cancellationToken);
         }
         else
         {
