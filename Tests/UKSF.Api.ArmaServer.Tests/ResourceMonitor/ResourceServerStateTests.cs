@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using FluentAssertions;
+using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.ResourceMonitor;
 using Xunit;
 
@@ -25,12 +26,64 @@ public class ResourceServerStateTests
         var run = Run(RunKinds.Op, Start, Start.AddHours(4));
         var spans = new List<MissionSpan>
         {
-            new("Range night", Start.AddMinutes(-10), Start.AddMinutes(20)),
-            new("Iron Wake", Start.AddMinutes(30), Start.AddHours(3)),
-            new("", Start, Start.AddHours(4))
+            new("Range night", "Main", Start.AddMinutes(-10), Start.AddMinutes(20)),
+            new("Iron Wake", "Main", Start.AddMinutes(30), Start.AddHours(3)),
+            new("", "Main", Start, Start.AddHours(4))
         };
 
         MissionSpan.NameFor(run, spans).Should().Be("Iron Wake");
+    }
+
+    [Fact]
+    public void A_longer_session_from_another_server_cannot_beat_the_run_server_session()
+    {
+        var run = Run(RunKinds.Op, Start, Start.AddHours(4));
+        var spans = new List<MissionSpan>
+        {
+            new("Training", "Training server", Start, Start.AddHours(4)), new("Iron Wake", "Main", Start.AddHours(1), Start.AddHours(2))
+        };
+
+        MissionSpan.NameFor(run, spans).Should().Be("Iron Wake");
+    }
+
+    [Fact]
+    public void Only_another_server_session_gives_no_mission()
+    {
+        var run = Run(RunKinds.Op, Start, Start.AddHours(4));
+
+        MissionSpan.NameFor(run, [new MissionSpan("Training", "Training server", Start, Start.AddHours(4))]).Should().BeNull();
+    }
+
+    [Fact]
+    public void An_abandoned_open_session_ends_at_its_last_batch_and_cannot_name_a_later_run()
+    {
+        var abandoned = new MissionSession
+        {
+            Mission = "Abandoned",
+            Server = "Main",
+            MissionStarted = Start.AddDays(-2),
+            LastBatchReceived = Start.AddDays(-2).AddHours(1)
+        };
+
+        var span = MissionSpan.From(abandoned);
+
+        span.End.Should().Be(Start.AddDays(-2).AddHours(1));
+        MissionSpan.NameFor(Run(RunKinds.Op, Start, Start.AddHours(2)), [span]).Should().BeNull();
+    }
+
+    [Fact]
+    public void An_open_session_with_no_recorded_activity_is_skipped()
+    {
+        MissionSpan.From(
+                       new MissionSession
+                       {
+                           Mission = "Silent",
+                           Server = "Main",
+                           MissionStarted = Start
+                       }
+                   )
+                   .Should()
+                   .BeNull();
     }
 
     [Fact]
@@ -38,7 +91,7 @@ public class ResourceServerStateTests
     {
         var run = Run(RunKinds.Untracked, Start, Start.AddHours(2));
 
-        MissionSpan.NameFor(run, [new MissionSpan("Iron Wake", Start, Start.AddHours(2))]).Should().BeNull();
+        MissionSpan.NameFor(run, [new MissionSpan("Iron Wake", "Main", Start, Start.AddHours(2))]).Should().BeNull();
     }
 
     private static ResourceRun Run(string kind, DateTime start, DateTime end) =>
@@ -47,6 +100,7 @@ public class ResourceServerStateTests
             Id = "run",
             Kind = kind,
             Start = start,
-            End = end
+            End = end,
+            Instances = ["Main"]
         };
 }

@@ -29,8 +29,14 @@ public static class FpsSeries
     }
 }
 
-public record MissionSpan(string Mission, DateTime Start, DateTime? End)
+public record MissionSpan(string Mission, string Server, DateTime Start, DateTime End)
 {
+    public static MissionSpan From(MissionSession session)
+    {
+        var end = session.MissionEnded ?? (session.LastBatchReceived > DateTime.MinValue ? session.LastBatchReceived : null);
+        return session.MissionStarted is { } start && end is { } finish ? new MissionSpan(session.Mission, session.Server, start, finish) : null;
+    }
+
     public static string NameFor(ResourceRun run, IReadOnlyList<MissionSpan> spans)
     {
         if (run.Kind != RunKinds.Op)
@@ -43,12 +49,12 @@ public record MissionSpan(string Mission, DateTime Start, DateTime? End)
         var bestOverlap = TimeSpan.Zero;
         foreach (var span in spans)
         {
-            if (string.IsNullOrWhiteSpace(span.Mission))
+            if (string.IsNullOrWhiteSpace(span.Mission) || !run.Instances.Contains(span.Server))
             {
                 continue;
             }
 
-            var overlap = Overlap(span.Start, span.End ?? DateTime.MaxValue, run.Start, end);
+            var overlap = Overlap(span.Start, span.End, run.Start, end);
             if (overlap <= TimeSpan.Zero)
             {
                 continue;
@@ -78,9 +84,31 @@ public interface IResourceServerState
     void ApplyMissions(IReadOnlyList<ResourceRun> runs, IReadOnlyList<ResourceRunSummary> summaries);
 }
 
-public class ResourceServerState(IGameServersContext servers, IMissionSessionsContext sessions, IMongoDatabase database) : IResourceServerState
+public class ResourceServerState(IGameServersContext servers, IMongoDatabase database) : IResourceServerState
 {
-    public List<RunningServer> Running() => servers.Get().Where(server => server.Status is { Running: true }).Select(ToRunning).ToList();
+    private static readonly FilterDefinitionBuilder<MissionSession> Filter = Builders<MissionSession>.Filter;
+    private static readonly ProjectionDefinitionBuilder<MissionSession> Projection = Builders<MissionSession>.Projection;
+
+    private IMongoCollection<MissionSession> Sessions => database.GetCollection<MissionSession>("missionSessions");
+
+    public List<RunningServer> Running()
+    {
+        var running = servers.Get().Where(server => server.Status is { Running: true }).ToList();
+        var sessionIds = running.Select(server => server.Status.CurrentMissionSessionId).Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();
+        var live = sessionIds.Count == 0
+            ? []
+            : Sessions.Find(Filter.In(session => session.SessionId, sessionIds) & Filter.Eq(session => session.MissionEnded, null))
+                      .Project<MissionSession>(
+                          Projection.Include(session => session.SessionId)
+                                    .Include(session => session.Mission)
+                                    .Include(session => session.MissionStarted)
+                                    .Include(session => session.ServerFps)
+                                    .Include(session => session.HeadlessClientPerformance)
+                      )
+                      .ToList()
+                      .ToDictionary(session => session.SessionId);
+        return running.Select(server => ToRunning(server, live.GetValueOrDefault(server.Status.CurrentMissionSessionId ?? string.Empty))).ToList();
+    }
 
     public void ApplyMissions(IReadOnlyList<ResourceRun> runs, IReadOnlyList<ResourceRunSummary> summaries)
     {
@@ -89,16 +117,22 @@ public class ResourceServerState(IGameServersContext servers, IMissionSessionsCo
             return;
         }
 
-        var from = runs.Min(run => run.Start).AddDays(-1);
+        var from = runs.Min(run => run.Start);
         var to = runs.Max(run => run.End ?? DateTime.UtcNow);
-        var spans = database.GetCollection<MissionSession>("missionSessions")
-                            .Find(
-                                Builders<MissionSession>.Filter.Gte(session => session.MissionStarted, from) &
-                                Builders<MissionSession>.Filter.Lte(session => session.MissionStarted, to)
+        var instances = runs.SelectMany(run => run.Instances).Distinct().ToList();
+        var endsAfterFrom = Filter.Gte(session => session.MissionEnded, from) |
+                            Filter.Eq(session => session.MissionEnded, null) & Filter.Gte(session => session.LastBatchReceived, from);
+        var spans = Sessions.Find(Filter.In(session => session.Server, instances) & Filter.Lte(session => session.MissionStarted, to) & endsAfterFrom)
+                            .Project<MissionSession>(
+                                Projection.Include(session => session.Mission)
+                                          .Include(session => session.Server)
+                                          .Include(session => session.MissionStarted)
+                                          .Include(session => session.MissionEnded)
+                                          .Include(session => session.LastBatchReceived)
                             )
                             .ToList()
-                            .Where(session => session.MissionStarted is not null)
-                            .Select(session => new MissionSpan(session.Mission, session.MissionStarted.Value, session.MissionEnded))
+                            .Select(MissionSpan.From)
+                            .Where(span => span is not null)
                             .ToList();
         foreach (var summary in summaries)
         {
@@ -107,12 +141,8 @@ public class ResourceServerState(IGameServersContext servers, IMissionSessionsCo
         }
     }
 
-    private RunningServer ToRunning(DomainGameServer server)
-    {
-        var session = string.IsNullOrEmpty(server.Status.CurrentMissionSessionId)
-            ? null
-            : sessions.FindFirst(item => item.SessionId == server.Status.CurrentMissionSessionId);
-        return new RunningServer(
+    private static RunningServer ToRunning(DomainGameServer server, MissionSession session) =>
+        new(
             server.Id,
             server.Name,
             FpsSeries.Latest(session?.ServerFps),
@@ -121,7 +151,6 @@ public class ResourceServerState(IGameServersContext servers, IMissionSessionsCo
             session?.MissionStarted,
             (session?.HeadlessClientPerformance ?? []).Select(client => new HeadlessFps(client.Name, FpsSeries.Latest(client.Fps))).ToList()
         );
-    }
 
     private static string First(params string[] values) => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 }

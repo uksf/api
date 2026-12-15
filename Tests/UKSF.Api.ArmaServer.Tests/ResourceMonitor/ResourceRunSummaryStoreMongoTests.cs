@@ -24,7 +24,7 @@ public sealed class ResourceRunSummaryStoreMongoTests : IDisposable
         var summaries = _mongo.Summaries();
 
         await summaries.SummariseSettledRunsAsync(CancellationToken.None);
-        var summary = (await summaries.SummariesAsync(10)).Single();
+        var summary = (await summaries.SummariesAsync(await _mongo.Store.RunsAsync(10))).Single();
 
         summary.Pending.Should().BeTrue();
         summary.RunEnd.Should().Be(End);
@@ -41,11 +41,11 @@ public sealed class ResourceRunSummaryStoreMongoTests : IDisposable
         var summaries = _mongo.Summaries();
 
         await summaries.SummariseSettledRunsAsync(CancellationToken.None);
-        var first = (await summaries.SummariesAsync(10)).Single();
+        var first = (await summaries.SummariesAsync(await _mongo.Store.RunsAsync(10))).Single();
         await _mongo.Insert(Sample(T0.AddSeconds(45), 400, 9000, Server(60, 900, 9000)));
         _mongo.Now = T0.AddDays(1);
         await summaries.SummariseSettledRunsAsync(CancellationToken.None);
-        var second = (await summaries.SummariesAsync(10)).Single();
+        var second = (await summaries.SummariesAsync(await _mongo.Store.RunsAsync(10))).Single();
 
         first.Pending.Should().BeFalse();
         first.Partial.Should().BeFalse();
@@ -69,7 +69,7 @@ public sealed class ResourceRunSummaryStoreMongoTests : IDisposable
         var summaries = _mongo.Summaries();
         await summaries.SummariseSettledRunsAsync(CancellationToken.None);
 
-        (await summaries.SummariesAsync(10)).Single().Samples.Should().Be(4);
+        (await summaries.SummariesAsync(await _mongo.Store.RunsAsync(10))).Single().Samples.Should().Be(4);
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class ResourceRunSummaryStoreMongoTests : IDisposable
         var summaries = _mongo.Summaries(sampleCap: 2);
 
         await summaries.SummariseSettledRunsAsync(CancellationToken.None);
-        var summary = (await summaries.SummariesAsync(10)).Single();
+        var summary = (await summaries.SummariesAsync(await _mongo.Store.RunsAsync(10))).Single();
 
         summary.Partial.Should().BeTrue();
         summary.Samples.Should().Be(2);
@@ -96,7 +96,7 @@ public sealed class ResourceRunSummaryStoreMongoTests : IDisposable
 
         await summaries.SummariseSettledRunsAsync(CancellationToken.None);
 
-        (await summaries.SummariesAsync(10)).Single().Partial.Should().BeTrue();
+        (await summaries.SummariesAsync(await _mongo.Store.RunsAsync(10))).Single().Partial.Should().BeTrue();
     }
 
     [Fact]
@@ -111,9 +111,9 @@ public sealed class ResourceRunSummaryStoreMongoTests : IDisposable
         var summaries = _mongo.Summaries();
 
         await summaries.SummariseSettledRunsAsync(CancellationToken.None);
-        var afterOne = (await summaries.SummariesAsync(100)).Count(summary => !summary.Pending);
+        var afterOne = (await summaries.SummariesAsync(await _mongo.Store.RunsAsync(100))).Count(summary => !summary.Pending);
         await summaries.SummariseSettledRunsAsync(CancellationToken.None);
-        var afterTwo = (await summaries.SummariesAsync(100)).Count(summary => !summary.Pending);
+        var afterTwo = (await summaries.SummariesAsync(await _mongo.Store.RunsAsync(100))).Count(summary => !summary.Pending);
 
         afterOne.Should().Be(ResourceRunSummaryStore.RunsPerPass);
         afterTwo.Should().Be(ResourceRunSummaryStore.RunsPerPass + 1);
@@ -129,8 +129,8 @@ public sealed class ResourceRunSummaryStoreMongoTests : IDisposable
         await _mongo.Save(newer);
         var summaries = _mongo.Summaries();
 
-        (await summaries.SummariesAsync(10)).Select(summary => summary.RunId).Should().Equal(newer.Id, older.Id);
-        (await summaries.SummariesAsync(1)).Select(summary => summary.RunId).Should().Equal(newer.Id);
+        (await summaries.SummariesAsync(await _mongo.Store.RunsAsync(10))).Select(summary => summary.RunId).Should().Equal(newer.Id, older.Id);
+        (await summaries.SummariesAsync(await _mongo.Store.RunsAsync(1))).Select(summary => summary.RunId).Should().Equal(newer.Id);
     }
 
     private async Task SeedRun()

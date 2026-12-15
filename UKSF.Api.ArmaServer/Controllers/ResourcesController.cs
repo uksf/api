@@ -29,9 +29,9 @@ public class ResourcesController(IResourceMonitor monitor, IResourceStore store,
             return [];
         }
 
-        var capped = Math.Clamp(limit, 1, 500);
-        var list = await summaries.SummariesAsync(capped);
-        servers.ApplyMissions(await store.RunsAsync(capped), list);
+        var runs = await store.RunsAsync(Math.Clamp(limit, 1, 500));
+        var list = await summaries.SummariesAsync(runs);
+        servers.ApplyMissions(runs, list);
         return list;
     }
 

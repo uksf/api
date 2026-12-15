@@ -146,6 +146,7 @@ public sealed class ResourceSummaryContractTests : IAsyncLifetime
                        {
                            SessionId = "session-1",
                            Mission = "Iron Wake",
+                           Server = "Main",
                            MissionStarted = started,
                            MissionEnded = started.AddMinutes(20),
                            ServerFps = [40, 41, -5]

@@ -23,7 +23,15 @@ public class GameServerEventHandlerSessionTests
 
     public GameServerEventHandlerSessionTests()
     {
-        _gameServers.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(new DomainGameServer { Id = "server", ApiPort = 2303 });
+        _gameServers.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>()))
+        .Returns(
+            new DomainGameServer
+            {
+                Id = "server",
+                Name = "Main",
+                ApiPort = 2303
+            }
+        );
         _sut = new GameServerEventHandler(
             _processManager.Object,
             _gameServers.Object,
@@ -80,7 +88,10 @@ public class GameServerEventHandlerSessionTests
 
         await Send("mission_started", "old");
 
-        _missionStats.Verify(x => x.HandleMissionStartedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+        _missionStats.Verify(
+            x => x.HandleMissionStartedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()),
+            Times.Never
+        );
         _capture.Verify(x => x.CaptureStartedAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
@@ -92,7 +103,10 @@ public class GameServerEventHandlerSessionTests
 
         await Send("mission_started", "old");
 
-        _missionStats.Verify(x => x.HandleMissionStartedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+        _missionStats.Verify(
+            x => x.HandleMissionStartedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()),
+            Times.Never
+        );
     }
 
     [Fact]
@@ -106,7 +120,7 @@ public class GameServerEventHandlerSessionTests
             x => x.RecordMissionSessionAsync(2303, "new", true, new DateTime(2026, 10, 14, 12, 0, 0, DateTimeKind.Utc), It.IsAny<Func<Task>>()),
             Times.Once
         );
-        _missionStats.Verify(x => x.HandleMissionStartedAsync("new", "op", "Altis", It.IsAny<DateTime>()), Times.Once);
+        _missionStats.Verify(x => x.HandleMissionStartedAsync("new", "op", "Altis", "Main", It.IsAny<DateTime>()), Times.Once);
     }
 
     [Fact]

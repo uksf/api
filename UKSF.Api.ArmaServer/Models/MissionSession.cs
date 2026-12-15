@@ -27,6 +27,7 @@ public class MissionSession : MongoObject
     public string SessionId { get; set; } = string.Empty;
     public string Mission { get; set; } = string.Empty;
     public string Map { get; set; } = string.Empty;
+    public string Server { get; set; }
     public DateTime FirstBatchReceived { get; set; }
     public DateTime LastBatchReceived { get; set; }
     public int TotalBatchesReceived { get; set; }

@@ -6,7 +6,7 @@ namespace UKSF.Api.ArmaServer.ResourceMonitor;
 
 public interface IResourceRunSummaryStore
 {
-    Task<List<ResourceRunSummary>> SummariesAsync(int limit);
+    Task<List<ResourceRunSummary>> SummariesAsync(List<ResourceRun> runs);
     Task SummariseSettledRunsAsync(CancellationToken cancellationToken);
 }
 
@@ -24,9 +24,8 @@ public class ResourceRunSummaryStore(IMongoDatabase database, IResourceStore sto
     public static CreateIndexModel<ResourceRunSummary> ExpiryIndex =>
         new(Builders<ResourceRunSummary>.IndexKeys.Ascending(summary => summary.ExpireAt), new CreateIndexOptions { ExpireAfter = TimeSpan.Zero });
 
-    public async Task<List<ResourceRunSummary>> SummariesAsync(int limit)
+    public async Task<List<ResourceRunSummary>> SummariesAsync(List<ResourceRun> runs)
     {
-        var runs = await store.RunsAsync(limit);
         var stored = await StoredAsync(runs);
         return runs.Select(run => stored.GetValueOrDefault(run.Id) ?? ResourceRunSummary.PendingFor(run)).ToList();
     }
