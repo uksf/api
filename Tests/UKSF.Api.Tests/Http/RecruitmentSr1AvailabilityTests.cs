@@ -74,7 +74,14 @@ public sealed class RecruitmentSr1AvailabilityTests
         var caller = ObjectId.GenerateNewId().ToString();
         var recruitment = new Mock<IRecruitmentService>();
         recruitment.Setup(x => x.IsRecruiter(It.IsAny<DomainAccount>())).Returns(true);
-        await using var host = await ApiHost.Start(services => ApiHost.Replace(services, recruitment.Object));
+        await using var host = await ApiHost.Start(services =>
+            {
+                ApiHost.Replace(services, recruitment.Object);
+                ApiHost.Replace(services, new Mock<INotificationsService>().Object);
+                ApiHost.Replace(services, new Mock<IGetCompletedApplicationsPagedQueryHandler>().Object);
+                ApiHost.Replace(services, new Mock<ICompletedApplicationMapper>().Object);
+            }
+        );
         var accounts = host.Database.GetCollection<DomainAccount>("accounts");
         await accounts.InsertOneAsync(new DomainAccount { Id = caller, Settings = new AccountSettings { Sr1Enabled = true } });
 
@@ -88,7 +95,14 @@ public sealed class RecruitmentSr1AvailabilityTests
     public async Task Malformed_target_id_is_rejected_for_lead()
     {
         var caller = ObjectId.GenerateNewId().ToString();
-        await using var host = await ApiHost.Start();
+        await using var host = await ApiHost.Start(services =>
+            {
+                ApiHost.Replace(services, new Mock<IRecruitmentService>().Object);
+                ApiHost.Replace(services, new Mock<INotificationsService>().Object);
+                ApiHost.Replace(services, new Mock<IGetCompletedApplicationsPagedQueryHandler>().Object);
+                ApiHost.Replace(services, new Mock<ICompletedApplicationMapper>().Object);
+            }
+        );
 
         var response = await host.As(caller, Permissions.RecruiterLead)
                                  .PutAsJsonAsync("/recruitment/recruiters/not-an-object-id/sr1-enabled", new { sr1Enabled = true });
