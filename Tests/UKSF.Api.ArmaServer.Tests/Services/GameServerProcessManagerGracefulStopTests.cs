@@ -1,8 +1,8 @@
+using System.Diagnostics;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
-using UKSF.Api.Core.Processes;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
@@ -36,6 +36,6 @@ public class GameServerProcessManagerGracefulStopTests : GameServerProcessManage
         started.Should().Be(expected);
         server.ProcessId.Should().Be(1234);
         server.Status.StopPhase.Should().Be(expected ? StopPhase.Ending : phase);
-        _mockProcessUtilities.Verify(x => x.KillOwned(It.IsAny<TrackedProcess>()), Times.Never);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 }
