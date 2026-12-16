@@ -112,6 +112,7 @@ public class GameServersControllerTests
         await _sut.StopServer("s1");
 
         _mockProcessManager.Verify(x => x.StopServerAsync(gameServer), Times.Once);
+        _mockLogger.Verify(x => x.LogAudit("Game server stop requested for 'Test'", null), Times.Once);
     }
 
     [Fact]
@@ -129,6 +130,7 @@ public class GameServersControllerTests
         await _sut.KillServer("s1");
 
         _mockProcessManager.Verify(x => x.KillServerAsync(gameServer), Times.Once);
+        _mockLogger.Verify(x => x.LogAudit("Game server kill requested for 'Test' in stop phase None", null), Times.Once);
     }
 
     [Fact]

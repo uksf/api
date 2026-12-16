@@ -113,7 +113,7 @@ public class GameServersController(
             throw new BadRequestException("Server is already stopping. A second stop would interrupt the shutdown in progress");
         }
 
-        logger.LogAudit($"Game server stopped '{gameServer.Name}'");
+        logger.LogAudit($"Game server stop requested for '{gameServer.Name}'");
         await processManager.StopServerAsync(gameServer);
     }
 
@@ -142,7 +142,7 @@ public class GameServersController(
             throw new BadRequestException("Killing now loses persistence data the API has not stored. Reload the page and confirm the kill");
         }
 
-        logger.LogAudit($"Game server killed '{gameServer.Name}' in stop phase {gameServer.Status.StopPhase}");
+        logger.LogAudit($"Game server kill requested for '{gameServer.Name}' in stop phase {gameServer.Status.StopPhase}");
         try
         {
             await processManager.KillServerAsync(gameServer, confirmDataLoss);
