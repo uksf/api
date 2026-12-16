@@ -186,7 +186,8 @@ public class RecruitmentController(
                                          )
                                          .Select(x => new RecruitmentActivityDataset
                                              {
-                                                 Account = new { id = x.recruiterAccount.Id, settings = x.recruiterAccount.Settings },
+                                                 Account =
+                                                     new { id = x.recruiterAccount.Id, settings = new { x.recruiterAccount.Settings.Sr1Enabled } },
                                                  Name = displayNameService.GetDisplayName(x.recruiterAccount),
                                                  Active = x.recruiterApplications.Count(y => y.Application.State == ApplicationState.Waiting),
                                                  Accepted = x.recruiterApplications.Count(y => y.Application.State == ApplicationState.Accepted),
