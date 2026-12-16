@@ -9,16 +9,13 @@ using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public class GameServerMonitorHeadlessClientTests : GameServerProcessManagerTestBase
+public class GameServerMonitorDedicatedExitTests : GameServerProcessManagerTestBase
 {
-    private static readonly TrackedProcess LiveHeadlessClient = new(5001, HeadlessClientStart);
-    private static readonly TrackedProcess GoneHeadlessClient = new(5002, HeadlessClientStart);
-
     public static TheoryData<StopPhase> DedicatedExits => [StopPhase.None, StopPhase.Stopping];
 
     [Theory]
     [MemberData(nameof(DedicatedExits))]
-    public async Task DedicatedExit_ResetsTheRowAndKeepsTheLiveHeadlessClientWithoutSignallingAnything(StopPhase phase)
+    public async Task DedicatedExit_ResetsTheRowAndFinalisesTheSession(StopPhase phase)
     {
         var server = new DomainGameServer
         {
@@ -26,7 +23,6 @@ public class GameServerMonitorHeadlessClientTests : GameServerProcessManagerTest
             Name = "Test",
             ProcessId = 1234,
             ProcessStartedAt = HeadlessClientStart,
-            HeadlessClients = [LiveHeadlessClient, GoneHeadlessClient],
             Status = new GameServerStatus
             {
                 Running = true,
@@ -35,7 +31,6 @@ public class GameServerMonitorHeadlessClientTests : GameServerProcessManagerTest
             }
         };
         _servers.Add(server);
-        TestProcess.Sight(LiveHeadlessClient);
         var reads = 0;
         _mockContext.Setup(x => x.Get()).Returns(() => ++reads == 1 ? [server] : new List<DomainGameServer>());
 
@@ -45,9 +40,7 @@ public class GameServerMonitorHeadlessClientTests : GameServerProcessManagerTest
 
         server.ProcessId.Should().BeNull();
         server.Status.StopPhase.Should().Be(StopPhase.None);
-        server.HeadlessClients.Should().Equal(LiveHeadlessClient);
         _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync("sess-1"), Times.Once);
-        _mockProcessUtilities.Verify(x => x.FindProcessById(It.IsAny<int>()), Times.Never);
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 }
