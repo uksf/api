@@ -47,7 +47,7 @@ public class GameServerCountCorrectionTests : GameServerProcessManagerTestBase
         var tracked = await _sut.MonitorTickAsync();
 
         tracked.Should().BeEmpty();
-        received.Should().StartWith(1, 2);
+        received.Should().StartWith(new[] { 1, 2 });
         received.Should().EndWith(0);
     }
 }
