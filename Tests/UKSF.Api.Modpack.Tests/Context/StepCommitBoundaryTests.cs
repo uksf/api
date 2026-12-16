@@ -9,10 +9,12 @@ using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
 using UKSF.Api.Core;
+using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Modpack.BuildProcess;
 using UKSF.Api.Modpack.Context;
 using UKSF.Api.Modpack.EventHandlers;
 using UKSF.Api.Modpack.Models;
@@ -117,6 +119,100 @@ public sealed class StepCommitBoundaryTests : IDisposable
         running.AsBoolean.Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Interrupted_cleanup_does_not_finish_a_build_while_its_committed_step_is_still_running()
+    {
+        var variables = new Mock<IVariablesService>();
+        variables.Setup(x => x.GetFeatureState(It.IsAny<string>())).Returns(true);
+        var context = new BuildsContext(new MongoCollectionFactory(_database), new Mock<IEventBus>().Object, variables.Object);
+        var build = new DomainModpackBuild
+        {
+            Id = ObjectId.GenerateNewId().ToString(),
+            BuildNumber = 9,
+            Running = true,
+            Steps =
+            [
+                new ModpackBuildStep("Build UKSF")
+                {
+                    Index = 0,
+                    Revision = 5,
+                    Running = true,
+                    Logs = [new ModpackBuildStepLogItem { Text = "cached" }]
+                }
+            ]
+        };
+        await context.Add(build);
+        var collection = _database.GetCollection<DomainModpackBuild>("modpackBuilds");
+        var committed = await collection.Find(x => x.Id == build.Id).FirstAsync();
+        committed.Steps[0].Revision = 8;
+        committed.Steps[0].Running = true;
+        committed.Steps[0].Logs = [new ModpackBuildStepLogItem { Text = "committed" }];
+        await collection.ReplaceOneAsync(x => x.Id == build.Id, committed);
+        context.GetSingle(build.Id).Steps[0].Running = false;
+
+        await Service(context).CancelInterruptedBuilds();
+
+        var stored = await StoredStep(build.Id);
+        var running = Flag(stored, "running", "Running");
+        var finished = Flag(await StoredDocument(build.Id), "finished", "Finished");
+        (finished && running).Should().BeFalse($"cleanup finished the build while committed step running={running}, logs={string.Join(" | ", Logs(stored))}");
+        running.Should().BeFalse("cleanup must cancel the committed running step, not the cached copy the runner already marked idle");
+        Logs(stored).Should().Contain("committed").And.Contain("Build was interrupted");
+    }
+
+    [Fact]
+    public async Task Interrupted_cleanup_does_not_finish_when_every_step_update_is_stale()
+    {
+        var stored = await Seed(5, "stuck");
+        stored.Running = true;
+        await _context.Update(stored, Builders<DomainModpackBuild>.Update.Set(x => x.Running, true));
+        var collection = _database.GetCollection<DomainModpackBuild>("modpackBuilds");
+        var committed = await collection.Find(x => x.Id == stored.Id).FirstAsync();
+        committed.Steps[0].Index = 9;
+        await collection.ReplaceOneAsync(x => x.Id == stored.Id, committed);
+
+        await Service(_context).CancelInterruptedBuilds();
+
+        var step = await StoredStep(stored.Id);
+        var running = Flag(step, "running", "Running");
+        var finished = Flag(await StoredDocument(stored.Id), "finished", "Finished");
+        finished.Should().BeFalse($"step still running={running}; cleanup gave up on stale updates and still finished the build");
+        running.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_superseded_runner_cannot_publish_its_stale_step()
+    {
+        var stored = await Seed(5, "base");
+        var winner = Copy(stored.Steps[0]);
+        winner.Logs = [new ModpackBuildStepLogItem { Text = "winner" }];
+        await _context.Update(Build(stored.Id, winner), winner);
+        var runner = Copy(stored.Steps[0]);
+        runner.Logs = [new ModpackBuildStepLogItem { Text = "stale runner" }];
+        var build = Build(stored.Id, runner);
+        var service = Service(_context);
+        await service.UpdateBuildStep(build, runner);
+        await service.UpdateBuild(build, Builders<DomainModpackBuild>.Update.Set(x => x.Version, "published"));
+
+        var published = _bus.Held.Select(item => item.Data)
+                            .OfType<ModpackBuildEventData>()
+                            .SelectMany(item => item.Build.Steps.SelectMany(step => step.Logs.Select(log => log.Text)))
+                            .ToList();
+        published.Should().NotContain("stale runner", $"superseded runner published stale logs: {string.Join(" | ", published)}");
+        _bus.Held.Select(item => item.Data).OfType<ModpackBuildStepEventData>().Select(item => item.BuildStep.Logs[0].Text).Should().NotContain("stale runner");
+        (await StoredText(stored.Id)).Should().Be("winner");
+    }
+
+    private static BuildsService Service(IBuildsContext context) =>
+        new(
+            context,
+            new Mock<IBuildStepService>().Object,
+            new Mock<IAccountContext>().Object,
+            new Mock<IHttpContextService>().Object,
+            new Mock<IBuildProcessTracker>().Object,
+            new Mock<IUksfLogger>().Object
+        );
+
     private async Task<DomainModpackBuild> Seed(long revision, string text)
     {
         var step = new ModpackBuildStep("Build UKSF")
@@ -162,13 +258,24 @@ public sealed class StepCommitBoundaryTests : IDisposable
             stored.TryGetValue("Revision", out var pascal)   ? pascal.ToInt64() : 0;
     }
 
+    private async Task<BsonDocument> StoredDocument(string id) =>
+        await _database.GetCollection<BsonDocument>("modpackBuilds").Find(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(id))).FirstAsync();
+
     private async Task<BsonDocument> StoredStep(string id)
     {
-        var document = await _database.GetCollection<BsonDocument>("modpackBuilds")
-                                      .Find(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(id)))
-                                      .FirstAsync();
+        var document = await StoredDocument(id);
         var steps = document.TryGetValue("steps", out var camelSteps) ? camelSteps : document["Steps"];
         return steps.AsBsonArray[0].AsBsonDocument;
+    }
+
+    private static bool Flag(BsonDocument document, string camel, string pascal) =>
+        document.TryGetValue(camel, out var camelValue) ? camelValue.AsBoolean : document[pascal].AsBoolean;
+
+    private static List<string> Logs(BsonDocument step)
+    {
+        var logs = step.TryGetValue("logs", out var camelLogs) ? camelLogs : step["Logs"];
+        return logs.AsBsonArray.Select(item => item.AsBsonDocument.TryGetValue("text", out var text) ? text.AsString : item.AsBsonDocument["Text"].AsString)
+                   .ToList();
     }
 
     private sealed class HoldingBus : IEventBus
