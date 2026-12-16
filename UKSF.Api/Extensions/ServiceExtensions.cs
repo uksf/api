@@ -74,6 +74,7 @@ public static class ServiceExtensions
         private IServiceCollection AddServices()
         {
             return services.AddSingleton<IBotDetectionService, BotDetectionService>()
+                           .AddSingleton<ISteamLinkService, SteamLinkService>()
                            .AddSingleton(new ConnectOriginStore(TimeProvider.System))
                            .AddSingleton(new PasskeyFlowStore(TimeProvider.System))
                            .AddSingleton<IPasskeyService, PasskeyService>()
