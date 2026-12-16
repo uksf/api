@@ -142,6 +142,29 @@ public sealed class StructureWritesHttpTests : IAsyncLifetime
         (await StoredUnit(ChildId)).Parent.Should().Be(RootId);
     }
 
+    [Fact]
+    public async Task The_root_cannot_change_parent_through_either_route()
+    {
+        var admin = _host.As(ObjectId.GenerateNewId().ToString(), Permissions.Admin);
+        var otherRoot = ObjectId.GenerateNewId().ToString();
+        await Units()
+        .InsertOneAsync(
+            new DomainUnit
+            {
+                Id = otherRoot,
+                Name = "Other root",
+                Parent = ObjectId.Empty.ToString()
+            }
+        );
+
+        var put = await admin.PutAsJsonAsync($"/units/{RootId}", new { name = "Root", parent = otherRoot });
+        var patch = await admin.PatchAsJsonAsync($"/units/{RootId}/parent", new { parentId = otherRoot, index = 0 });
+
+        put.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        patch.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await StoredUnit(RootId)).Parent.Should().Be(ObjectId.Empty.ToString());
+    }
+
     [Theory]
     [InlineData("root")]
     [InlineData("parent")]

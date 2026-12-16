@@ -22,6 +22,7 @@ public sealed class LoaDeleteAccessTests : IAsyncLifetime
     private readonly string _loaId = ObjectId.GenerateNewId().ToString();
     private readonly string _ownerId = ObjectId.GenerateNewId().ToString();
     private readonly string _requestId = ObjectId.GenerateNewId().ToString();
+    private Mock<IChainOfCommandService> _chainOfCommand;
     private ApiHost _host;
 
     public async Task InitializeAsync()
@@ -31,7 +32,8 @@ public sealed class LoaDeleteAccessTests : IAsyncLifetime
                 services.AddMock<INotificationsService>();
                 services.AddMock<IGetPagedLoasQuery>();
                 services.AddMock<ILoaMapper>();
-                services.AddMock<IChainOfCommandService>().Setup(x => x.InContextChainOfCommand(It.IsAny<string>())).Returns(false);
+                _chainOfCommand = services.AddMock<IChainOfCommandService>();
+                _chainOfCommand.Setup(x => x.InContextChainOfCommand(It.IsAny<string>())).Returns(false);
                 services.AddSingleton<ILoaContext, LoaContext>();
                 services.AddSingleton<ICommandRequestContext, CommandRequestContext>();
             }
@@ -75,6 +77,18 @@ public sealed class LoaDeleteAccessTests : IAsyncLifetime
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await Count<DomainLoa>("loas")).Should().Be(1);
         (await Count<DomainCommandRequest>("commandRequests")).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task The_members_chain_of_command_can_delete_and_both_records_are_removed()
+    {
+        _chainOfCommand.Setup(x => x.InContextChainOfCommand(_ownerId)).Returns(true);
+
+        var response = await _host.As(ObjectId.GenerateNewId().ToString(), Permissions.Member).DeleteAsync($"/loa/{_loaId}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await Count<DomainLoa>("loas")).Should().Be(0);
+        (await Count<DomainCommandRequest>("commandRequests")).Should().Be(0);
     }
 
     [Fact]
