@@ -31,6 +31,8 @@ public partial class GameServerProcessManager(
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _serverLocks = new();
     private readonly ConcurrentDictionary<string, DateTime> _shutdownSentAt = new();
+    private readonly ConcurrentDictionary<string, string> _shutdownCommand = new();
+    private int _knownInstanceCount;
     private readonly ConcurrentDictionary<string, bool> _watchdogWarned = new();
     private readonly ConcurrentDictionary<string, bool> _orphanWarned = new();
     private readonly Lock _monitorLock = new();
@@ -72,7 +74,7 @@ public partial class GameServerProcessManager(
 
     private Task<bool> WithCurrentServerAsync(int apiPort, string eventName, Func<DomainGameServer, Task> action)
     {
-        var serverId = gameServersContext.GetSingle(x => x.ApiPort == apiPort)?.Id;
+        var serverId = gameServersContext.FindFirst(x => x.ApiPort == apiPort)?.Id;
         if (serverId is null)
         {
             logger.LogWarning($"Received {eventName} but no server matches apiPort {apiPort}");
@@ -82,12 +84,16 @@ public partial class GameServerProcessManager(
         return WithCurrentServerAsync(serverId, action);
     }
 
-    public int GetInstanceCount()
-    {
-        return gameServersContext.Get().Sum(server => (server.ProcessId is null ? 0 : 1) + server.HeadlessClients.Count);
-    }
+    public int GetInstanceCount() => _knownInstanceCount = CountInstances(gameServersContext.Get());
 
-    public async Task PushServerUpdateAsync(DomainGameServer server)
+    internal static int CountInstances(IEnumerable<DomainGameServer> servers) =>
+        servers.Sum(server => (server.ProcessId is null ? 0 : 1) + server.HeadlessClients.Count);
+
+    public Task PushServerUpdateAsync(DomainGameServer server) => PublishServerAsync(server, GetInstanceCount());
+
+    private Task PublishObservedAsync(DomainGameServer server) => PublishServerAsync(server, _knownInstanceCount);
+
+    private async Task PublishServerAsync(DomainGameServer server, int instanceCount)
     {
         server.LogSources = rptLogService.GetLogSources(server);
         if (server.Status is not null)
@@ -95,8 +101,7 @@ public partial class GameServerProcessManager(
             server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
         }
 
-        var update = new GameServerUpdate { Server = server, InstanceCount = GetInstanceCount() };
-        await serversHub.Clients.All.ReceiveServerUpdate(update);
+        await serversHub.Clients.All.ReceiveServerUpdate(new GameServerUpdate { Server = server, InstanceCount = instanceCount });
     }
 
     public async Task PushAllServersUpdateAsync()

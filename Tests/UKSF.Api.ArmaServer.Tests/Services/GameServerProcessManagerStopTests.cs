@@ -81,7 +81,12 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
             Name = "Test",
             ProcessId = 1234,
             HeadlessClients = [],
-            Status = new GameServerStatus { Running = false, Launching = true }
+            Status = new GameServerStatus
+            {
+                Running = false,
+                Launching = true,
+                Mission = ""
+            }
         };
         _servers.Add(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns((Process)null);

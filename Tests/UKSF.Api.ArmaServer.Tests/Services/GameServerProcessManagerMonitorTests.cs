@@ -41,17 +41,8 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
 
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns((Process)null);
         TestProcess.Sight();
-        var callCount = 0;
-        _mockContext.Setup(x => x.Get())
-                    .Returns(() =>
-                        {
-                            callCount++;
-                            return callCount == 1 ? new List<DomainGameServer> { server } : new List<DomainGameServer>();
-                        }
-                    );
 
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(1000);
+        await _sut.CheckServer(server);
 
         server.ProcessId.Should().BeNull();
         server.Status.Running.Should().BeFalse();
@@ -61,11 +52,25 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
     [Fact]
     public async Task Monitor_WhenNoServersAndNoOrphanedProcesses_ExitsAndPushesZeroCount()
     {
-        _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer>());
+        var reads = 0;
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _mockContext.Setup(x => x.Get())
+                    .Returns(() =>
+                        {
+                            if (++reads == 3)
+                            {
+                                finished.TrySetResult();
+                            }
+
+                            return new List<DomainGameServer>();
+                        }
+                    );
+        _mockServersClient.Setup(x => x.ReceiveInstanceCount(0)).Returns(Task.CompletedTask);
 
         _sut.EnsureMonitorRunning();
-        await Task.Delay(500);
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
+        reads.Should().Be(3);
         _mockServersClient.Verify(x => x.ReceiveInstanceCount(0), Times.Once);
     }
 }

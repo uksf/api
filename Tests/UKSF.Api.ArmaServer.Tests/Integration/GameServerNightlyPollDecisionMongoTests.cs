@@ -98,7 +98,7 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
 
         outcome.Posts.Should().ContainSingle();
         outcome.Posts[0].Url.Should().Be("http://127.0.0.1:2330/command");
-        outcome.Posts[0].Body.Should().Be("[\"shutdown\"]");
+        outcome.Posts[0].Body.Should().Be("[\"shutdown\",\"idle\"]");
         outcome.Killed.Should().BeFalse();
         outcome.Stored.ProcessId.Should().Be(outcome.ProcessId);
         outcome.Stored.Status.StopPhase.Should().Be(StopPhase.Ending);

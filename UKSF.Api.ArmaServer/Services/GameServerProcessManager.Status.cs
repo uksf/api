@@ -23,6 +23,12 @@ public partial class GameServerProcessManager
             eventName,
             async gameServer =>
             {
+                if (gameServer.ProcessId is null && !gameServer.Status.Launching)
+                {
+                    logger.LogWarning($"Ignoring {eventName} for '{gameServer.Name}': no process is tracked");
+                    return;
+                }
+
                 if (PredatesProcess(gameServer, enqueuedAt))
                 {
                     logger.LogWarning($"Ignoring {eventName} for '{gameServer.Name}': it was sent before the current process started");
@@ -76,7 +82,7 @@ public partial class GameServerProcessManager
                 status.MaxPlayers = gameServerHelpers.GetMaxPlayerCountFromConfig(gameServer);
                 status.LastEventReceived = DateTime.UtcNow;
                 await gameServersContext.Update(gameServer.Id, GameServerUpdates.Observed(status, observed));
-                await PushServerUpdateAsync(gameServersContext.GetSingle(gameServer.Id) ?? gameServer);
+                await PublishObservedAsync(gameServer);
             }
         );
 

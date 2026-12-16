@@ -45,13 +45,20 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
         stale.ProcessId = 1;
         var current = Server();
         _servers.Add(current);
-        var calls = 0;
-        _mockContext.Setup(x => x.Get()).Returns(() => ++calls == 1 ? [stale] : new List<DomainGameServer>());
+        var probed = new List<int>();
+        OwnedProcesses.SightingReader.Value = processId =>
+        {
+            probed.Add(processId);
+            return processId == current.ProcessId
+                ? new ProcessSighting(ProcessSight.Present, current.ProcessStartedAt, current.ProcessBootId, current.ProcessStartTicks)
+                : new ProcessSighting(ProcessSight.Absent);
+        };
 
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(1000);
+        await _sut.CheckServer(stale);
 
         current.ProcessId.Should().Be(_process.Id);
+        probed.Should().Contain(_process.Id);
+        probed.Should().NotContain(1);
         _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
     }
 
@@ -71,14 +78,43 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
     }
 
     [Fact]
-    public async Task KillAll_SkipsAListedProcessThatAnotherApiOwns()
+    public async Task KillAll_SignalsTheOwnedProcessAndLeavesTheForeignOne()
     {
-        _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer>());
+        var owned = Server();
+        var foreign = Server();
+        foreign.Id = "foreign";
+        foreign.Name = "Other";
+        foreign.ProcessId = _process.Id + 1000;
+        foreign.ProcessBootId = "other-boot";
+        foreign.ProcessStartTicks = -1;
+        _servers.Add(owned);
+        _servers.Add(foreign);
+        var ownedId = owned.ProcessId!.Value;
+        var foreignId = foreign.ProcessId!.Value;
+        _mockContext.Setup(x => x.Get()).Returns(() => _servers);
+        var exited = TestProcess.Exited();
+        var probed = new List<int>();
+        var killed = false;
+        OwnedProcesses.SightingReader.Value = processId =>
+        {
+            probed.Add(processId);
+            return !killed && processId == owned.ProcessId
+                ? new ProcessSighting(ProcessSight.Present, owned.ProcessStartedAt, owned.ProcessBootId, owned.ProcessStartTicks)
+                : new ProcessSighting(ProcessSight.Absent);
+        };
+        _mockProcessUtilities.Setup(x => x.FindProcessById(owned.ProcessId!.Value)).Returns(exited);
+        _mockProcessUtilities.Setup(x => x.KillProcess(exited)).Callback(() => killed = true);
 
-        var killed = await _sut.KillAllAsync(_sut.KillAllTargets());
+        var signalled = await _sut.KillAllAsync(_sut.KillAllTargets());
 
-        killed.Should().Be(0);
-        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
+        signalled.Should().Be(1);
+        probed.Should().Contain(ownedId);
+        probed.Should().Contain(foreignId);
+        _mockProcessUtilities.Verify(x => x.KillProcess(exited), Times.Once);
+        _mockProcessUtilities.Verify(x => x.FindProcessById(foreignId), Times.Never);
+        owned.ProcessId.Should().BeNull();
+        foreign.ProcessId.Should().Be(foreignId);
+        exited.Dispose();
     }
 
     [Fact]
@@ -144,14 +180,12 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
             }
         );
         _servers.Add(server);
-        _mockContext.Setup(x => x.Get()).Returns([server]);
         var handler = new MockHttpMessageHandler(HttpStatusCode.OK);
         _mockHttpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler));
 
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(1500);
+        await _sut.CheckServer(server);
 
-        handler.RequestCount.Should().BeGreaterThanOrEqualTo(1);
+        handler.RequestCount.Should().Be(1);
         handler.LastRequestUri.Should().Be("http://127.0.0.1:2303/command");
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }

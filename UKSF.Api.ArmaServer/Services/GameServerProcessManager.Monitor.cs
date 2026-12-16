@@ -63,14 +63,17 @@ public partial class GameServerProcessManager
                     await CheckServer(server);
                 }
 
-                var instanceCount = GetInstanceCount();
+                var snapshot = gameServersContext.Get().ToList();
+                var instanceCount = CountInstances(snapshot);
+                _knownInstanceCount = instanceCount;
                 if (instanceCount != lastInstanceCount)
                 {
                     await serversHub.Clients.All.ReceiveInstanceCount(instanceCount);
                     lastInstanceCount = instanceCount;
                 }
 
-                if (!MonitorNeeded())
+                var tracked = snapshot.Where(Tracked).ToList();
+                if (tracked.Count == 0)
                 {
                     lock (_monitorLock)
                     {
@@ -84,7 +87,7 @@ public partial class GameServerProcessManager
                     continue;
                 }
 
-                await Task.Delay(serversWithProcess.Count == 0 ? TimeSpan.FromSeconds(30) : CalculateTickInterval(serversWithProcess));
+                await Task.Delay(CalculateTickInterval(tracked));
             }
         }
         catch (Exception ex)
@@ -185,6 +188,7 @@ public partial class GameServerProcessManager
         server.LaunchedBy = null;
         server.Status = new GameServerStatus();
         _shutdownSentAt.TryRemove(server.Id, out _);
+        _shutdownCommand.TryRemove(server.Id, out _);
         _watchdogWarned.TryRemove(server.Id, out _);
         _orphanWarned.TryRemove(server.Id, out _);
 

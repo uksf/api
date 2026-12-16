@@ -66,6 +66,8 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
         server.Status.StartedAt.Should().NotBeNull();
         _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
         _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
+        _mockContext.Verify(x => x.Get(), Times.Never);
+        _mockContext.Verify(x => x.GetSingle(server.Id), Times.Once);
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Once);
     }
 

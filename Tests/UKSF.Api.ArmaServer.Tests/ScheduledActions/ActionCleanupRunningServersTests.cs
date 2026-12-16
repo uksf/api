@@ -41,12 +41,18 @@ public class ActionCleanupRunningServersTests
     [InlineData(StopPhase.Saving)]
     [InlineData(StopPhase.Delivering)]
     [InlineData(StopPhase.Stopping)]
-    public async Task Run_WhileAnyServerIsStopping_KillsNothing(StopPhase phase)
+    public async Task Run_WhileAnotherServerIsStopping_StillStopsTheIdleServer(StopPhase phase)
     {
-        var idle = new DomainGameServer { Id = "idle", Status = new GameServerStatus { Running = true } };
+        var idle = new DomainGameServer
+        {
+            Id = "idle",
+            ProcessId = 1,
+            Status = new GameServerStatus { Running = true }
+        };
         var stopping = new DomainGameServer
         {
             Id = "stopping",
+            ProcessId = 2,
             Status = new GameServerStatus
             {
                 Running = true,
@@ -59,8 +65,9 @@ public class ActionCleanupRunningServersTests
 
         await _action.Run();
 
+        _processManager.Verify(x => x.StopIfIdleAsync(idle.Id), Times.Once);
+        _processManager.Verify(x => x.StopIfIdleAsync(stopping.Id), Times.Never);
         _processManager.Verify(x => x.StopServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
-        _processManager.Verify(x => x.StopIfIdleAsync(It.IsAny<string>()), Times.Never);
         _processManager.Verify(x => x.KillServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
         _processManager.Verify(x => x.KillAllAsync(It.IsAny<IReadOnlyCollection<TrackedProcess>>(), It.IsAny<bool>()), Times.Never);
     }
@@ -68,7 +75,12 @@ public class ActionCleanupRunningServersTests
     [Fact]
     public async Task Run_WithOnlyIdleUnpopulatedServers_StopsThemAndKillsNothing()
     {
-        var idle = new DomainGameServer { Id = "idle", Status = new GameServerStatus { Running = true } };
+        var idle = new DomainGameServer
+        {
+            Id = "idle",
+            ProcessId = 1,
+            Status = new GameServerStatus { Running = true }
+        };
         _rows.Add(idle);
 
         await _action.Run();
@@ -77,5 +89,37 @@ public class ActionCleanupRunningServersTests
         _processManager.Verify(x => x.StopServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
         _processManager.Verify(x => x.KillServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
         _processManager.Verify(x => x.KillAllAsync(It.IsAny<IReadOnlyCollection<TrackedProcess>>(), It.IsAny<bool>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Run_WhenOneServerIsDelivering_StopsTheIdleServer()
+    {
+        var idle = new DomainGameServer
+        {
+            Id = "idle",
+            Name = "Idle",
+            ProcessId = 1,
+            Status = new GameServerStatus { Running = true }
+        };
+        var delivering = new DomainGameServer
+        {
+            Id = "delivering",
+            Name = "Stuck",
+            ProcessId = 2,
+            Status = new GameServerStatus
+            {
+                Running = true,
+                StopPhase = StopPhase.Delivering,
+                StopPhaseEnteredAt = DateTime.UtcNow
+            }
+        };
+        _rows.Add(delivering);
+        _rows.Add(idle);
+
+        await _action.Run();
+
+        _processManager.Verify(x => x.StopIfIdleAsync(idle.Id), Times.Once);
+        _processManager.Verify(x => x.StopIfIdleAsync(delivering.Id), Times.Never);
+        _servers.Verify(x => x.GetSingle(It.IsAny<string>()), Times.Never);
     }
 }

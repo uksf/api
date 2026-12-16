@@ -74,7 +74,12 @@ public sealed class GameServerLifecycleWriteMongoTests : GameServerMongoHarness
     public async Task StopPhaseEvent_KeepsARenameWrittenAfterItsRead()
     {
         var (context, server) = await Seed(
-            new DomainGameServer { ApiPort = 2502, Status = new GameServerStatus { Running = true, StopPhase = StopPhase.Ending } }
+            new DomainGameServer
+            {
+                ApiPort = 2502,
+                ProcessId = 2502,
+                Status = new GameServerStatus { Running = true, StopPhase = StopPhase.Ending }
+            }
         );
         var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
 
