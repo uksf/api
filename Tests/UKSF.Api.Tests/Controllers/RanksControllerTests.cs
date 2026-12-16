@@ -107,7 +107,16 @@ public class RanksControllerTests
                 Order = 2
             }
         };
-        _mockRanksContext.Setup(x => x.Get()).Returns(updatedRanks);
+        _mockRanksContext.SetupSequence(x => x.Get())
+                         .Returns(
+                             new List<DomainRank>
+                             {
+                                 rankA,
+                                 rankB,
+                                 rankC
+                             }
+                         )
+                         .Returns(updatedRanks);
 
         // Act
         var result = await _controller.UpdateOrder(newOrder);

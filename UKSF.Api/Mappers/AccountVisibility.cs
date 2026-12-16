@@ -1,4 +1,5 @@
 using UKSF.Api.Core;
+using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 
 namespace UKSF.Api.Mappers;
@@ -25,10 +26,8 @@ public static class AccountVisibility
 
         if (!seesNotes && account.ServiceRecord is not null)
         {
-            foreach (var entry in account.ServiceRecord)
-            {
-                entry.Notes = null;
-            }
+            account.ServiceRecord = account.ServiceRecord.Select(entry => new ServiceRecordEntry { Occurence = entry.Occurence, Timestamp = entry.Timestamp })
+                                           .ToList();
         }
 
         if (!admin)

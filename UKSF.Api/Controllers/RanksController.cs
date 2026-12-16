@@ -158,17 +158,17 @@ public class RanksController(
             throw new BadRequestException("Rank order must include each rank once");
         }
 
+        var byId = stored.ToDictionary(x => x.Id);
+        if (newRankOrder.Any(rank => byId[rank.Id].Name != rank.Name))
+        {
+            throw new BadRequestException("Rank order must include each rank once");
+        }
+
         for (var index = 0; index < newRankOrder.Count; index++)
         {
             var rank = newRankOrder[index];
-            var current = ranksContext.GetSingle(rank.Name);
-            if (current is null || current.Id != rank.Id || current.Order != index)
+            if (byId[rank.Id].Order != index)
             {
-                if (current is null || current.Id != rank.Id)
-                {
-                    throw new BadRequestException("Rank order must include each rank once");
-                }
-
                 await ranksContext.Update(rank.Id, x => x.Order, index);
             }
         }
