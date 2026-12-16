@@ -25,6 +25,8 @@ public partial class GameServerProcessManager
         }
     }
 
+    internal Task MonitorTask { get; private set; } = Task.CompletedTask;
+
     public void EnsureMonitorRunning()
     {
         lock (_monitorLock)
@@ -33,46 +35,27 @@ public partial class GameServerProcessManager
             _monitorRunning = true;
         }
 
-        _ = Task.Run(MonitorLoop);
+        MonitorTask = Task.Run(MonitorLoop);
     }
 
+    private int _publishedInstanceCount = -1;
     private static readonly TimeSpan MonitorRestartDelay = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ShutdownResendInterval = TimeSpan.FromSeconds(15);
 
     private async Task MonitorLoop()
     {
-        var lastInstanceCount = -1;
+        _publishedInstanceCount = -1;
         try
         {
             while (true)
             {
-                List<DomainGameServer> serversWithProcess;
-                try
+                var tracked = await MonitorTickAsync();
+                if (tracked is null)
                 {
-                    serversWithProcess = gameServersContext.Get().Where(Tracked).ToList();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError("Process monitor failed to read server state, will retry next tick", ex);
                     await Task.Delay(TimeSpan.FromSeconds(5));
                     continue;
                 }
 
-                foreach (var server in serversWithProcess)
-                {
-                    await CheckServer(server);
-                }
-
-                var snapshot = gameServersContext.Get().ToList();
-                var instanceCount = CountInstances(snapshot);
-                _knownInstanceCount = instanceCount;
-                if (instanceCount != lastInstanceCount)
-                {
-                    await serversHub.Clients.All.ReceiveInstanceCount(instanceCount);
-                    lastInstanceCount = instanceCount;
-                }
-
-                var tracked = snapshot.Where(Tracked).ToList();
                 if (tracked.Count == 0)
                 {
                     lock (_monitorLock)
@@ -101,6 +84,36 @@ public partial class GameServerProcessManager
 
             EnsureMonitorRunning();
         }
+    }
+
+    internal async Task<List<DomainGameServer>> MonitorTickAsync()
+    {
+        List<DomainGameServer> serversWithProcess;
+        try
+        {
+            serversWithProcess = gameServersContext.Get().Where(Tracked).ToList();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("Process monitor failed to read server state, will retry next tick", ex);
+            return null;
+        }
+
+        foreach (var server in serversWithProcess)
+        {
+            await CheckServer(server);
+        }
+
+        var snapshot = gameServersContext.Get().ToList();
+        var instanceCount = CountInstances(snapshot);
+        _knownInstanceCount = instanceCount;
+        if (instanceCount != _publishedInstanceCount)
+        {
+            await serversHub.Clients.All.ReceiveInstanceCount(instanceCount);
+            _publishedInstanceCount = instanceCount;
+        }
+
+        return snapshot.Where(Tracked).ToList();
     }
 
     internal async Task CheckServer(DomainGameServer snapshot)

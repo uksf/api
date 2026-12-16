@@ -78,31 +78,50 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
     }
 
     [Fact]
-    public async Task KillAll_SignalsTheOwnedProcessAndLeavesTheForeignOne()
+    public async Task KillAll_WhenTheForeignPidIsLiveWithAnotherStartIdentity_SignalsOnlyTheOwnedProcess()
+    {
+        await KillAllLeavesTheForeignServer(new ProcessSighting(ProcessSight.Present, _processStart.AddMinutes(3), "boot-now", 999));
+    }
+
+    [Fact]
+    public async Task KillAll_WhenTheForeignPidIsMissing_SignalsOnlyTheOwnedProcess()
+    {
+        await KillAllLeavesTheForeignServer(new ProcessSighting(ProcessSight.Absent));
+    }
+
+    private async Task KillAllLeavesTheForeignServer(ProcessSighting foreignSighting)
     {
         var owned = Server();
         var foreign = Server();
         foreign.Id = "foreign";
         foreign.Name = "Other";
         foreign.ProcessId = _process.Id + 1000;
+        foreign.ProcessStartedAt = _processStart.AddMinutes(-5);
         foreign.ProcessBootId = "other-boot";
-        foreign.ProcessStartTicks = -1;
+        foreign.ProcessStartTicks = 100;
         _servers.Add(owned);
         _servers.Add(foreign);
         var ownedId = owned.ProcessId!.Value;
         var foreignId = foreign.ProcessId!.Value;
         _mockContext.Setup(x => x.Get()).Returns(() => _servers);
         var exited = TestProcess.Exited();
+        var foreignProcess = TestProcess.Exited();
         var probed = new List<int>();
         var killed = false;
         OwnedProcesses.SightingReader.Value = processId =>
         {
             probed.Add(processId);
-            return !killed && processId == owned.ProcessId
+            if (processId == foreignId)
+            {
+                return foreignSighting;
+            }
+
+            return !killed && processId == ownedId
                 ? new ProcessSighting(ProcessSight.Present, owned.ProcessStartedAt, owned.ProcessBootId, owned.ProcessStartTicks)
                 : new ProcessSighting(ProcessSight.Absent);
         };
-        _mockProcessUtilities.Setup(x => x.FindProcessById(owned.ProcessId!.Value)).Returns(exited);
+        _mockProcessUtilities.Setup(x => x.FindProcessById(ownedId)).Returns(exited);
+        _mockProcessUtilities.Setup(x => x.FindProcessById(foreignId)).Returns(foreignProcess);
         _mockProcessUtilities.Setup(x => x.KillProcess(exited)).Callback(() => killed = true);
 
         var signalled = await _sut.KillAllAsync(_sut.KillAllTargets());
@@ -111,10 +130,12 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
         probed.Should().Contain(ownedId);
         probed.Should().Contain(foreignId);
         _mockProcessUtilities.Verify(x => x.KillProcess(exited), Times.Once);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Once);
         _mockProcessUtilities.Verify(x => x.FindProcessById(foreignId), Times.Never);
         owned.ProcessId.Should().BeNull();
         foreign.ProcessId.Should().Be(foreignId);
         exited.Dispose();
+        foreignProcess.Dispose();
     }
 
     [Fact]
