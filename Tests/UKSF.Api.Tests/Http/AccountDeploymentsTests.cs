@@ -190,6 +190,17 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Another_member_asking_for_a_missing_account_is_forbidden_without_reading()
+    {
+        _host.ClearCommands();
+
+        var (status, _) = await Read(ObjectId.GenerateNewId().ToString(), _neverDeployed, Permissions.Member);
+
+        status.Should().Be(HttpStatusCode.Forbidden);
+        _host.CommandCount("find", "accounts").Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_member_with_no_sessions_gets_an_empty_record()
     {
         var (status, body) = await Read(_neverDeployed, _neverDeployed, Permissions.Member);

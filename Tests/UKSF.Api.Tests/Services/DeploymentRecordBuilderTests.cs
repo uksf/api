@@ -25,6 +25,67 @@ public class DeploymentRecordBuilderTests
         ((object)record.FieldHours).Should().BeNull();
     }
 
+    private static MissionSession EndedSession(params PlayerPresence[] presence) =>
+        new()
+        {
+            MissionStarted = Utc(1, 1, 10),
+            MissionEnded = Utc(1, 1, 14),
+            PlayerPresence = [..presence]
+        };
+
+    private static PlayerPresence Presence(string uid) =>
+        new()
+        {
+            Uid = uid,
+            Connected = Utc(1, 1, 9),
+            Disconnected = Utc(1, 1, 12)
+        };
+
+    [Fact]
+    public void Empty_presence_in_an_ended_session_makes_field_hours_unknown()
+    {
+        var record = DeploymentRecordBuilder.Build("player", [new PlayerMissionStats()], [EndedSession()]);
+        ((object)record.FieldHours).Should().BeNull();
+    }
+
+    [Fact]
+    public void Null_presence_in_an_ended_session_makes_field_hours_unknown()
+    {
+        var session = EndedSession();
+        session.PlayerPresence = null;
+        var record = DeploymentRecordBuilder.Build("player", [new PlayerMissionStats()], [session]);
+        ((object)record.FieldHours).Should().BeNull();
+    }
+
+    [Fact]
+    public void Presence_for_other_players_only_makes_field_hours_unknown()
+    {
+        var record = DeploymentRecordBuilder.Build("player", [new PlayerMissionStats()], [EndedSession(Presence("other"), Presence("another"))]);
+        ((object)record.FieldHours).Should().BeNull();
+    }
+
+    [Fact]
+    public void One_session_without_this_players_presence_makes_field_hours_unknown()
+    {
+        var record = DeploymentRecordBuilder.Build(
+            "player",
+            [new PlayerMissionStats(), new PlayerMissionStats()],
+            [EndedSession(Presence("player")), EndedSession(Presence("other"))]
+        );
+        ((object)record.FieldHours).Should().BeNull();
+    }
+
+    [Fact]
+    public void This_players_presence_in_an_ended_session_sums_clipped_hours()
+    {
+        var record = DeploymentRecordBuilder.Build(
+            "player",
+            [new PlayerMissionStats(), new PlayerMissionStats()],
+            [EndedSession(Presence("player"), Presence("other")), EndedSession(Presence("player"))]
+        );
+        record.FieldHours.Should().Be(4);
+    }
+
     [Fact]
     public void Missing_mission_end_and_last_batch_make_hours_unknown()
     {

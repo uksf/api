@@ -67,6 +67,17 @@ public sealed class AccountQualificationsReadTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Another_member_asking_for_a_missing_account_is_forbidden_without_reading()
+    {
+        _host.ClearCommands();
+
+        var response = await _host.As(_unqualified, Permissions.Member).GetAsync($"/accounts/{ObjectId.GenerateNewId()}/qualifications");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        _host.CommandCount("find", "accounts").Should().Be(0);
+    }
+
+    [Fact]
     public async Task Ids_are_canonicalized_and_malformed_ids_rejected()
     {
         var self = _host.As(_engineer, Permissions.Member);

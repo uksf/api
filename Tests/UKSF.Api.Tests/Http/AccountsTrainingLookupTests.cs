@@ -130,6 +130,17 @@ public sealed class AccountsTrainingLookupTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_member_without_command_asking_for_a_missing_account_is_forbidden_without_reading()
+    {
+        _host.ClearCommands();
+
+        var response = await _host.As(_held, Permissions.Member).GetAsync($"/accounts/training?ids={ObjectId.GenerateNewId()}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        _host.IdBatchReads("accounts").Should().Be(0);
+    }
+
+    [Fact]
     public async Task A_member_reads_their_own_training()
     {
         var response = await _host.As(_held, Permissions.Member).GetAsync($"/accounts/training?ids={_held}");
