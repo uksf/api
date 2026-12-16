@@ -19,8 +19,6 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public partial class GameDataExportServiceTests
 {
-    // ─── New multi-file FinishAsync tests (Phase 4 plan) ──────────────────────
-
     [Fact]
     public async Task FinishAsync_All_Three_Files_Present_Stores_All_With_Status_Success()
     {

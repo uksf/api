@@ -30,7 +30,7 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
         _handler = new PollHandler(async request =>
             {
                 _requests.Add(new RecordedRequest(request.RequestUri?.ToString(), request.Content is null ? "" : await request.Content.ReadAsStringAsync()));
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[[\"players\",[]]]") };
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[[\"players\",[]],[\"checksIdleShutdown\",true]]") };
             }
         );
     }
@@ -113,13 +113,13 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
         logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("Stalled") && message.Contains("Saving"))), Times.Once);
         processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         var shutdown = _requests.Single(request => request.Url == "http://127.0.0.1:2309/command");
-        shutdown.Body.Should().Be("[\"shutdown\"]");
+        shutdown.Body.Should().Be("[\"shutdown\",\"idle\"]");
         var storedStalled = await Stored.Find(x => x.Id == stalled.Id).SingleAsync();
         storedStalled.ProcessId.Should().Be(9090);
         storedStalled.Status.StopPhase.Should().Be(StopPhase.Saving);
         var storedIdle = await Stored.Find(x => x.Id == idle.Id).SingleAsync();
         storedIdle.ProcessId.Should().Be(process.Id);
-        storedIdle.Status.StopPhase.Should().Be(StopPhase.Ending);
+        storedIdle.Status.StopPhase.Should().Be(StopPhase.None);
     }
 
     private IHttpClientFactory Http()

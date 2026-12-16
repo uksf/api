@@ -137,7 +137,7 @@ public class DevRunHeadlessClientTests : IDisposable
                         TestProcess.Launched(10),
                         "p",
                         "m",
-                        UKSF.Api.ArmaServer.Telemetry.TelemetryLaunch.Without("s", "exe"),
+                        UKSF.Api.ArmaServer.Telemetry.TelemetryLaunch.Without("s"),
                         [new ProcessLaunch("exe", "hc1", "hc1"), new ProcessLaunch("exe", "hc2", "hc2")]
                     )
                 );

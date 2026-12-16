@@ -40,7 +40,15 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         string missionsRoot,
         string apiUrl = "http://localhost:5500",
         Func<string, string, Telemetry.TelemetryLaunch> begin = null
-    ) : this(processUtilities, () => profilesRoot, () => configsRoot, () => missionsRoot, () => apiUrl, null, begin ?? Telemetry.TelemetryLaunch.Without) { }
+    ) : this(
+        processUtilities,
+        () => profilesRoot,
+        () => configsRoot,
+        () => missionsRoot,
+        () => apiUrl,
+        null,
+        begin ?? ((serverId, _) => Telemetry.TelemetryLaunch.Without(serverId))
+    ) { }
 
     private SyntheticServerLauncher(
         IProcessUtilities processUtilities,

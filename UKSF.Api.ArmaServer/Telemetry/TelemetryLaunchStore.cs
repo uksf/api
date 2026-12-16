@@ -30,6 +30,7 @@ public sealed partial class TelemetryLaunchRecord
     public long? StartTicks { get; set; }
     public string SpoolRoot { get; set; }
     public bool Ingested { get; set; }
+    public HashSet<string> Committed { get; set; } = [];
     public DateTime? ExitSeenAt { get; set; }
 
     [JsonIgnore]

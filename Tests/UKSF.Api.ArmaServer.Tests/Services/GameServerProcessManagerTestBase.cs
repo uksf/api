@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Net.Http;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
@@ -48,6 +49,10 @@ public abstract class GameServerProcessManagerTestBase
         _mockContext.Setup(x => x.GetSingle(It.IsAny<string>()))
                     .Returns<string>(id => _servers.FirstOrDefault(server => server.Id == id) ??
                                            _mockContext.Object.Get()?.FirstOrDefault(server => server.Id == id)
+                    );
+        _mockContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<DomainGameServer, bool>>>(), It.IsAny<Expression<Func<DomainGameServer, object>>>()))
+                    .Returns((Expression<Func<DomainGameServer, bool>> filter, Expression<Func<DomainGameServer, object>> _) =>
+                                 _servers.FirstOrDefault(filter.Compile())
                     );
         _mockContext.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>())).Returns(Task.CompletedTask);
 

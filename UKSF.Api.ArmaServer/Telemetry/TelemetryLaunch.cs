@@ -22,7 +22,7 @@ public sealed class TelemetryLaunch
 
     public string SpoolRoot { get; }
 
-    public static TelemetryLaunch Without(string serverId, string executable) => new(null, serverId, null);
+    public static TelemetryLaunch Without(string serverId) => new(null, serverId, null);
 
     public LaunchedProcess Start(
         IProcessUtilities processes,

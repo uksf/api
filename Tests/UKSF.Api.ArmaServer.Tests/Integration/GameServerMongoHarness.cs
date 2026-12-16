@@ -33,6 +33,7 @@ public abstract class GameServerMongoHarness : IDisposable
     private readonly IMongoRunner _runner = TestMongo.Start();
     protected readonly IMongoDatabase Database;
     protected readonly MongoDB.Driver.IMongoCollection<DomainGameServer> Stored;
+    protected readonly List<GameServerUpdate> Published = [];
 
     protected GameServerMongoHarness()
     {
@@ -66,7 +67,16 @@ public abstract class GameServerMongoHarness : IDisposable
     )
     {
         var client = new Mock<IServersClient>();
-        client.Setup(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>())).Returns(Task.CompletedTask);
+        client.Setup(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()))
+              .Callback<GameServerUpdate>(update =>
+                  {
+                      lock (Published)
+                      {
+                          Published.Add(update);
+                      }
+                  }
+              )
+              .Returns(Task.CompletedTask);
         client.Setup(x => x.ReceiveInstanceCount(It.IsAny<int>())).Returns(Task.CompletedTask);
         var clients = new Mock<IHubClients<IServersClient>>();
         clients.Setup(x => x.All).Returns(client.Object);

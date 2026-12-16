@@ -94,14 +94,14 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
     [Fact]
     public async Task ConfirmedIdlePoll_SendsShutdownAndDoesNotKill()
     {
-        var outcome = await Decide(_ => Ok("[[\"players\",[]]]"), rowPlayers: ["Ada"]);
+        var outcome = await Decide(_ => Ok("[[\"players\",[]],[\"checksIdleShutdown\",true]]"), rowPlayers: ["Ada"]);
 
         outcome.Posts.Should().ContainSingle();
         outcome.Posts[0].Url.Should().Be("http://127.0.0.1:2330/command");
-        outcome.Posts[0].Body.Should().Be("[\"shutdown\"]");
+        outcome.Posts[0].Body.Should().Be("[\"shutdown\",\"idle\"]");
         outcome.Killed.Should().BeFalse();
         outcome.Stored.ProcessId.Should().Be(outcome.ProcessId);
-        outcome.Stored.Status.StopPhase.Should().Be(StopPhase.Ending);
+        outcome.Stored.Status.StopPhase.Should().Be(StopPhase.None);
     }
 
     private async Task<Outcome> Decide(

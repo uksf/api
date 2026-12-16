@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using MongoDB.Driver;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.Core;
@@ -17,7 +18,6 @@ public partial class DevRunService : IDevRunService
     private const int InlineResultBytesMax = 1_048_576;
     private const int DiskResultBytesMax = 14 * 1_048_576;
     private const int LogLineMaxChars = 4096;
-    private const int LogArrayCap = 10_000;
 
     private readonly IDevRunLauncher _launcher;
     private readonly IDevRunsContext _context;
@@ -74,12 +74,14 @@ public partial class DevRunService : IDevRunService
             Status = DevRunStatus.Running
         };
         SyntheticLaunchResult launch = null;
+        var inserted = false;
         try
         {
             var admission = run.Begin(unit =>
                 {
                     _runs[runId] = run;
                     _context.Add(record).GetAwaiter().GetResult();
+                    inserted = true;
                     CleanUpArtifacts();
                     launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients, unit);
                     return launch.Server;
@@ -102,12 +104,12 @@ public partial class DevRunService : IDevRunService
         }
         catch (InvalidModPathException ex)
         {
-            _ = EndRunAsync(run);
+            FailLaunch(run, inserted, ex);
             return new DevRunTriggerResult(DevRunTriggerOutcome.BadModPaths, runId, ex.MissingPaths);
         }
-        catch
+        catch (Exception ex)
         {
-            _ = EndRunAsync(run);
+            FailLaunch(run, inserted, ex);
             throw;
         }
     }
@@ -116,7 +118,7 @@ public partial class DevRunService : IDevRunService
 
     public DevRunStatusResponse GetStatus(string runId)
     {
-        var record = _context.GetSingle(x => x.RunId == runId);
+        var record = _context.FindFirst(x => x.RunId == runId);
         if (record is null)
         {
             return null;
@@ -126,74 +128,47 @@ public partial class DevRunService : IDevRunService
         return new DevRunStatusResponse(record.RunId, record.Status, record.StartedAt, record.CompletedAt, resultPreview, record.FailureDetail);
     }
 
-    public async Task AppendLogAsync(string runId, string line)
-    {
-        var record = _context.GetSingle(x => x.RunId == runId);
-        if (record is null)
-        {
-            return;
-        }
-
-        if (record.Logs.Count >= LogArrayCap)
-        {
-            if (!record.LogsTruncated)
-            {
-                await _context.Update(record.Id, x => x.LogsTruncated, true);
-            }
-
-            return;
-        }
-
-        if (line == DevRunLauncher.MissionRunningLogLine)
-        {
-            LaunchPendingHeadlessClients(runId);
-        }
-
-        var truncatedLine = line.Length > LogLineMaxChars ? line[..4090] + "[...]" : line;
-        record.Logs.Add(new DevRunLogEntry(DateTime.UtcNow, truncatedLine));
-        await _context.Update(record.Id, x => x.Logs, record.Logs);
-    }
-
     public async Task AppendResultAsync(string runId, string payload)
     {
-        var record = _context.GetSingle(x => x.RunId == runId);
-        if (record is null)
-        {
-            return;
-        }
-
         var byteLen = Encoding.UTF8.GetByteCount(payload);
         if (byteLen > DiskResultBytesMax)
         {
-            await SetStatusAsync(record, DevRunStatus.FailedTooLarge, $"Result {byteLen} B exceeds {DiskResultBytesMax} B cap.");
+            await CompleteAsync(runId, DevRunStatus.FailedTooLarge, $"Result {byteLen} B exceeds {DiskResultBytesMax} B cap.");
         }
         else if (byteLen <= InlineResultBytesMax)
         {
-            await _context.Update(record.Id, x => x.Result, payload);
+            await _context.UpdateIfMatched(x => x.RunId == runId, Builders<DomainDevRun>.Update.Set(x => x.Result, payload));
         }
-        else
+        else if (_context.FindFirst(x => x.RunId == runId) is not null)
         {
             var storageRoot = _variablesService.GetVariable("SERVER_PATH_DEV_RUN_RESULTS").AsString();
             Directory.CreateDirectory(storageRoot);
             var filePath = Path.Combine(storageRoot, $"{runId}.txt");
             await File.WriteAllTextAsync(filePath, payload, Encoding.UTF8);
-            await _context.Update(record.Id, x => x.ResultFilePath, filePath);
+            await _context.UpdateIfMatched(x => x.RunId == runId, Builders<DomainDevRun>.Update.Set(x => x.ResultFilePath, filePath));
         }
     }
 
-    public async Task FinishAsync(string runId)
+    public async Task FinishAsync(string runId, string failureReason = null)
     {
-        var record = _context.GetSingle(x => x.RunId == runId);
-        if (record is not null && record.Status == DevRunStatus.Running)
+        try
         {
-            await _context.Update(record.Id, x => x.Status, DevRunStatus.Success);
-            await _context.Update(record.Id, x => x.CompletedAt, (DateTime?)DateTime.UtcNow);
+            if (failureReason is not null)
+            {
+                await CompleteAsync(runId, DevRunStatus.FailedNoOutput, failureReason);
+            }
+            else if (!await CompleteWithResultAsync(runId))
+            {
+                await CompleteAsync(runId, DevRunStatus.FailedNoOutput, NoResultDetail);
+            }
         }
-
-        _pendingHeadlessClients.TryRemove(runId, out _);
-        if (_runs.TryGetValue(runId, out var run))
+        finally
         {
-            run.Close();
+            _pendingHeadlessClients.TryRemove(runId, out _);
+            if (_runs.TryGetValue(runId, out var run))
+            {
+                run.Close();
+            }
         }
     }
 
@@ -204,15 +179,32 @@ public partial class DevRunService : IDevRunService
             switch (await run.WatchAsync(timeoutSeconds))
             {
                 case SyntheticRunEnd.Exited:
-                    await FailIfRunningAsync(record.RunId, DevRunStatus.FailedNoOutput, "Process exited without signalling completion."); break;
+                    await CompleteAsync(record.RunId, DevRunStatus.FailedNoOutput, "Process exited without signalling completion."); break;
                 case SyntheticRunEnd.TimedOut:
-                    await FailIfRunningAsync(record.RunId, DevRunStatus.FailedTimeout, $"Dev run did not complete within {timeoutSeconds} s."); break;
+                    await CompleteAsync(record.RunId, DevRunStatus.FailedTimeout, $"Dev run did not complete within {timeoutSeconds} s."); break;
             }
         }
         finally
         {
             await EndRunAsync(run);
         }
+    }
+
+    private void FailLaunch(SyntheticRun run, bool inserted, Exception exception)
+    {
+        try
+        {
+            if (inserted)
+            {
+                CompleteAsync(run.RunId, DevRunStatus.FailedLaunch, exception.Message).GetAwaiter().GetResult();
+            }
+        }
+        catch (Exception statusWriteError)
+        {
+            _logger.LogError($"Dev run {run.RunId} could not record its failed launch", statusWriteError);
+        }
+
+        _ = EndRunAsync(run);
     }
 
     private Task EndRunAsync(SyntheticRun run) =>
@@ -224,25 +216,6 @@ public partial class DevRunService : IDevRunService
                 return Task.CompletedTask;
             }
         );
-
-    private async Task FailIfRunningAsync(string runId, DevRunStatus status, string failureDetail)
-    {
-        var current = _context.GetSingle(x => x.RunId == runId);
-        if (current?.Status == DevRunStatus.Running)
-        {
-            await SetStatusAsync(current, status, failureDetail);
-        }
-    }
-
-    private async Task SetStatusAsync(DomainDevRun record, DevRunStatus status, string failureDetail = null)
-    {
-        await _context.Update(record.Id, x => x.Status, status);
-        await _context.Update(record.Id, x => x.CompletedAt, (DateTime?)DateTime.UtcNow);
-        if (failureDetail is not null)
-        {
-            await _context.Update(record.Id, x => x.FailureDetail, failureDetail);
-        }
-    }
 
     private void CleanUpArtifacts()
     {

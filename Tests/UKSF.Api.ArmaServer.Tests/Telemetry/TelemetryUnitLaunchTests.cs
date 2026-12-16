@@ -118,7 +118,7 @@ public sealed class TelemetryUnitLaunchTests : IDisposable
     [Fact]
     public void WithoutTelemetry_TheUnitLaunchKeepsTheProcessPath()
     {
-        TelemetryLaunch.Without("srv", Executable).Start(_processes.Object, Executable, "-port=2302", ProcessPriorityClass.Normal, "dedi");
+        TelemetryLaunch.Without("srv").Start(_processes.Object, Executable, "-port=2302", ProcessPriorityClass.Normal, "dedi");
 
         _systemctl.Started.Should().BeEmpty();
         _processes.Verify(x => x.LaunchManagedProcess(Executable, "-port=2302", ProcessPriorityClass.Normal, null), Times.Once);

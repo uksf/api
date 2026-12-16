@@ -45,7 +45,6 @@ public sealed class SyntheticRunLifecycleTests : SyntheticSlotFixture
         await WaitForRelease();
         var next = sut.Trigger("5.1.0");
         next.Outcome.Should().Be(TriggerOutcome.Started);
-        await Task.Delay(100);
         sut.GetStatus().Should().BeEquivalentTo(new { next.RunId, Status = GameDataExportStatus.Running });
 
         Sight(4242, ProcessSight.Absent);

@@ -73,8 +73,6 @@ public partial class DevRunServiceTests : IDisposable
     private DevRunService BuildService(int pollMs = 50, int timeoutSeconds = 5) =>
         new(_launcher.Object, _context.Object, _processUtilities.Object, _gate.Object, _variablesService.Object, _logger.Object, pollMs, timeoutSeconds);
 
-    private void SetupGetSingle(DomainDevRun record) => _context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(record);
-
     [Fact]
     public void Trigger_returns_AlreadyRunning_when_gate_held()
     {
@@ -132,114 +130,5 @@ public partial class DevRunServiceTests : IDisposable
         );
 
         _launcher.Verify(x => x.Launch(result.RunId, "diag_log \"hello\";", It.Is<IReadOnlyList<string>>(m => m.Count == 1)), Times.Once);
-    }
-
-    [Fact]
-    public async Task AppendLogAsync_appends_log_entry()
-    {
-        var record = new DomainDevRun
-        {
-            Id = "id1",
-            RunId = "run1",
-            Logs = []
-        };
-        SetupGetSingle(record);
-
-        List<DevRunLogEntry> capturedLogs = null;
-        _context.Setup(x => x.Update("id1", It.IsAny<Expression<Func<DomainDevRun, List<DevRunLogEntry>>>>(), It.IsAny<List<DevRunLogEntry>>()))
-                .Callback<string, Expression<Func<DomainDevRun, List<DevRunLogEntry>>>, List<DevRunLogEntry>>((_, _, v) => capturedLogs = v)
-                .Returns(Task.CompletedTask);
-
-        var sut = BuildService();
-        await sut.AppendLogAsync("run1", "hello log");
-
-        capturedLogs.Should().NotBeNull();
-        capturedLogs.Should().ContainSingle(e => e.Line == "hello log");
-    }
-
-    [Fact]
-    public async Task AppendLogAsync_truncates_line_over_4096_chars()
-    {
-        var record = new DomainDevRun
-        {
-            Id = "id1",
-            RunId = "run1",
-            Logs = []
-        };
-        SetupGetSingle(record);
-
-        List<DevRunLogEntry> capturedLogs = null;
-        _context.Setup(x => x.Update("id1", It.IsAny<Expression<Func<DomainDevRun, List<DevRunLogEntry>>>>(), It.IsAny<List<DevRunLogEntry>>()))
-                .Callback<string, Expression<Func<DomainDevRun, List<DevRunLogEntry>>>, List<DevRunLogEntry>>((_, _, v) => capturedLogs = v)
-                .Returns(Task.CompletedTask);
-
-        var longLine = new string('x', 5000);
-        var sut = BuildService();
-        await sut.AppendLogAsync("run1", longLine);
-
-        capturedLogs.Should().ContainSingle();
-        capturedLogs![0].Line.Should().EndWith("[...]");
-        capturedLogs[0].Line.Length.Should().BeLessThanOrEqualTo(4096);
-    }
-
-    [Fact]
-    public async Task AppendLogAsync_caps_at_LogArrayCap_and_sets_LogsTruncated()
-    {
-        var logs = new List<DevRunLogEntry>();
-        for (var i = 0; i < 10_000; i++)
-        {
-            logs.Add(new DevRunLogEntry(DateTime.UtcNow, $"line {i}"));
-        }
-
-        var record = new DomainDevRun
-        {
-            Id = "id1",
-            RunId = "run1",
-            Logs = logs,
-            LogsTruncated = false
-        };
-        SetupGetSingle(record);
-
-        bool? capturedTruncated = null;
-        _context.Setup(x => x.Update("id1", It.IsAny<Expression<Func<DomainDevRun, bool>>>(), It.IsAny<bool>()))
-                .Callback<string, Expression<Func<DomainDevRun, bool>>, bool>((_, _, v) => capturedTruncated = v)
-                .Returns(Task.CompletedTask);
-
-        var sut = BuildService();
-        await sut.AppendLogAsync("run1", "overflow line");
-
-        capturedTruncated.Should().BeTrue();
-        _context.Verify(x => x.Update("id1", It.IsAny<Expression<Func<DomainDevRun, List<DevRunLogEntry>>>>(), It.IsAny<List<DevRunLogEntry>>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task FinishAsync_sets_Success_and_CompletedAt()
-    {
-        var record = new DomainDevRun
-        {
-            Id = "id1",
-            RunId = "run1",
-            Status = DevRunStatus.Running
-        };
-        SetupGetSingle(record);
-
-        DevRunStatus? capturedStatus = null;
-        DateTime? capturedCompletedAt = null;
-
-        _context.Setup(x => x.Update("id1", It.IsAny<Expression<Func<DomainDevRun, DevRunStatus>>>(), It.IsAny<DevRunStatus>()))
-                .Callback<string, Expression<Func<DomainDevRun, DevRunStatus>>, DevRunStatus>((_, _, v) => capturedStatus = v)
-                .Returns(Task.CompletedTask);
-
-        _context.Setup(x => x.Update("id1", It.IsAny<Expression<Func<DomainDevRun, DateTime?>>>(), It.IsAny<DateTime?>()))
-                .Callback<string, Expression<Func<DomainDevRun, DateTime?>>, DateTime?>((_, _, v) => capturedCompletedAt = v)
-                .Returns(Task.CompletedTask);
-
-        var before = DateTime.UtcNow;
-        var sut = BuildService();
-        await sut.FinishAsync("run1");
-
-        capturedStatus.Should().Be(DevRunStatus.Success);
-        capturedCompletedAt.Should().NotBeNull();
-        capturedCompletedAt!.Value.Should().BeOnOrAfter(before);
     }
 }

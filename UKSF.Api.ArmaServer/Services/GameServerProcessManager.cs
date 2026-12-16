@@ -30,7 +30,7 @@ public partial class GameServerProcessManager(
 ) : IGameServerProcessManager
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _serverLocks = new();
-    private readonly ConcurrentDictionary<string, DateTime> _shutdownSentAt = new();
+    private readonly ConcurrentDictionary<string, (TrackedProcess Process, DateTime SentAt)> _shutdownRequests = new();
     private readonly ConcurrentDictionary<string, bool> _watchdogWarned = new();
     private readonly ConcurrentDictionary<string, bool> _orphanWarned = new();
     private readonly Lock _monitorLock = new();
@@ -40,6 +40,22 @@ public partial class GameServerProcessManager(
     {
         return _serverLocks.GetOrAdd(serverId, _ => new SemaphoreSlim(1, 1));
     }
+
+    private Task WithRequestedProcessesAsync(DomainGameServer requested, Func<DomainGameServer, Task> action) =>
+        WithCurrentServerAsync(
+            requested.Id,
+            current =>
+            {
+                if (requested.ProcessId != current.ProcessId ||
+                    requested.ServerProcess != current.ServerProcess ||
+                    !requested.HeadlessClients.ToHashSet().SetEquals(current.HeadlessClients))
+                {
+                    throw new BadRequestException($"The processes for '{current.Name}' changed. Reload the page and try again");
+                }
+
+                return action(current);
+            }
+        );
 
     private async Task<bool> WithCurrentServerAsync(string serverId, Func<DomainGameServer, Task> action, bool waitForLock = true)
     {
@@ -72,7 +88,7 @@ public partial class GameServerProcessManager(
 
     private Task<bool> WithCurrentServerAsync(int apiPort, string eventName, Func<DomainGameServer, Task> action)
     {
-        var serverId = gameServersContext.GetSingle(x => x.ApiPort == apiPort)?.Id;
+        var serverId = gameServersContext.FindFirst(x => x.ApiPort == apiPort)?.Id;
         if (serverId is null)
         {
             logger.LogWarning($"Received {eventName} but no server matches apiPort {apiPort}");
@@ -80,44 +96,6 @@ public partial class GameServerProcessManager(
         }
 
         return WithCurrentServerAsync(serverId, action);
-    }
-
-    public int GetInstanceCount()
-    {
-        return gameServersContext.Get().Sum(server => (server.ProcessId is null ? 0 : 1) + server.HeadlessClients.Count);
-    }
-
-    public async Task PushServerUpdateAsync(DomainGameServer server)
-    {
-        server.LogSources = rptLogService.GetLogSources(server);
-        if (server.Status is not null)
-        {
-            server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
-        }
-
-        var update = new GameServerUpdate { Server = server.WithoutSecrets(), InstanceCount = GetInstanceCount() };
-        await serversHub.Clients.All.ReceiveServerUpdate(update);
-    }
-
-    public async Task PushAllServersUpdateAsync()
-    {
-        var servers = gameServersContext.Get().ToList();
-        foreach (var server in servers)
-        {
-            server.LogSources = rptLogService.GetLogSources(server);
-            if (server.Status is not null)
-            {
-                server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
-            }
-        }
-
-        var update = new GameServersUpdate
-        {
-            Servers = servers.Select(server => server.WithoutSecrets()).ToList(),
-            Missions = missionsService.GetActiveMissions(),
-            InstanceCount = GetInstanceCount()
-        };
-        await serversHub.Clients.All.ReceiveServersUpdate(update);
     }
 
     public async Task LaunchServerAsync(DomainGameServer requested, string missionName, string launchedBy, int playerCount)

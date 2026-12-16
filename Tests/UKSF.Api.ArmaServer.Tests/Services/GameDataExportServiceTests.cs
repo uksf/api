@@ -28,6 +28,7 @@ public partial class GameDataExportServiceTests : IDisposable
     private readonly Mock<IArmaSyntheticLaunchGate> _gate = new();
 
     private readonly List<DomainGameDataExport> _persistedRecords = new();
+    private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public GameDataExportServiceTests()
     {
@@ -43,6 +44,7 @@ public partial class GameDataExportServiceTests : IDisposable
                      return SyntheticAdmission.Acquired;
                  }
              );
+        _gate.Setup(x => x.Release(It.IsAny<string>())).Callback(() => _released.TrySetResult());
         OwnedProcesses.SightingReader.Value = processId => _alive.TryGetValue(processId, out var alive) && alive()
             ? new ProcessSighting(ProcessSight.Present, DateTime.UnixEpoch, "test-boot", -1)
             : new ProcessSighting(ProcessSight.Absent);
@@ -110,27 +112,15 @@ public partial class GameDataExportServiceTests : IDisposable
 
     private async Task<DomainGameDataExport> WaitForPersistedRecord(int maxWaitMs = 5000)
     {
-        DomainGameDataExport record = null;
-        for (var i = 0; i < maxWaitMs / 50; i++)
-        {
-            await Task.Delay(50);
-            if (_persistedRecords.Count > 0)
-            {
-                record = _persistedRecords.Last();
-                break;
-            }
-        }
-
-        record.Should().NotBeNull("waited {0}ms but no finished DomainGameDataExport was persisted via _context.Replace", maxWaitMs);
-        return record!;
+        await _released.Task.WaitAsync(TimeSpan.FromMilliseconds(maxWaitMs));
+        _persistedRecords.Should().NotBeEmpty("the run released its slot without persisting a finished DomainGameDataExport");
+        return _persistedRecords.Last();
     }
 
     private static string CompleteConfig(int padBytes) => "class CfgPatches {\n\tpad = \"" + new string('x', padBytes) + "\";\n};\n";
 
     private static string TruncatedConfig(int padBytes) =>
         "class CfgPatches {\n\tpad = \"" + new string('x', padBytes) + "\";\n\tclass CommunicationsMedium {\n";
-
-    // ─── Gate / status tests ─────────────────────────────────────────────────
 
     [Fact]
     public void Trigger_returns_AlreadyRunning_when_gate_is_held()
@@ -193,9 +183,7 @@ public partial class GameDataExportServiceTests : IDisposable
     [Fact]
     public void GetStatus_AfterTrigger_ReturnsRunningWithRunIdAndTimestamp()
     {
-        _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>()))
-                 .Returns(LaunchResult(4242, "C:/uksf_exports", "5-23-9"))
-                 .Callback(() => Thread.Sleep(50));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>())).Returns(LaunchResult(4242, "C:/uksf_exports", "5-23-9"));
 
         var sut = CreateSut();
         var trigger = sut.Trigger("5.23.9");

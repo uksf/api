@@ -94,7 +94,8 @@ public partial class GameServersController(
     public async Task<bool> EditGameServer([FromBody] DomainGameServer gameServer)
     {
         var environmentChanged = await gameServersService.EditServerAsync(gameServer);
-        await processManager.PushServerUpdateAsync(gameServersService.GetServer(gameServer.Id));
+        var updatedServer = gameServersService.GetServer(gameServer.Id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
+        await processManager.PushServerUpdateAsync(updatedServer);
         return environmentChanged;
     }
 
@@ -135,7 +136,7 @@ public partial class GameServersController(
             throw new BadRequestException("Server is not running. This shouldn't happen so please contact an admin");
         }
 
-        if (gameServer.Status.StopPhase != StopPhase.None)
+        if (StopPhaseWatchdog.ShutdownAcknowledged(gameServer.Status))
         {
             throw new BadRequestException("Server is already stopping. A second stop would interrupt the shutdown in progress");
         }

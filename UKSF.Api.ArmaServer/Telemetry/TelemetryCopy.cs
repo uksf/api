@@ -6,6 +6,7 @@ internal static class TelemetryCopy
 {
     public static async Task<bool> IngestLaunch(
         TelemetryService service,
+        TelemetryLaunchRecord record,
         string spool,
         string launchFolder,
         Action<string> report,
@@ -29,7 +30,7 @@ internal static class TelemetryCopy
                 cancellationToken.ThrowIfCancellationRequested();
                 var producer = Admitted(spool, producerDir, report);
                 if (producer is null) return false;
-                if (!producer.Value || !await IngestProducer(service, producerDir, report, cancellationToken)) complete = false;
+                if (!producer.Value || !await IngestProducer(service, record, launchFolder, producerDir, report, cancellationToken)) complete = false;
             }
         }
 
@@ -49,7 +50,14 @@ internal static class TelemetryCopy
         return false;
     }
 
-    private static async Task<bool> IngestProducer(TelemetryService service, string folder, Action<string> report, CancellationToken cancellationToken)
+    private static async Task<bool> IngestProducer(
+        TelemetryService service,
+        TelemetryLaunchRecord record,
+        string launchFolder,
+        string folder,
+        Action<string> report,
+        CancellationToken cancellationToken
+    )
     {
         var files = Files(folder, cancellationToken).ToList();
         var sealedByStem = files.Where(Sealed).ToDictionary(Stem, StringComparer.Ordinal);
@@ -57,6 +65,8 @@ internal static class TelemetryCopy
         foreach (var path in files)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var progressKey = Path.GetRelativePath(launchFolder, path);
+            if (record.Committed.Contains(progressKey)) continue;
             try
             {
                 if ((File.GetAttributes(path) & FileAttributes.Directory) != 0 || (!Sealed(path) && !Open(path)))
@@ -72,7 +82,12 @@ internal static class TelemetryCopy
                         complete = false;
                     }
                 }
-                else if (!await Ingest(service, path, report, cancellationToken))
+                else if (await Ingest(service, path, report, cancellationToken))
+                {
+                    record.Committed.Add(progressKey);
+                    service.Launches.Save(record);
+                }
+                else
                 {
                     complete = false;
                 }
@@ -146,8 +161,7 @@ internal static class TelemetryCopy
         }
 
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        await using var body = new MemoryStream(bytes, false);
-        var result = await service.Store(segment.Run, segment.Producer, segment.SegNo, hash, body, cancellationToken);
+        var result = await service.StoreValidated(segment, hash, bytes, cancellationToken);
         if (result.Status is "committed" or "duplicate") return true;
         report(result.Status + " " + path);
         return false;

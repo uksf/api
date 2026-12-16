@@ -33,7 +33,7 @@ public sealed class SyntheticSlotTests : SyntheticSlotFixture
         Sight(10, ProcessSight.Present, dedicated.Tracked);
         Sight(11, ProcessSight.Unreadable);
         _processes.Setup(x => x.LaunchManagedProcess("exe", "hc", ProcessPriorityClass.Normal, It.IsAny<IReadOnlyDictionary<string, string>>())).Returns(11);
-        LaunchDevRun(new SyntheticLaunchResult(dedicated, "profile", "mission", TelemetryLaunch.Without("s", "exe"), [new ProcessLaunch("exe", "hc", "hc-0")]));
+        LaunchDevRun(new SyntheticLaunchResult(dedicated, "profile", "mission", TelemetryLaunch.Without("s"), [new ProcessLaunch("exe", "hc", "hc-0")]));
         var sut = DevRuns();
         var runId = sut.Trigger("diag_log 1;", [], null, null, 1).RunId;
         await sut.AppendLogAsync(runId, DevRunLauncher.MissionRunningLogLine);

@@ -86,8 +86,8 @@ public class GameServersService(
 
     public async Task<bool> EditServerAsync(DomainGameServer server)
     {
+        var oldGameServer = gameServersContext.GetSingle(server.Id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         EnsureUnique(server);
-        var oldGameServer = gameServersContext.GetSingle(server.Id);
         logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.WithoutSecrets().Changes(server.WithoutSecrets())}");
         var environmentChanged = false;
         if (oldGameServer.Environment != server.Environment)

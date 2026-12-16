@@ -55,6 +55,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         {
             Id = "s1",
             ApiPort = 2303,
+            ProcessId = 1,
             Status = new GameServerStatus { StopPhase = StopPhase.Ending, StopRequestedAt = requested }
         };
         _servers.Add(server);
@@ -74,6 +75,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         {
             Id = "s1",
             ApiPort = 2303,
+            ProcessId = 1,
             Status = new GameServerStatus
             {
                 StopPhase = StopPhase.Saving,
@@ -169,6 +171,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         {
             Id = "s1",
             ApiPort = 2303,
+            ProcessId = 1,
             Status = new GameServerStatus { StopPhase = StopPhase.Saving, StopPhaseEnteredAt = DateTime.UtcNow }
         };
         _servers.Add(server);
@@ -188,6 +191,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         {
             Id = "s1",
             ApiPort = 2303,
+            ProcessId = 1,
             Status = new GameServerStatus { StopPhase = StopPhase.Stopping, StopPhaseEnteredAt = enteredAt }
         };
         _servers.Add(server);
@@ -207,6 +211,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         {
             Id = "s1",
             ApiPort = 2303,
+            ProcessId = 1,
             Status = new GameServerStatus { StopPhase = StopPhase.Delivering, StopPhaseEnteredAt = DateTime.UtcNow }
         };
         _servers.Add(server);

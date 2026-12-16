@@ -21,12 +21,12 @@ public class GameServerMonitorShutdownRetryTests : GameServerProcessManagerTestB
     }
 
     [Theory]
-    [InlineData(StopPhase.None, false, 0)]
-    [InlineData(StopPhase.Ending, false, 1)]
-    [InlineData(StopPhase.Ending, true, 0)]
-    [InlineData(StopPhase.Saving, true, 0)]
-    [InlineData(StopPhase.Delivering, true, 0)]
-    public async Task MonitorCheck_ResendsOnlyAShutdownThatAStopAlreadyStarted(StopPhase phase, bool acknowledged, int shutdowns)
+    [InlineData(StopPhase.None, false)]
+    [InlineData(StopPhase.Ending, false)]
+    [InlineData(StopPhase.Ending, true)]
+    [InlineData(StopPhase.Saving, true)]
+    [InlineData(StopPhase.Delivering, true)]
+    public async Task MonitorCheck_DoesNotInferAShutdownCommandFromPhase(StopPhase phase, bool acknowledged)
     {
         var process = Process.GetCurrentProcess();
         var server = new DomainGameServer
@@ -49,7 +49,7 @@ public class GameServerMonitorShutdownRetryTests : GameServerProcessManagerTestB
 
         await _sut.CheckServer(server);
 
-        _handler.RequestCount.Should().Be(shutdowns);
+        _handler.RequestCount.Should().Be(0);
         server.Status.StopPhase.Should().Be(phase);
         _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
     }
