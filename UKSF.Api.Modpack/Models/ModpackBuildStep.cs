@@ -14,6 +14,7 @@ public class ModpackBuildStep
     public bool Finished { get; set; }
     public int Index { get; set; }
     public List<ModpackBuildStepLogItem> Logs { get; set; } = new();
+    public long Revision { get; set; }
     public string Name { get; set; }
     public bool Running { get; set; }
     public DateTime StartTime { get; set; } = DateTime.ParseExact("20000101", "yyyyMMdd", CultureInfo.InvariantCulture);

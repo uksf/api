@@ -18,6 +18,8 @@ public class BuildsContext(IMongoCollectionFactory mongoCollectionFactory, IEven
 {
     public async Task Update(DomainModpackBuild build, ModpackBuildStep buildStep)
     {
+        var current = build.Steps.ElementAtOrDefault(buildStep.Index);
+        buildStep.Revision = Math.Max(buildStep.Revision, current?.Revision ?? 0) + 1;
         var updateDefinition = Builders<DomainModpackBuild>.Update.Set(x => x.Steps[buildStep.Index], buildStep);
         await base.Update(build.Id, updateDefinition);
         DataEvent(EventType.Update, new ModpackBuildStepEventData(build.Id, buildStep));
