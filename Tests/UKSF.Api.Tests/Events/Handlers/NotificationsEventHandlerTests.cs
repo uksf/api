@@ -5,6 +5,7 @@ using Moq;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
+using UKSF.Api.Core.Services;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Signalr.Clients;
@@ -33,7 +34,7 @@ public class NotificationsEventHandlerTests
         mockHub.Setup(x => x.Clients).Returns(_mockHubClients.Object);
         _mockHubClients.Setup(x => x.Group(It.IsAny<string>())).Returns(_mockClient.Object);
 
-        _notificationsEventHandler = new NotificationsEventHandler(_eventBus, mockHub.Object, _mockLoggingService.Object);
+        _notificationsEventHandler = new NotificationsEventHandler(_eventBus, mockHub.Object, _mockLoggingService.Object, new PassThroughNotificationPrivacy());
     }
 
     [Fact]

@@ -8,6 +8,7 @@ using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Controllers;
 
@@ -33,7 +34,7 @@ public class ApplicationsController(
     }
 
     [HttpPut]
-    public async Task Update([FromRoute] string id, [FromBody] Account account)
+    public async Task Update([FromRoute] string id, [FromBody] Account account, [FromServices] ICommentThreadAccess access = null)
     {
         var oldAccount = OwnAccount(id);
         if (oldAccount.Application is null || oldAccount.Application.State != ApplicationState.Waiting)
@@ -52,18 +53,23 @@ public class ApplicationsController(
         );
 
         var actor = $"{oldAccount.Firstname} {oldAccount.Lastname}";
-        notificationsService.Add(
-            new DomainNotification
-            {
-                Owner = oldAccount.Application.Recruiter,
-                Icon = Icons.Application,
-                Message = $"{actor} updated their application",
-                Link = $"/recruitment/{id}",
-                Kind = NotificationKind.Application,
-                Detail = "updated",
-                Actor = actor
-            }
-        );
+        var recruiterId = oldAccount.Application.Recruiter;
+        var threadId = oldAccount.Application.ApplicationCommentThread ?? oldAccount.Application.RecruiterCommentThread;
+        if (!string.IsNullOrEmpty(recruiterId) && (access is null || string.IsNullOrEmpty(threadId) || access.CanReadFor(threadId, recruiterId)))
+        {
+            notificationsService.Add(
+                new DomainNotification
+                {
+                    Owner = recruiterId,
+                    Icon = Icons.Application,
+                    Message = $"{actor} updated their application",
+                    Link = $"/recruitment/{id}",
+                    Kind = NotificationKind.Application,
+                    Detail = "updated",
+                    Actor = actor
+                }
+            );
+        }
 
         var difference = oldAccount.Changes(accountContext.GetSingle(id));
         logger.LogAudit($"Application updated for {id}: {difference}");

@@ -1,4 +1,5 @@
 using MassTransit;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Driver;
 using UKSF.Api.ArmaMissions;
 using UKSF.Api.ArmaServer;
@@ -150,7 +151,14 @@ public static class ServiceExtensions
                            .AddUksfIntegrationDiscord()
                            .AddUksfIntegrationInstagram()
                            .AddUksfIntegrationTeamspeak()
-                           .RemoveExternalHostedServicesInVerifyMode();
+                           .RemoveExternalHostedServicesInVerifyMode()
+                           .UseCurrentNotificationPrivacy();
+        }
+
+        private IServiceCollection UseCurrentNotificationPrivacy()
+        {
+            services.RemoveAll<INotificationPrivacy>();
+            return services.AddSingleton<INotificationPrivacy, NotificationPrivacy>();
         }
 
         private IServiceCollection RemoveExternalHostedServicesInVerifyMode()

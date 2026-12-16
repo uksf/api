@@ -62,12 +62,13 @@ public class CommentThreadOwnershipTests
             threads.Object,
             boards.Object,
             Mock.Of<IBoardService>(),
-            new BoardAccess(accounts.Object, Mock.Of<IUnitsService>()),
+            new BoardAccess(accounts.Object, Mock.Of<IUnitsService>(), Mock.Of<IPermissionsService>()),
             accounts.Object,
             Mock.Of<IAccountService>(),
             Mock.Of<IRanksService>(),
             Mock.Of<IRecruitmentService>(),
-            Mock.Of<IHttpContextService>()
+            Mock.Of<IHttpContextService>(),
+            Mock.Of<IPermissionsService>()
         );
         var connections = new LiveConnections();
         foreach (var user in users) connections.Join(LiveDelivery.Comment, user, user, "thread");
@@ -79,7 +80,7 @@ public class CommentThreadOwnershipTests
         var delivery = new LiveDelivery(
             connections,
             Mock.Of<IBoardService>(),
-            new BoardAccess(accounts.Object, Mock.Of<IUnitsService>()),
+            new BoardAccess(accounts.Object, Mock.Of<IUnitsService>(), Mock.Of<IPermissionsService>()),
             access,
             Mock.Of<IHubContext<BoardHub, IBoardClient>>(),
             hub.Object
@@ -97,12 +98,13 @@ public class CommentThreadOwnershipTests
             threads.Object,
             Mock.Of<IBoardContext>(),
             Mock.Of<IBoardService>(),
-            new BoardAccess(accounts.Object, Mock.Of<IUnitsService>()),
+            new BoardAccess(accounts.Object, Mock.Of<IUnitsService>(), Mock.Of<IPermissionsService>()),
             accounts.Object,
             Mock.Of<IAccountService>(),
             Mock.Of<IRanksService>(),
             Mock.Of<IRecruitmentService>(),
-            Mock.Of<IHttpContextService>()
+            Mock.Of<IHttpContextService>(),
+            Mock.Of<IPermissionsService>()
         );
     }
 }

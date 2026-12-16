@@ -185,8 +185,8 @@ public class NotificationProducerApiTests
         var sent = all[0];
         sent.Kind.Should().Be(NotificationKind.NewReply);
         sent.Actor.Should().Be("Sgt.Holloway.P");
-        sent.Quote.Should().Be("Welcome aboard");
-        sent.Message.Should().Be("Sgt.Holloway.P replied to a comment:\n\"Welcome aboard\"");
+        sent.Quote.Should().BeNull();
+        sent.Message.Should().Be("Sgt.Holloway.P replied to a comment");
     }
 
     [Fact]

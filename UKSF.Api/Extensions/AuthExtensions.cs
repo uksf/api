@@ -1,5 +1,6 @@
 using System.Text;
 using AspNet.Security.OpenId;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
@@ -99,6 +100,7 @@ public static class AuthExtensions
                         }
                     );
 
+            services.AddTransient<IClaimsTransformation, CurrentPermissionsTransformation>();
             return services;
         }
     }

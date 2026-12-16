@@ -80,11 +80,10 @@ public class CommentThreadController(
                 {
                     Owner = participant,
                     Icon = Icons.Comment,
-                    Message = $"{actor} replied to a comment:\n\"{comment.Content}\"",
+                    Message = $"{actor} replied to a comment",
                     Link = link,
                     Kind = NotificationKind.NewReply,
-                    Actor = actor,
-                    Quote = comment.Content
+                    Actor = actor
                 }
             );
         }

@@ -44,12 +44,13 @@ public class CommentThreadBoardAccessTests
             threads.Object,
             boards.Object,
             new Mock<IBoardService>().Object,
-            new BoardAccess(accounts.Object, new Mock<IUnitsService>().Object),
+            new BoardAccess(accounts.Object, new Mock<IUnitsService>().Object, Mock.Of<IPermissionsService>()),
             accounts.Object,
             new Mock<IAccountService>().Object,
             new Mock<IRanksService>().Object,
             new Mock<IRecruitmentService>().Object,
-            new Mock<IHttpContextService>().Object
+            new Mock<IHttpContextService>().Object,
+            Mock.Of<IPermissionsService>()
         );
 
         access.CanReadFor("thread", "member").Should().BeTrue();
@@ -77,12 +78,13 @@ public class CommentThreadBoardAccessTests
             threads.Object,
             new Mock<IBoardContext>().Object,
             new Mock<IBoardService>().Object,
-            new BoardAccess(accounts.Object, new Mock<IUnitsService>().Object),
+            new BoardAccess(accounts.Object, new Mock<IUnitsService>().Object, Mock.Of<IPermissionsService>()),
             accounts.Object,
             new Mock<IAccountService>().Object,
             new Mock<IRanksService>().Object,
             recruitment.Object,
-            new Mock<IHttpContextService>().Object
+            new Mock<IHttpContextService>().Object,
+            Mock.Of<IPermissionsService>()
         );
 
         access.CanReadFor("thread", "former").Should().BeFalse();
@@ -104,7 +106,7 @@ public class CommentThreadBoardAccessTests
         var delivery = new LiveDelivery(
             connections,
             new Mock<IBoardService>().Object,
-            new BoardAccess(new Mock<IAccountContext>().Object, new Mock<IUnitsService>().Object),
+            new BoardAccess(new Mock<IAccountContext>().Object, new Mock<IUnitsService>().Object, Mock.Of<IPermissionsService>()),
             access.Object,
             new Mock<IHubContext<BoardHub, IBoardClient>>().Object,
             hub.Object

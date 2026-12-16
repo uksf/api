@@ -33,7 +33,8 @@ public class NotificationsService(
     IEventBus eventBus,
     IVariablesService variablesService,
     IUksfLogger logger,
-    IOptions<AppSettings> appSettings
+    IOptions<AppSettings> appSettings,
+    INotificationPrivacy notificationPrivacy
 ) : INotificationsService
 {
     public void SendTeamspeakNotification(IEnumerable<int> clientDbIds, string rawMessage)
@@ -50,7 +51,7 @@ public class NotificationsService(
     public IEnumerable<DomainNotification> GetNotificationsForContext()
     {
         var contextId = httpContextService.GetUserId();
-        return notificationsContext.Get(x => x.Owner == contextId);
+        return notificationsContext.Get(x => x.Owner == contextId).Select(notificationPrivacy.Release);
     }
 
     public void Add(DomainNotification notification)
@@ -82,6 +83,12 @@ public class NotificationsService(
     {
         try
         {
+            notification = notificationPrivacy.Release(notification);
+            if (notification is null)
+            {
+                return;
+            }
+
             notification.Message = objectIdConversionService.ConvertObjectIds(notification.Message);
             notification.Actor = objectIdConversionService.ConvertObjectIds(notification.Actor);
             notification.Subject = objectIdConversionService.ConvertObjectIds(notification.Subject);

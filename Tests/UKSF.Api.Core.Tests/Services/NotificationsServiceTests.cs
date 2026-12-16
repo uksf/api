@@ -54,7 +54,8 @@ public class NotificationsServiceTests
             _mockEventBus.Object,
             _mockVariablesService.Object,
             _mockLogger.Object,
-            Options.Create(new AppSettings { WebUrl = "https://new.uk-sf.co.uk/" })
+            Options.Create(new AppSettings { WebUrl = "https://new.uk-sf.co.uk/" }),
+            new PassThroughNotificationPrivacy()
         );
     }
 

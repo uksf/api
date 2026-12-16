@@ -41,7 +41,11 @@ public class CommentThreadEventHandlerTests
         var delivery = new LiveDelivery(
             connections,
             new Mock<IBoardService>().Object,
-            new BoardAccess(new Mock<UKSF.Api.Core.Context.IAccountContext>().Object, new Mock<UKSF.Api.Core.Services.IUnitsService>().Object),
+            new BoardAccess(
+                new Mock<UKSF.Api.Core.Context.IAccountContext>().Object,
+                new Mock<UKSF.Api.Core.Services.IUnitsService>().Object,
+                Mock.Of<UKSF.Api.Services.IPermissionsService>()
+            ),
             access.Object,
             new Mock<IHubContext<BoardHub, IBoardClient>>().Object,
             mockHub.Object
