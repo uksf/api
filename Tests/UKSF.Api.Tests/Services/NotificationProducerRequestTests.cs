@@ -91,6 +91,8 @@ public class NotificationProducerRequestTests
         DomainNotification sent = null;
         var notifications = new Mock<INotificationsService>();
         notifications.Setup(x => x.Add(It.IsAny<DomainNotification>())).Callback<DomainNotification>(n => sent = n);
+        var chain = new Mock<IChainOfCommandService>();
+        chain.Setup(x => x.InContextChainOfCommand("member")).Returns(true);
         var subject = new LoaController(
             loas.Object,
             accounts.Object,
@@ -99,7 +101,9 @@ public class NotificationProducerRequestTests
             notifications.Object,
             new Mock<IUksfLogger>().Object,
             new Mock<UKSF.Api.Queries.IGetPagedLoasQuery>().Object,
-            new Mock<UKSF.Api.Mappers.ILoaMapper>().Object
+            new Mock<UKSF.Api.Mappers.ILoaMapper>().Object,
+            chain.Object,
+            new Mock<IHttpContextService>().Object
         );
 
         await subject.DeleteLoa("loa");

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 
@@ -58,17 +59,20 @@ public class RanksController(
     }
 
     [HttpPost]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task AddRank([FromBody] DomainRank rank)
     {
+        EnsureUnique(rank);
+        rank.Order = ranksContext.Get().Count();
         await ranksContext.Add(rank);
         logger.LogAudit($"Rank added '{rank.Name}, {rank.Abbreviation}, {rank.TeamspeakGroup}'");
     }
 
     [HttpPatch]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task<IEnumerable<DomainRank>> EditRank([FromBody] DomainRank rank)
     {
+        EnsureUnique(rank);
         var oldRank = ranksContext.GetSingle(x => x.Id == rank.Id);
         logger.LogAudit(
             $"Rank updated from '{oldRank.Name}, {oldRank.Abbreviation}, {oldRank.TeamspeakGroup}, {oldRank.DiscordRoleId}' to '{rank.Name}, {rank.Abbreviation}, {rank.TeamspeakGroup}, {rank.DiscordRoleId}'"
@@ -90,7 +94,7 @@ public class RanksController(
     }
 
     [HttpDelete("{id}")]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task<IEnumerable<DomainRank>> DeleteRank([FromRoute] string id)
     {
         var rank = ranksContext.GetSingle(x => x.Id == id);
@@ -110,18 +114,40 @@ public class RanksController(
     }
 
     [HttpPost("order")]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task<IEnumerable<DomainRank>> UpdateOrder([FromBody] List<DomainRank> newRankOrder)
     {
+        var stored = ranksContext.Get().ToList();
+        var ids = newRankOrder?.Select(x => x.Id).ToList() ?? [];
+        if (ids.Distinct().Count() != ids.Count || !stored.Select(x => x.Id).OrderBy(x => x).SequenceEqual(ids.OrderBy(x => x)))
+        {
+            throw new BadRequestException("Rank order must include each rank once");
+        }
+
         for (var index = 0; index < newRankOrder.Count; index++)
         {
             var rank = newRankOrder[index];
-            if (ranksContext.GetSingle(rank.Name).Order != index)
+            var current = ranksContext.GetSingle(rank.Name);
+            if (current is null || current.Id != rank.Id || current.Order != index)
             {
+                if (current is null || current.Id != rank.Id)
+                {
+                    throw new BadRequestException("Rank order must include each rank once");
+                }
+
                 await ranksContext.Update(rank.Id, x => x.Order, index);
             }
         }
 
         return ranksContext.Get();
+    }
+
+    private void EnsureUnique(DomainRank rank)
+    {
+        var taken = ranksContext.GetSingle(x => x.Id != rank.Id && (x.Name == rank.Name || x.TeamspeakGroup == rank.TeamspeakGroup));
+        if (taken is not null)
+        {
+            throw new BadRequestException("That rank name or TeamSpeak group is already in use");
+        }
     }
 }

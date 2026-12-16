@@ -9,6 +9,7 @@ using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Mappers;
 using UKSF.Api.Queries;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Controllers;
 
@@ -98,7 +99,7 @@ public class UnitsController(
     }
 
     [HttpPost]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task AddUnit([FromBody] DomainUnit unit)
     {
         await unitsContext.Add(unit);
@@ -106,17 +107,18 @@ public class UnitsController(
     }
 
     [HttpPut("{id}")]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public Task EditUnit([FromRoute] string id, [FromBody] DomainUnit unit, [FromServices] IUpdateUnitCommandHandler handler)
     {
         return handler.ExecuteAsync(new UpdateUnitCommand(id, unit));
     }
 
     [HttpDelete("{id}")]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task DeleteUnit([FromRoute] string id)
     {
         var unit = unitsContext.GetSingle(id);
+        UnitTreeRules.RejectDeletion(unit, unitsContext.Get());
         logger.LogAudit($"Unit deleted '{unit.Name}'");
         foreach (var attached in accountContext.Get(x => x.AttachedTroop == unit.Id))
         {
@@ -133,11 +135,12 @@ public class UnitsController(
     }
 
     [HttpPatch("{id}/parent")]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task UpdateParent([FromRoute] string id, [FromBody] UnitUpdateParentRequest unitUpdate)
     {
         var unit = unitsContext.GetSingle(id);
-        var parentUnit = unitsContext.GetSingle(unitUpdate.ParentId);
+        var parentUnit = unitsContext.GetSingle(unitUpdate.ParentId) ?? throw new BadRequestException("Unit not found");
+        UnitTreeRules.RejectParentChange(unit, parentUnit.Id, unitsContext.Get());
         if (unit.Parent == parentUnit.Id)
         {
             return;
@@ -165,7 +168,7 @@ public class UnitsController(
     }
 
     [HttpPatch("{id}/order")]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task UpdateSortOrder([FromRoute] string id, [FromBody] UnitUpdateOrderRequest unitUpdate)
     {
         var unit = unitsContext.GetSingle(id);

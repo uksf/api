@@ -19,6 +19,27 @@ public static class ReasonVisibility
         return inChainOfCommand || HasAny(httpContextService, LoaReasonViewers);
     }
 
+    public static DomainCommandRequest WithoutReason(DomainCommandRequest request)
+    {
+        return new DomainCommandRequest
+        {
+            Id = request.Id,
+            DateCreated = request.DateCreated,
+            DisplayFrom = request.DisplayFrom,
+            DisplayRecipient = request.DisplayRecipient,
+            DisplayRequester = request.DisplayRequester,
+            DisplayValue = request.DisplayValue,
+            Recipient = request.Recipient,
+            Requester = request.Requester,
+            Reviews = request.Reviews,
+            OverriddenState = request.OverriddenState,
+            OverriddenBy = request.OverriddenBy,
+            SecondaryValue = request.SecondaryValue,
+            Type = request.Type,
+            Value = request.Value
+        };
+    }
+
     public static List<string> HiddenRequestReasonTypes(IHttpContextService httpContextService)
     {
         return RestrictedRequestReasons.Where(x => !HasAny(httpContextService, x.Value)).Select(x => x.Key).ToList();

@@ -162,12 +162,10 @@ public class NotificationProducerApiTests
             accounts.Object,
             threads.Object,
             threadService.Object,
-            new Mock<IRanksService>().Object,
-            new Mock<IAccountService>().Object,
             names.Object,
-            new Mock<IRecruitmentService>().Object,
             notifications.Object,
-            http.Object
+            http.Object,
+            new Mock<ICommentThreadAccess>().Object
         );
 
         await subject.AddComment("thread", new DomainComment { Content = "Welcome aboard" });
@@ -195,7 +193,9 @@ public class NotificationProducerApiTests
                 Application = new DomainApplication { Recruiter = "rec", State = ApplicationState.Waiting }
             }
         );
-        var applications = new ApplicationsController(accounts.Object, notifications.Object, new Mock<IUksfLogger>().Object);
+        var httpContext = new Mock<IHttpContextService>();
+        httpContext.Setup(x => x.GetUserId()).Returns("app");
+        var applications = new ApplicationsController(accounts.Object, notifications.Object, new Mock<IUksfLogger>().Object, httpContext.Object);
         await applications.Update("app", new Account());
         var http = new Mock<IHttpContextService>();
         http.Setup(x => x.UserHasPermission(Permissions.Admin)).Returns(true);

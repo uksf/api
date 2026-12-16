@@ -4,7 +4,9 @@ using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Models;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Commands;
 
@@ -21,6 +23,21 @@ public class UpdateUnitCommandHandler(IUnitsContext unitsContext, IUksfLogger lo
     public async Task ExecuteAsync(UpdateUnitCommand command)
     {
         var oldUnit = unitsContext.GetSingle(x => x.Id == command.UnitId);
+        if (oldUnit is null)
+        {
+            throw new BadRequestException("Unit not found");
+        }
+
+        if (UnitTreeRules.IsRoot(oldUnit) && (command.Unit.Parent != oldUnit.Parent || command.Unit.Branch != oldUnit.Branch))
+        {
+            throw new BadRequestException("A root unit cannot change parent or branch");
+        }
+
+        if (command.Unit.Parent != oldUnit.Parent)
+        {
+            UnitTreeRules.RejectParentChange(oldUnit, command.Unit.Parent, unitsContext.Get());
+        }
+
         await unitsContext.Update(
             command.UnitId,
             Builders<DomainUnit>.Update.Set(x => x.Name, command.Unit.Name)

@@ -84,6 +84,7 @@ public static class ServiceExtensions
                            .AddTransient<IOcapEmbedTokenService, OcapEmbedTokenService>()
                            .AddTransient<IPermissionsService, PermissionsService>()
                            .AddTransient<ICommentThreadService, CommentThreadService>()
+                           .AddTransient<ICommentThreadAccess, CommentThreadAccess>()
                            .AddTransient<IBoardService, BoardService>()
                            .AddTransient<IApplicationFunnelService, ApplicationFunnelService>()
                            .AddTransient<ITrainingCategoriesService, TrainingCategoriesService>()

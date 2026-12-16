@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using UKSF.Api.ArmaServer.Exceptions;
@@ -40,6 +41,15 @@ public class GameServersController(
             }
         }
 
+        if (!httpContextService.UserHasPermission(Permissions.Admin))
+        {
+            foreach (var server in servers)
+            {
+                server.Password = null;
+                server.AdminPassword = null;
+            }
+        }
+
         return new GameServersUpdate
         {
             Servers = servers,
@@ -48,15 +58,29 @@ public class GameServersController(
         };
     }
 
+    [HttpGet("available")]
+    [Authorize]
+    public bool NameTaken([FromQuery] string name, [FromQuery] string id = null)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new BadRequestException("No name given");
+        }
+
+        GameServerAccess.RejectReservedName(name);
+        return gameServersService.CheckServer(name.Trim(), string.IsNullOrEmpty(id) ? null : id) is not null;
+    }
+
     [HttpPost("{check}")]
     [Authorize]
     public DomainGameServer CheckGameServers(string check, [FromBody] DomainGameServer gameServer = null)
     {
+        GameServerAccess.RejectReservedName(check);
         return gameServersService.CheckServer(check, gameServer?.Id);
     }
 
     [HttpPut]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task AddServer([FromBody] DomainGameServer gameServer)
     {
         await gameServersService.AddServerAsync(gameServer);
@@ -64,7 +88,7 @@ public class GameServersController(
     }
 
     [HttpPatch]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task<bool> EditGameServer([FromBody] DomainGameServer gameServer)
     {
         var environmentChanged = await gameServersService.EditServerAsync(gameServer);
@@ -73,7 +97,7 @@ public class GameServersController(
     }
 
     [HttpDelete("{id}")]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task DeleteGameServer(string id)
     {
         await gameServersService.DeleteServerAsync(id);
@@ -81,7 +105,7 @@ public class GameServersController(
     }
 
     [HttpPatch("order")]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task UpdateOrder([FromBody] OrderUpdateRequest orderUpdate)
     {
         await gameServersService.UpdateGameServerOrder(orderUpdate);
@@ -92,6 +116,7 @@ public class GameServersController(
     [Authorize]
     public async Task<List<ValidationReport>> LaunchServer(string id, [FromBody] LaunchServerRequest launchServerRequest)
     {
+        EnsureControlEnabled();
         var reports = await gameServerLaunchService.LaunchAsync(id, launchServerRequest.MissionName, httpContextService.GetUserId());
         logger.LogAudit($"Game server launched '{launchServerRequest.MissionName}' on '{gameServersService.GetServer(id).Name}'");
         return reports;
@@ -101,6 +126,7 @@ public class GameServersController(
     [Authorize]
     public async Task StopServer(string id)
     {
+        EnsureControlEnabled();
         var gameServer = gameServersService.GetServer(id);
         if (!gameServer.Status.Launching && !gameServer.Status.Running)
         {
@@ -117,7 +143,7 @@ public class GameServersController(
     }
 
     [HttpPost("{id}/kill")]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task KillServer(string id, [FromQuery] bool confirmDataLoss = false)
     {
         var gameServer = gameServersService.GetServer(id);
@@ -158,13 +184,18 @@ public class GameServersController(
     }
 
     [HttpGet("killall")]
-    [Permissions(Permissions.Superadmin)]
+    [Permissions(Permissions.Admin, Permissions.Superadmin)]
     public List<TrackedProcess> KillAllTargets() => processManager.KillAllTargets();
 
     [HttpPost("killall")]
-    [Permissions(Permissions.Superadmin)]
+    [Permissions(Permissions.Admin, Permissions.Superadmin)]
     public async Task KillAllArmaProcesses([FromBody] List<TrackedProcess> confirmed, [FromQuery] bool confirmDataLoss = false)
     {
+        if (confirmed is null)
+        {
+            throw new BadRequestException("killall is a reserved server name");
+        }
+
         var killed = await processManager.KillAllAsync(confirmed, confirmDataLoss);
 
         logger.LogAudit($"Killed {killed} Arma instances");
@@ -179,7 +210,7 @@ public class GameServersController(
     }
 
     [HttpPost("{id}/mods")]
-    [Authorize]
+    [Permissions(Permissions.Servers, Permissions.Admin)]
     public async Task<List<GameServerMod>> SetGameServerMods(string id, [FromBody] DomainGameServer gameServer)
     {
         await gameServersService.SetServerModsAsync(id, gameServer);
@@ -187,7 +218,7 @@ public class GameServersController(
     }
 
     [HttpGet("{id}/mods/reset")]
-    [Authorize]
+    [Permissions(Permissions.Servers, Permissions.Admin)]
     public GameServerModsDataset ResetGameServerMods(string id)
     {
         return gameServersService.ResetServerMods(id);
@@ -201,10 +232,15 @@ public class GameServersController(
     }
 
     [HttpPost("disabled")]
-    [Authorize]
-    public async Task SetDisabledState([FromBody] SetDisabledStateRequest stateRequest)
+    [Permissions(Permissions.Admin)]
+    public async Task SetDisabledState([FromBody] JsonElement body)
     {
-        await gameServersService.SetDisabledStateAsync(stateRequest.State);
+        if (!GameServerAccess.ReadDisabledState(body, out var state))
+        {
+            throw new BadRequestException("disabled is a reserved server name");
+        }
+
+        await gameServersService.SetDisabledStateAsync(state);
     }
 
     [HttpGet("{id}/log/download")]
@@ -220,5 +256,13 @@ public class GameServersController(
 
         var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
         return File(stream, "text/plain", Path.GetFileName(filePath));
+    }
+
+    private void EnsureControlEnabled()
+    {
+        if (gameServersService.GetDisabledState() && !httpContextService.UserHasPermission(Permissions.Admin))
+        {
+            throw new AccessDeniedException("Server control has been disabled by an admin");
+        }
     }
 }
