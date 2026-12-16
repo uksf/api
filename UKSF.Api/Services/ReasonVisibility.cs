@@ -46,6 +46,11 @@ public static class ReasonVisibility
             string.IsNullOrEmpty(request.Reason) ? "None given" : request.Reason;
     }
 
+    public static bool IsRestricted(string type)
+    {
+        return RestrictedRequestReasons.ContainsKey(type);
+    }
+
     public static List<string> HiddenRequestReasonTypes(IHttpContextService httpContextService)
     {
         return RestrictedRequestReasons.Where(x => !HasAny(httpContextService, x.Value)).Select(x => x.Key).ToList();

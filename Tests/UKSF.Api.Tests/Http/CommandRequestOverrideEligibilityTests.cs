@@ -89,7 +89,7 @@ public sealed class CommandRequestOverrideEligibilityTests : IAsyncLifetime
             .PatchAsJsonAsync($"/commandrequests/{_soleRequestId}", new { reviewState = (int)ReviewState.Approved, overriden = true });
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        _requests.Verify(x => x.SetRequestOverride(It.IsAny<DomainCommandRequest>(), It.IsAny<ReviewState>(), It.IsAny<string>()), Times.Never);
+        _requests.Verify(x => x.CommitOverride(It.IsAny<DomainCommandRequest>(), It.IsAny<ReviewState>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -113,9 +113,6 @@ public sealed class CommandRequestOverrideEligibilityTests : IAsyncLifetime
             .PatchAsJsonAsync($"/commandrequests/{_sharedRequestId}", new { reviewState = (int)ReviewState.Approved, overriden = true });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        _requests.Verify(
-            x => x.SetRequestOverride(It.Is<DomainCommandRequest>(r => r.Id == _sharedRequestId), ReviewState.Approved, _soleReviewerId),
-            Times.Once
-        );
+        _requests.Verify(x => x.CommitOverride(It.Is<DomainCommandRequest>(r => r.Id == _sharedRequestId), ReviewState.Approved, _soleReviewerId), Times.Once);
     }
 }

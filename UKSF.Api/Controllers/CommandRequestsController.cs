@@ -75,7 +75,12 @@ public partial class CommandRequestsController(
             throw new NotFoundException($"Request with id {id} not found");
         }
 
-        var state = updateCommandReviewRequest.ReviewState;
+        if (updateCommandReviewRequest.ReviewState is not (ReviewState.Approved or ReviewState.Rejected or ReviewState.Pending))
+        {
+            throw new BadRequestException("Review state is not valid");
+        }
+
+        var state = updateCommandReviewRequest.ReviewState.Value;
         if (updateCommandReviewRequest.Overriden)
         {
             var personnel = variablesContext.GetSingle("UNIT_ID_PERSONNEL");
@@ -94,7 +99,7 @@ public partial class CommandRequestsController(
                 throw new AccessDeniedException("You cannot override this request");
             }
 
-            await commandRequestService.SetRequestOverride(request, state, sessionDomainAccount.Id);
+            await commandRequestService.CommitOverride(request, state, sessionDomainAccount.Id);
             request.OverriddenState = state;
             request.OverriddenBy = sessionDomainAccount.Id;
 
@@ -131,7 +136,7 @@ public partial class CommandRequestsController(
                 return;
             }
 
-            await commandRequestService.SetRequestReviewState(request, sessionDomainAccount.Id, state);
+            await commandRequestService.CommitReview(request, sessionDomainAccount.Id, state);
             request.Reviews[sessionDomainAccount.Id] = state;
         }
 
@@ -146,7 +151,7 @@ public partial class CommandRequestsController(
 
         try
         {
-            await commandRequestCompletionService.Resolve(request.Id);
+            await commandRequestCompletionService.ApplyCommitted(request.Id);
         }
         catch (Exception exception)
         {
