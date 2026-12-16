@@ -96,6 +96,46 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
         _mockServersClient.Verify(x => x.ReceiveInstanceCount(0), Times.Once);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MonitorTick_WhenAReaderRecordsZeroBeforeTheFinalRead_StillAnnouncesZero(bool orphanedHeadlessClient)
+    {
+        var instance = new TrackedProcess(7001, HeadlessClientStart, "test-boot", 50);
+        var server = orphanedHeadlessClient
+            ? new DomainGameServer
+            {
+                Id = "s1",
+                Name = "s1",
+                HeadlessClients = [instance],
+                Status = new GameServerStatus()
+            }
+            : Running("s1", instance.ProcessId);
+        _servers.Add(server);
+        var live = TestProcess.Sight(instance);
+        var reads = 0;
+        _mockContext.Setup(x => x.Get())
+                    .Returns(() =>
+                        {
+                            if (++reads == 4)
+                            {
+                                _sut.GetInstanceCount().Should().Be(0);
+                            }
+
+                            return _servers;
+                        }
+                    );
+        var announced = new List<int>();
+        _mockServersClient.Setup(x => x.ReceiveInstanceCount(It.IsAny<int>())).Callback<int>(announced.Add).Returns(Task.CompletedTask);
+
+        (await _sut.MonitorTickAsync()).Should().ContainSingle();
+        live.Exit(instance.ProcessId);
+        var tracked = await _sut.MonitorTickAsync();
+
+        tracked.Should().BeEmpty();
+        announced.Should().Equal(1, 0);
+    }
+
     private static DomainGameServer Running(string id, int processId)
     {
         var server = new DomainGameServer

@@ -19,6 +19,5 @@ public interface IGameServerProcessManager
     Task HandleServerStatusAsync(int apiPort, Dictionary<string, object> data, DateTime? enqueuedAt = null);
     Task PushServerUpdateAsync(DomainGameServer server);
     Task PushAllServersUpdateAsync();
-    Task<bool> EditAndPublishAsync(string serverId, Func<Task<bool>> edit);
     void EnsureMonitorRunning();
 }

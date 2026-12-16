@@ -52,8 +52,10 @@ public partial class GameServerProcessManager
             }
         );
 
-    public Task HandleServerStatusAsync(int apiPort, Dictionary<string, object> data, DateTime? enqueuedAt = null) =>
-        WithCurrentServerAsync(
+    public async Task HandleServerStatusAsync(int apiPort, Dictionary<string, object> data, DateTime? enqueuedAt = null)
+    {
+        DomainGameServer observedRow = null;
+        await WithCurrentServerAsync(
             apiPort,
             "server_status",
             async gameServer =>
@@ -82,12 +84,14 @@ public partial class GameServerProcessManager
                 status.MaxPlayers = gameServerHelpers.GetMaxPlayerCountFromConfig(gameServer);
                 status.LastEventReceived = DateTime.UtcNow;
                 await gameServersContext.Update(gameServer.Id, GameServerUpdates.Observed(status, observed));
-                if (gameServersContext.GetSingle(gameServer.Id) is { } current)
-                {
-                    await PublishWithKnownCountAsync(current);
-                }
+                observedRow = gameServersContext.GetSingle(gameServer.Id);
             }
         );
+        if (observedRow is not null)
+        {
+            await PublishWithKnownCountAsync(observedRow);
+        }
+    }
 
     private HashSet<string> ApplyStatusFields(GameServerStatus status, IReadOnlyDictionary<string, object> data)
     {

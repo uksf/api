@@ -1,5 +1,4 @@
 using UKSF.Api.ArmaServer.Models;
-using UKSF.Api.Core.Exceptions;
 
 namespace UKSF.Api.ArmaServer.Services;
 
@@ -9,38 +8,37 @@ public partial class GameServerProcessManager
     private long _countReadsStarted;
     private long _countReadRecorded;
     private int _knownInstanceCount;
-    private bool _instanceCountAnnounced;
+    private int? _announcedInstanceCount;
 
     public int GetInstanceCount() => ReadInstanceCount().Count;
 
     internal static int CountInstances(IEnumerable<DomainGameServer> servers) =>
         servers.Sum(server => (server.ProcessId is null ? 0 : 1) + server.HeadlessClients.Count);
 
-    private (List<DomainGameServer> Servers, int Count, bool Changed) ReadInstanceCount()
+    private (List<DomainGameServer> Servers, int Count) ReadInstanceCount()
     {
         var read = Interlocked.Increment(ref _countReadsStarted);
         var servers = gameServersContext.Get().ToList();
         var count = CountInstances(servers);
         lock (_countLock)
         {
-            var previous = _knownInstanceCount;
             if (read > _countReadRecorded)
             {
                 _countReadRecorded = read;
                 _knownInstanceCount = count;
             }
 
-            return (servers, _knownInstanceCount, _knownInstanceCount != previous);
+            return (servers, _knownInstanceCount);
         }
     }
 
     private async Task<List<DomainGameServer>> PublishTickInstanceCountAsync()
     {
-        var (servers, count, changed) = ReadInstanceCount();
-        if (changed || !_instanceCountAnnounced)
+        var (servers, count) = ReadInstanceCount();
+        if (count != _announcedInstanceCount)
         {
             await serversHub.Clients.All.ReceiveInstanceCount(count);
-            _instanceCountAnnounced = true;
+            _announcedInstanceCount = count;
         }
 
         return servers;
@@ -63,7 +61,7 @@ public partial class GameServerProcessManager
 
     public async Task PushAllServersUpdateAsync()
     {
-        var (servers, count, _) = ReadInstanceCount();
+        var (servers, count) = ReadInstanceCount();
         foreach (var server in servers)
         {
             server.LogSources = rptLogService.GetLogSources(server);
@@ -80,24 +78,5 @@ public partial class GameServerProcessManager
             InstanceCount = count
         };
         await serversHub.Clients.All.ReceiveServersUpdate(update);
-    }
-
-    public async Task<bool> EditAndPublishAsync(string serverId, Func<Task<bool>> edit)
-    {
-        var environmentChanged = false;
-        var found = await WithCurrentServerAsync(
-            serverId,
-            async _ =>
-            {
-                environmentChanged = await edit();
-                await PushServerUpdateAsync(gameServersContext.GetSingle(serverId));
-            }
-        );
-        if (!found)
-        {
-            throw new BadRequestException("The server no longer exists. Reload the page");
-        }
-
-        return environmentChanged;
     }
 }

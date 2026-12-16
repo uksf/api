@@ -43,7 +43,7 @@ public partial class GameServerProcessManager
 
     private async Task MonitorLoop()
     {
-        _instanceCountAnnounced = false;
+        _announcedInstanceCount = null;
         try
         {
             while (true)
