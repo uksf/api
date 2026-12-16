@@ -100,8 +100,7 @@ public class CommentThreadBoardAccessTests
         var hub = new Mock<IHubContext<CommentThreadHub, ICommentThreadClient>>();
         hub.Setup(x => x.Clients).Returns(clients.Object);
         var access = new Mock<ICommentThreadAccess>();
-        access.Setup(x => x.CanReadFor("thread", "member")).Returns(true);
-        access.Setup(x => x.CanReadFor("thread", "outsider")).Returns(false);
+        access.Setup(x => x.ReadersFor("thread")).Returns((string userId) => userId == "member");
         var delivery = new LiveDelivery(
             connections,
             new Mock<IBoardService>().Object,

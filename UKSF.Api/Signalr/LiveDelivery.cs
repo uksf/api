@@ -24,7 +24,7 @@ public class LiveDelivery(
     }
 
     public Task SendComment(string threadId, Func<ICommentThreadClient, Task> send) =>
-        Send(Comment, threadId, userId => commentThreadAccess.CanReadFor(threadId, userId), connectionId => send(commentHub.Clients.Client(connectionId)));
+        Send(Comment, threadId, commentThreadAccess.ReadersFor(threadId), connectionId => send(commentHub.Clients.Client(connectionId)));
 
     private async Task Send(string kind, string resourceId, Func<string, bool> allowed, Func<string, Task> send)
     {

@@ -10,6 +10,7 @@ public interface ICommentThreadAccess
 {
     bool CanRead(string threadId);
     bool CanReadFor(string threadId, string userId);
+    Func<string, bool> ReadersFor(string threadId);
     bool CanPost(string threadId);
     void RequireRead(string threadId);
     void RequirePost(string threadId);
@@ -28,85 +29,98 @@ public class CommentThreadAccess(
     IHttpContextService httpContextService
 ) : ICommentThreadAccess
 {
-    public bool CanRead(string threadId)
+    private sealed record Owner(DomainCommentThread Thread, DomainBoard Board, bool BoardThread, string ApplicantId, bool Internal);
+
+    private Owner Resolve(string threadId)
     {
-        if (string.IsNullOrEmpty(threadId))
-        {
-            return false;
-        }
-
+        if (string.IsNullOrEmpty(threadId)) return null;
         var thread = commentThreadContext.GetSingle(threadId);
-        if (thread is null)
-        {
-            return false;
-        }
-
-        var board = BoardFor(thread);
+        if (thread is null) return null;
+        var board = !string.IsNullOrEmpty(thread.BoardId)
+            ? boardContext.GetSingle(thread.BoardId)
+            : boardContext.Get().FirstOrDefault(x => x.Columns?.Any(column => column.Cards?.Any(card => card.CommentThreadId == thread.Id) == true) == true);
         if (board is not null || !string.IsNullOrEmpty(thread.BoardId))
         {
-            return board is not null && !board.IsDeleted && boardService.HasAccess(board);
+            return new Owner(thread, board, true, null, false);
         }
 
-        return thread.Mode switch
-        {
-            ThreadMode.Recruiter                                                              => IsRecruiterParticipant(thread),
-            ThreadMode.Ranksuperior or ThreadMode.Rankequal or ThreadMode.Ranksuperiororequal => CanPost(thread),
-            _                                                                                 => true
-        };
+        var account = accountContext.GetSingle(x => x.Application != null &&
+                                                    (x.Application.ApplicationCommentThread == threadId || x.Application.RecruiterCommentThread == threadId)
+        );
+        return new Owner(
+            thread,
+            null,
+            false,
+            account?.Application?.ApplicationCommentThread == threadId ? account.Id : null,
+            account?.Application?.RecruiterCommentThread == threadId
+        );
     }
 
-    public bool CanReadFor(string threadId, string userId)
+    public bool CanRead(string threadId)
     {
-        if (string.IsNullOrEmpty(threadId) || string.IsNullOrEmpty(userId))
-        {
-            return false;
-        }
+        var owner = Resolve(threadId);
+        if (owner is null) return false;
+        if (owner.BoardThread) return owner.Board is not null && !owner.Board.IsDeleted && boardService.HasAccess(owner.Board);
+        var admin = httpContextService.UserHasPermission(Permissions.Admin);
+        if (admin) return true;
+        if (owner.ApplicantId is null && !owner.Internal) return false;
+        return owner.ApplicantId == httpContextService.GetUserId() || recruitmentService.IsRecruiter(accountService.GetUserAccount());
+    }
 
-        var thread = commentThreadContext.GetSingle(threadId);
-        if (thread is null)
-        {
-            return false;
-        }
+    public bool CanReadFor(string threadId, string userId) => ReadersFor(threadId)(userId);
 
+    public Func<string, bool> ReadersFor(string threadId)
+    {
+        var owner = Resolve(threadId);
+        return userId => CanReadFor(owner, userId);
+    }
+
+    private bool CanReadFor(Owner owner, string userId)
+    {
+        if (owner is null || string.IsNullOrEmpty(userId)) return false;
+        if (owner.BoardThread) return boardAccess.CanRead(owner.Board, userId);
         var account = accountContext.GetSingle(userId);
-        var admin = account?.Admin == true || account?.SuperAdmin == true;
-        var board = BoardFor(thread);
-        if (board is not null || !string.IsNullOrEmpty(thread.BoardId))
-        {
-            return boardAccess.CanRead(board, userId);
-        }
-
-        return thread.Mode switch
-        {
-            ThreadMode.Recruiter => admin || thread.Authors?.Contains(userId) == true || (account is not null && recruitmentService.IsRecruiter(account)),
-            ThreadMode.Ranksuperior => RankFor(thread, account, admin, ranksService.IsSuperior),
-            ThreadMode.Rankequal => RankFor(thread, account, admin, ranksService.IsEqual),
-            ThreadMode.Ranksuperiororequal => RankFor(thread, account, admin, ranksService.IsSuperiorOrEqual),
-            _ => true
-        };
+        if (account?.Admin == true || account?.SuperAdmin == true) return true;
+        if (owner.ApplicantId is null && !owner.Internal) return false;
+        return owner.ApplicantId == userId || account is not null && recruitmentService.IsRecruiter(account);
     }
 
     public bool CanPost(string threadId)
     {
         var thread = commentThreadContext.GetSingle(threadId);
-        return thread is not null && CanRead(threadId) && CanPost(thread);
+        if (thread is null || !CanRead(threadId)) return false;
+        var admin = httpContextService.UserHasPermission(Permissions.Admin);
+        var account = accountService.GetUserAccount();
+        return thread.Mode switch
+        {
+            ThreadMode.Ranksuperior        => RankMatch(thread, account, admin, ranksService.IsSuperior),
+            ThreadMode.Rankequal           => RankMatch(thread, account, admin, ranksService.IsEqual),
+            ThreadMode.Ranksuperiororequal => RankMatch(thread, account, admin, ranksService.IsSuperiorOrEqual),
+            _                              => true
+        };
+    }
+
+    private bool RankMatch(DomainCommentThread thread, DomainAccount account, bool admin, Func<string, string, bool> match)
+    {
+        if (admin) return true;
+        return account is not null &&
+               thread.Authors?.Any(id =>
+                   {
+                       var author = accountContext.GetSingle(id);
+                       return author is not null && match(account.Rank, author.Rank);
+                   }
+               ) ==
+               true;
     }
 
     public void RequireRead(string threadId)
     {
-        if (!CanRead(threadId))
-        {
-            throw new AccessDeniedException("You do not have access to this thread");
-        }
+        if (!CanRead(threadId)) throw new AccessDeniedException("You do not have access to this thread");
     }
 
     public void RequirePost(string threadId)
     {
-        var thread = commentThreadContext.GetSingle(threadId);
-        if (thread is null || !CanRead(threadId) || !CanPost(thread))
-        {
-            throw new AccessDeniedException("You cannot post to this thread");
-        }
+        if (!CanPost(threadId)) throw new AccessDeniedException("You cannot post to this thread");
     }
 
     public void RequireDelete(string threadId, string commentId)
@@ -117,70 +131,5 @@ public class CommentThreadAccess(
         {
             throw new AccessDeniedException("You can only delete your own comment");
         }
-    }
-
-    private bool CanPost(DomainCommentThread thread)
-    {
-        var admin = httpContextService.UserHasPermission(Permissions.Admin);
-        return thread.Mode switch
-        {
-            ThreadMode.Recruiter           => IsRecruiterParticipant(thread),
-            ThreadMode.Ranksuperior        => RankMatch(thread, admin, ranksService.IsSuperior),
-            ThreadMode.Rankequal           => RankMatch(thread, admin, ranksService.IsEqual),
-            ThreadMode.Ranksuperiororequal => RankMatch(thread, admin, ranksService.IsSuperiorOrEqual),
-            _                              => true
-        };
-    }
-
-    private bool IsRecruiterParticipant(DomainCommentThread thread)
-    {
-        var userId = httpContextService.GetUserId();
-        return thread.Authors?.Any(x => x == userId) == true ||
-               httpContextService.UserHasPermission(Permissions.Admin) ||
-               recruitmentService.IsRecruiter(accountService.GetUserAccount());
-    }
-
-    private bool RankMatch(DomainCommentThread thread, bool admin, Func<string, string, bool> match)
-    {
-        var account = accountService.GetUserAccount();
-        if (account is null)
-        {
-            return admin;
-        }
-
-        return thread.Authors?.Any(authorId =>
-                   {
-                       var author = accountContext.GetSingle(authorId);
-                       return admin || author is not null && match(account.Rank, author.Rank);
-                   }
-               ) ==
-               true;
-    }
-
-    private bool RankFor(DomainCommentThread thread, DomainAccount account, bool admin, Func<string, string, bool> match)
-    {
-        if (account is null)
-        {
-            return admin;
-        }
-
-        return thread.Authors?.Any(authorId =>
-                   {
-                       var author = accountContext.GetSingle(authorId);
-                       return admin || author is not null && match(account.Rank, author.Rank);
-                   }
-               ) ==
-               true;
-    }
-
-    private DomainBoard BoardFor(DomainCommentThread thread)
-    {
-        if (!string.IsNullOrEmpty(thread.BoardId))
-        {
-            return boardContext.GetSingle(thread.BoardId);
-        }
-
-        return boardContext.Get()
-                           .FirstOrDefault(board => board.Columns?.Any(column => column.Cards?.Any(card => card.CommentThreadId == thread.Id) == true) == true);
     }
 }

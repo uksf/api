@@ -168,7 +168,7 @@ public class NotificationProducerApiTests
         var notifications = new Mock<INotificationsService>();
         notifications.Setup(x => x.Add(It.IsAny<DomainNotification>())).Callback<DomainNotification>(all.Add);
         var access = new Mock<ICommentThreadAccess>();
-        access.Setup(x => x.CanReadFor("thread", "other")).Returns(true);
+        access.Setup(x => x.ReadersFor("thread")).Returns((string userId) => userId == "other");
         var subject = new CommentThreadController(
             accounts.Object,
             threads.Object,

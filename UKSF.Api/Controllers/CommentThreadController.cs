@@ -70,7 +70,8 @@ public class CommentThreadController(
             return;
         }
 
-        foreach (var participant in participants.Where(x => x != comment.Author && commentThreadAccess.CanReadFor(commentThreadId, x)))
+        var canRead = commentThreadAccess.ReadersFor(commentThreadId);
+        foreach (var participant in participants.Where(x => x != comment.Author && canRead(x)))
         {
             var link = applicationAccount.Id != participant ? $"/recruitment/{applicationAccount.Id}" : "/application";
             var actor = displayNameService.GetDisplayName(comment.Author);
