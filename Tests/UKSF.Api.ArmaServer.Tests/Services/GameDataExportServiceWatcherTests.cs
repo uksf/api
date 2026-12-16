@@ -19,8 +19,6 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public partial class GameDataExportServiceTests
 {
-    // ─── Watcher state machine tests ──────────────────────────────────────────
-
     [Fact]
     public async Task Trigger_WhenFileAppearsAndProcessExits_PersistsSuccessAndCopiesFile()
     {
@@ -39,18 +37,12 @@ public partial class GameDataExportServiceTests
         var processAlive = true;
         Alive(4242, () => processAlive);
 
-        _ = Task.Run(async () =>
-            {
-                await Task.Delay(200);
-                await File.WriteAllTextAsync(configFile, CompleteConfig(2048));
-                await File.WriteAllTextAsync(cbaSettingsFile, "force CBA_test = 1;\n");
-                await File.WriteAllTextAsync(cbaReferenceFile, """{"settings":[1,2,3]}""");
-                processAlive = false;
-            }
-        );
-
         var sut = CreateFastSut();
         sut.Trigger("5.23.9");
+        await File.WriteAllTextAsync(configFile, CompleteConfig(2048));
+        await File.WriteAllTextAsync(cbaSettingsFile, "force CBA_test = 1;\n");
+        await File.WriteAllTextAsync(cbaReferenceFile, """{"settings":[1,2,3]}""");
+        processAlive = false;
 
         var persisted = await WaitForPersistedRecord();
 
@@ -139,16 +131,10 @@ public partial class GameDataExportServiceTests
         var processAlive = true;
         Alive(4242, () => processAlive);
 
-        _ = Task.Run(async () =>
-            {
-                await Task.Delay(200);
-                await File.WriteAllTextAsync(outFile, largeButUnclosed ? TruncatedConfig(4096) : "tiny");
-                processAlive = false;
-            }
-        );
-
         var sut = CreateFastSut();
         sut.Trigger("5.23.9");
+        await File.WriteAllTextAsync(outFile, largeButUnclosed ? TruncatedConfig(4096) : "tiny");
+        processAlive = false;
 
         var persisted = await WaitForPersistedRecord();
 

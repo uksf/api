@@ -108,7 +108,7 @@ public class DevRunControllerTests : IDisposable
     [Fact]
     public void Get_returns_404_when_record_missing()
     {
-        _context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns((DomainDevRun)null);
+        _context.Setup(x => x.FindFirst(It.IsAny<System.Linq.Expressions.Expression<Func<DomainDevRun, bool>>>(), null)).Returns((DomainDevRun)null);
         var sut = new DevRunController(_service.Object, _context.Object);
 
         var result = sut.Get("unknown-run");
@@ -122,7 +122,7 @@ public class DevRunControllerTests : IDisposable
         _tempFile = Path.GetTempFileName();
         File.WriteAllText(_tempFile, "result output");
         var record = new DomainDevRun { RunId = "run-abc", ResultFilePath = _tempFile };
-        _context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(record);
+        _context.Setup(x => x.FindFirst(It.IsAny<System.Linq.Expressions.Expression<Func<DomainDevRun, bool>>>(), null)).Returns(record);
         var sut = new DevRunController(_service.Object, _context.Object);
 
         var result = sut.Get("run-abc") as PhysicalFileResult;
@@ -142,7 +142,7 @@ public class DevRunControllerTests : IDisposable
             ResultFilePath = null,
             Result = "some inline result"
         };
-        _context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(record);
+        _context.Setup(x => x.FindFirst(It.IsAny<System.Linq.Expressions.Expression<Func<DomainDevRun, bool>>>(), null)).Returns(record);
         var sut = new DevRunController(_service.Object, _context.Object);
 
         var result = sut.Get("run-abc") as OkObjectResult;

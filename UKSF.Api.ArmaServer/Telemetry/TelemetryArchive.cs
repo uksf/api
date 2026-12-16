@@ -4,8 +4,6 @@ namespace UKSF.Api.ArmaServer.Telemetry;
 
 public sealed partial class TelemetryService
 {
-    private static readonly SemaphoreSlim CommitLock = new(1, 1);
-
     public async Task<(string Status, TelemetryReceipt Receipt)> Store(
         string runId,
         int producerId,
@@ -41,8 +39,9 @@ public sealed partial class TelemetryService
                 temp.Flush(true);
             }
 
-            if (TelemetrySegment.Validate(tempPath, cancellationToken) != new SegmentIdentity(runId, producerId, segNo)) return ("badFormat", null);
-            return await Commit(root, runId, producerId, segNo, hash, bytes, tempPath, cancellationToken);
+            var segment = new SegmentIdentity(runId, producerId, segNo);
+            if (TelemetrySegment.Validate(tempPath, cancellationToken) != segment) return ("badFormat", null);
+            return await Commit(root, segment, hash, bytes, tempPath, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -55,19 +54,49 @@ public sealed partial class TelemetryService
         }
     }
 
+    internal async Task<(string Status, TelemetryReceipt Receipt)> StoreValidated(
+        SegmentIdentity segment,
+        string hash,
+        byte[] bytes,
+        CancellationToken cancellationToken
+    )
+    {
+        if (!Enabled) return ("retry", null);
+        var root = Archive;
+        var tempPath = Path.Combine(root, TelemetryPaths.TempName());
+        try
+        {
+            Directory.CreateDirectory(root);
+            await using (var temp = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
+            {
+                await temp.WriteAsync(bytes, cancellationToken);
+                temp.Flush(true);
+            }
+
+            return await Commit(root, segment, hash, bytes.Length, tempPath, cancellationToken);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Logger?.LogWarning($"Telemetry segment {segment.Run}/{segment.Producer}/{segment.SegNo} was not stored: {exception.Message}");
+            return ("retry", null);
+        }
+        finally
+        {
+            DeleteTemp(tempPath);
+        }
+    }
+
     private async Task<(string Status, TelemetryReceipt Receipt)> Commit(
         string root,
-        string runId,
-        int producerId,
-        int segNo,
+        SegmentIdentity segment,
         string hash,
         long bytes,
         string tempPath,
         CancellationToken cancellationToken
     )
     {
-        await CommitLock.WaitAsync(cancellationToken);
-        try
+        var (runId, producerId, segNo) = segment;
+        using (await TelemetryCommitLocks.Acquire(segment, cancellationToken))
         {
             var existing = await _index.Get(runId, producerId, segNo, cancellationToken);
             if (existing is not null && existing.Sha256 != hash) return ("conflict", null);
@@ -105,10 +134,6 @@ public sealed partial class TelemetryService
 
             if (inserted.Outcome == "inserted") return ("committed", Receipt(inserted.Entry, "committed"));
             return repaired ? ("retry", null) : ("duplicate", Receipt(inserted.Entry, "duplicate"));
-        }
-        finally
-        {
-            CommitLock.Release();
         }
     }
 

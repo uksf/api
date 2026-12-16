@@ -97,7 +97,7 @@ internal static class TelemetryPendingCopy
 
         if (!record.Ingested)
         {
-            if (!await Ingest(service, spool, source, report, cancellationToken))
+            if (!await Ingest(service, record, spool, source, report, cancellationToken))
                 return TelemetryCleanup.RemoveIfExpired(service, pending, record, spool, report);
             record.Ingested = true;
             service.Launches.Save(record);
@@ -114,11 +114,18 @@ internal static class TelemetryPendingCopy
         return true;
     }
 
-    private static async Task<bool> Ingest(TelemetryService service, string spool, string source, Action<string> report, CancellationToken cancellationToken)
+    private static async Task<bool> Ingest(
+        TelemetryService service,
+        TelemetryLaunchRecord record,
+        string spool,
+        string source,
+        Action<string> report,
+        CancellationToken cancellationToken
+    )
     {
         try
         {
-            return await TelemetryCopy.IngestLaunch(service, spool, source, report, cancellationToken);
+            return await TelemetryCopy.IngestLaunch(service, record, spool, source, report, cancellationToken);
         }
         catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
         {

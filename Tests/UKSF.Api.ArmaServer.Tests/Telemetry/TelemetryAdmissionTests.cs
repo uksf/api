@@ -43,7 +43,7 @@ public sealed class TelemetryAdmissionTests : IDisposable
             await startup.StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(5));
         }
 
-        await Task.Delay(300);
+        await startup.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5));
         var stored = await restarted.Store("run", 1, 1, TestSegments.Hash(Segment), new MemoryStream(Segment), CancellationToken.None);
         await TelemetryPendingCopy.Run(restarted, CancellationToken.None);
         await startup.StopAsync(CancellationToken.None);

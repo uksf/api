@@ -5,6 +5,8 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MongoDB.Bson.Serialization;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -28,6 +30,15 @@ public abstract class SyntheticSlotFixture : IDisposable
     protected readonly Mock<IGameDataExportsContext> _exports = new();
     private readonly Dictionary<int, ProcessSighting> _sightings = [];
     private readonly Dictionary<int, int> _reads = [];
+    private readonly System.Collections.Concurrent.ConcurrentBag<UpdateDefinition<DomainDevRun>> _devRunUpdates = [];
+
+    private protected int DevRunStatusWrites(DevRunStatus status)
+    {
+        var registry = BsonSerializer.SerializerRegistry;
+        var args = new RenderArgs<DomainDevRun>(registry.GetSerializer<DomainDevRun>(), registry);
+        var expected = Builders<DomainDevRun>.Update.Set(x => x.Status, status).Render(args)["$set"].AsBsonDocument.Elements.Single();
+        return _devRunUpdates.Count(update => update.Render(args)["$set"].AsBsonDocument.Contains(expected));
+    }
 
     protected SyntheticSlotFixture()
     {
@@ -42,8 +53,9 @@ public abstract class SyntheticSlotFixture : IDisposable
             }
         };
         _devLauncher.Setup(x => x.CleanUpPreviousRuns()).Returns([]);
-        _devRuns.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
-        _devRuns.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(new DomainDevRun { Id = "id", Status = DevRunStatus.Running });
+        _devRuns.Setup(x => x.UpdateIfMatched(It.IsAny<Expression<Func<DomainDevRun, bool>>>(), It.IsAny<UpdateDefinition<DomainDevRun>>()))
+                .Callback<Expression<Func<DomainDevRun, bool>>, UpdateDefinition<DomainDevRun>>((_, update) => _devRunUpdates.Add(update))
+                .ReturnsAsync(true);
         _exportLauncher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>()))
                        .Returns(() => new GameDataExportLaunchResult(4242, ExportOutput, "c*", "s*", "r*"));
     }

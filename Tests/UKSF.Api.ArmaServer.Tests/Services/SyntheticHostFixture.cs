@@ -39,7 +39,7 @@ public abstract class SyntheticHostFixture : SyntheticSlotFixture
                     )
                     .Returns((string _, string _, IReadOnlyList<string> _, string _, int _, string unit) =>
                         {
-                            var telemetry = TelemetryLaunch.Without("dev", Executable);
+                            var telemetry = TelemetryLaunch.Without("dev");
                             return new SyntheticLaunchResult(
                                 StartUnit(unit),
                                 "profile",
@@ -70,7 +70,7 @@ public abstract class SyntheticHostFixture : SyntheticSlotFixture
     }
 
     private LaunchedProcess StartUnit(string unit) =>
-        TelemetryLaunch.Without("s", Executable).Start(Processes().Object, Executable, "-server", ProcessPriorityClass.Normal, "dedi", unit);
+        TelemetryLaunch.Without("s").Start(Processes().Object, Executable, "-server", ProcessPriorityClass.Normal, "dedi", unit);
 
     private Mock<IProcessUtilities> Processes()
     {

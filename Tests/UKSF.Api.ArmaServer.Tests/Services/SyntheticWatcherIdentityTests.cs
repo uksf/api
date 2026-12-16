@@ -1,6 +1,5 @@
 using System;
 using System.Diagnostics;
-using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
@@ -27,8 +26,8 @@ public sealed class SyntheticWatcherIdentityTests : SyntheticSlotFixture
         await WaitForRelease();
 
         _gate.CurrentRunId.Should().BeNull();
-        _devRuns.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, DevRunStatus>>>(), DevRunStatus.FailedNoOutput), Times.Once);
-        _devRuns.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, DevRunStatus>>>(), DevRunStatus.FailedTimeout), Times.Never);
+        DevRunStatusWrites(DevRunStatus.FailedNoOutput).Should().Be(1);
+        DevRunStatusWrites(DevRunStatus.FailedTimeout).Should().Be(0);
         _processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 

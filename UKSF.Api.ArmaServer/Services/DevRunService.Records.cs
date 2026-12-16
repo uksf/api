@@ -6,7 +6,7 @@ namespace UKSF.Api.ArmaServer.Services;
 
 public partial class DevRunService
 {
-    internal const long LogBytesMax = 8 * 1_048_576;
+    internal long LogBytesMax { get; init; } = 8 * 1_048_576;
     private const int LogEntryOverheadBytes = 64;
     private const string NoResultDetail = "Run finished without a stored result.";
 
