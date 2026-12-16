@@ -157,6 +157,7 @@ public sealed class StepCommitBoundaryTests : IDisposable
         var finished = Flag(await StoredDocument(build.Id), "finished", "Finished");
         (finished && running).Should().BeFalse($"cleanup finished the build while committed step running={running}, logs={string.Join(" | ", Logs(stored))}");
         running.Should().BeFalse("cleanup must cancel the committed running step, not the cached copy the runner already marked idle");
+        finished.Should().BeTrue("a committed step that is no longer running can be finished");
         Logs(stored).Should().Contain("committed").And.Contain("Build was interrupted");
     }
 

@@ -70,15 +70,16 @@ public class BuildsContextTests
         EventModel subject = null;
 
         _mockDataCollection.Setup(x => x.Get()).Returns(new List<DomainModpackBuild>());
-        _mockDataCollection.Setup(x => x.UpdateAsync(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainModpackBuild>>()))
-                           .Callback(() => { modpackBuild.Steps.First().Running = true; });
+        _mockDataCollection.Setup(x => x.FindAndUpdateAsync(It.IsAny<FilterDefinition<DomainModpackBuild>>(), It.IsAny<UpdateDefinition<DomainModpackBuild>>()))
+                           .ReturnsAsync(modpackBuild);
         _mockEventBus.Setup(x => x.Send(It.IsAny<EventModel>())).Callback<EventModel>(x => subject = x);
 
         await _buildsContext.Update(modpackBuild, modpackBuildStep);
 
-        modpackBuildStep.Running.Should().BeTrue();
-        subject.Data.Should().NotBeNull();
+        modpackBuildStep.Revision.Should().Be(1);
         subject.Data.Should().BeOfType<ModpackBuildStepEventData>();
+        ((ModpackBuildStepEventData)subject.Data).BuildStep.Should().NotBeSameAs(modpackBuildStep);
+        ((ModpackBuildStepEventData)subject.Data).BuildStep.Revision.Should().Be(1);
     }
 
     [Fact]

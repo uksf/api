@@ -53,8 +53,27 @@ public class BuildsContext(IMongoCollectionFactory mongoCollectionFactory, IEven
     public async Task Update(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition)
     {
         await base.Update(build.Id, updateDefinition);
-        DataEvent(EventType.Update, new ModpackBuildEventData(build));
+        DataEvent(EventType.Update, new ModpackBuildEventData(Snapshot(GetSingle(build.Id) ?? build)));
     }
+
+    private static DomainModpackBuild Snapshot(DomainModpackBuild source) =>
+        new()
+        {
+            Id = source.Id,
+            BuilderId = source.BuilderId,
+            BuildNumber = source.BuildNumber,
+            BuildResult = source.BuildResult,
+            Commit = source.Commit,
+            Environment = source.Environment,
+            EnvironmentVariables = source.EnvironmentVariables is null ? null : new Dictionary<string, object>(source.EnvironmentVariables),
+            Finished = source.Finished,
+            IsRebuild = source.IsRebuild,
+            Running = source.Running,
+            StartTime = source.StartTime,
+            EndTime = source.EndTime,
+            Steps = source.Steps?.Select(step => step.Copy()).ToList() ?? [],
+            Version = source.Version
+        };
 
     protected override IEnumerable<DomainModpackBuild> OrderCollection(IEnumerable<DomainModpackBuild> collection)
     {

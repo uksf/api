@@ -16,7 +16,7 @@ public interface IBuildsService
     DomainModpackBuild GetLatestDevBuild();
     DomainModpackBuild GetLatestRcBuild(string version);
     Task UpdateBuild(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition);
-    Task UpdateBuildStep(DomainModpackBuild build, ModpackBuildStep buildStep);
+    Task<bool> UpdateBuildStep(DomainModpackBuild build, ModpackBuildStep buildStep);
     Task<DomainModpackBuild> CreateDevBuild(string version, GithubCommit commit, NewBuild newBuild = null);
     Task<DomainModpackBuild> CreateRcBuild(string version, GithubCommit commit);
     Task<DomainModpackBuild> CreateReleaseBuild(string version);
@@ -43,9 +43,9 @@ public class BuildsService(
         await buildsContext.Update(build, updateDefinition);
     }
 
-    public async Task UpdateBuildStep(DomainModpackBuild build, ModpackBuildStep buildStep)
+    public Task<bool> UpdateBuildStep(DomainModpackBuild build, ModpackBuildStep buildStep)
     {
-        await buildsContext.Update(build, buildStep);
+        return buildsContext.Update(build, buildStep);
     }
 
     public IEnumerable<DomainModpackBuild> GetDevBuilds()
@@ -190,22 +190,17 @@ public class BuildsService(
 
     public async Task<int> CancelInterruptedBuilds()
     {
-        var builds = buildsContext.Get(x => x.Running || x.Steps.Any(y => y.Running)).ToList();
-        if (builds.Count == 0)
+        var cancelled = await InterruptedBuildCleanup.CancelRunning(
+            buildsContext,
+            buildsContext.Get(x => x.Running || x.Steps.Any(y => y.Running)),
+            build => FinishBuild(build, ModpackBuildResult.Cancelled)
+        );
+        if (cancelled > 0)
         {
-            return 0;
+            logger.LogAudit($"Marked {cancelled} interrupted builds as cancelled", "SERVER");
         }
 
-        var tasks = builds.Select(async build =>
-            {
-                await InterruptedBuildCleanup.Cancel(buildsContext, build);
-                await FinishBuild(build, ModpackBuildResult.Cancelled);
-            }
-        );
-
-        await Task.WhenAll(tasks);
-        logger.LogAudit($"Marked {builds.Count} interrupted builds as cancelled", "SERVER");
-        return builds.Count;
+        return cancelled;
     }
 
     public async Task<EmergencyCleanupResult> EmergencyCleanupStuckBuilds()
@@ -251,6 +246,12 @@ public class BuildsService(
 
     private async Task FinishBuild(DomainModpackBuild build, ModpackBuildResult result)
     {
+        buildsContext.Refresh();
+        if (buildsContext.GetSingle(build.Id)?.Steps.Any(step => step.Running) == true)
+        {
+            return;
+        }
+
         build.Running = false;
         build.Finished = true;
         build.BuildResult = result;
