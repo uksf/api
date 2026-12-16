@@ -162,6 +162,27 @@ public sealed class CommandRequestVoteRaceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task An_approval_during_rollback_cannot_apply_a_failed_rejection()
+    {
+        var id = await Seed(_left, ReviewState.Pending, _right, ReviewState.Pending);
+        _gate.ThrowNextApply = true;
+        _gate.PauseAfterWrite = 2;
+        var reject = Client(_left).PatchAsJsonAsync($"/commandrequests/{id}", Body(ReviewState.Rejected));
+        await Wait(_gate.WritePaused, "the failed rejection did not reopen the request");
+        var approve = await Client(_right).PatchAsJsonAsync($"/commandrequests/{id}", Body(ReviewState.Approved));
+        _gate.ReleaseWrite.TrySetResult();
+        var rejection = await reject;
+
+        rejection.StatusCode.Should().Be(HttpStatusCode.BadRequest, await rejection.Content.ReadAsStringAsync());
+        approve.StatusCode.Should().Be(HttpStatusCode.OK, await approve.Content.ReadAsStringAsync());
+        _gate.Effects.Should().Be(0, "an approval must not apply a rejection that failed");
+        var open = await Live(id);
+        open.Reviews[_left].Should().Be(ReviewState.Pending);
+        open.Reviews[_right].Should().Be(ReviewState.Approved);
+        open.Outcome.Should().BeNull();
+    }
+
+    [Fact]
     public async Task A_failed_effect_can_be_retried()
     {
         var requestId = await Seed(_left, ReviewState.Pending);

@@ -144,7 +144,18 @@ public class GatedCommandRequestContext : DispatchProxy
             return GateBool(targetMethod, args);
         }
 
+        if (targetMethod.Name == nameof(ICommandRequestContext.Update) && args is [string, _])
+        {
+            return GateUpdate((Task)targetMethod.Invoke(Inner, args));
+        }
+
         return targetMethod.Invoke(Inner, args);
+    }
+
+    private async Task GateUpdate(Task update)
+    {
+        await update;
+        await Gate.AfterWrite();
     }
 
     private async Task<DomainCommandRequest> GateDocument(MethodInfo targetMethod, object[] args)
