@@ -1,14 +1,18 @@
 using System;
+using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Threading.Tasks;
+using AspNet.Security.OpenId;
 using AspNet.Security.OpenId.Steam;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Protocols;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
@@ -86,11 +90,11 @@ public sealed class SteamAccountLinkHttpTests
         await using var host = await Start();
         await Accounts(host).InsertManyAsync([new DomainAccount { Id = owner }, new DomainAccount { Id = other }]);
 
-        var token = await StartedToken(host, owner, application);
+        var (token, secret) = await StartedToken(host, owner, application);
         token.Should().NotContain(".");
         token.Should().NotContain(owner);
 
-        var challenge = await host.Anonymous().GetAsync($"/steamconnection/challenge/{token}");
+        var challenge = await Challenge(host, token, secret);
         var location = challenge.Headers.Location?.ToString() ?? await challenge.Content.ReadAsStringAsync();
         challenge.StatusCode.Should().Be(HttpStatusCode.Redirect, location);
         challenge.Headers.Location.Host.Should().Be("steamcommunity.com");
@@ -98,7 +102,7 @@ public sealed class SteamAccountLinkHttpTests
         location.Should().NotContain("Bearer");
 
         var returnPath = application ? "success/application" : "success";
-        await Verify(host, token, returnPath);
+        await Verify(host, token, returnPath, secret);
 
         var success = await host.Anonymous().GetAsync($"/steamconnection/{returnPath}/{token}?validation={token}&steamid={SteamId}");
         success.Headers.Location.Should().Be(new Uri($"{AllowedOrigin}{page}?validation={token}&steamid={SteamId}"));
@@ -127,7 +131,7 @@ public sealed class SteamAccountLinkHttpTests
         var accountId = ObjectId.GenerateNewId().ToString();
         await using var host = await Start();
         await Accounts(host).InsertOneAsync(new DomainAccount { Id = accountId });
-        var token = await StartedToken(host, accountId, false);
+        var (token, _) = await StartedToken(host, accountId, false);
 
         var early = await host.As(accountId).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = token });
         early.StatusCode.Should().Be(HttpStatusCode.BadRequest, await early.Content.ReadAsStringAsync());
@@ -147,8 +151,8 @@ public sealed class SteamAccountLinkHttpTests
         var accountId = ObjectId.GenerateNewId().ToString();
         await using var host = await Start();
         await Accounts(host).InsertOneAsync(new DomainAccount { Id = accountId });
-        var token = await StartedToken(host, accountId, false);
-        await Verify(host, token, "success");
+        var (token, secret) = await StartedToken(host, accountId, false);
+        await Verify(host, token, "success", secret);
 
         var first = host.As(accountId).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = token });
         var second = host.As(accountId).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = token });
@@ -166,35 +170,51 @@ public sealed class SteamAccountLinkHttpTests
     public async Task A_link_expires_after_ten_minutes()
     {
         var accountId = ObjectId.GenerateNewId().ToString();
-        var clock = new FakeClock(new DateTime(2026, 8, 14, 12, 0, 0, DateTimeKind.Utc));
+        var clock = new SteamAccountLinkClock(new DateTime(2026, 8, 14, 12, 0, 0, DateTimeKind.Utc));
         await using var host = await Start(clock);
         await Accounts(host).InsertOneAsync(new DomainAccount { Id = accountId });
-        var token = await StartedToken(host, accountId, false);
-        await Verify(host, token, "success");
+        var (token, secret) = await StartedToken(host, accountId, false);
+        await Verify(host, token, "success", secret);
         clock.Utc = clock.Utc.AddMinutes(10).AddSeconds(1);
 
-        var challenge = await host.Anonymous().GetAsync($"/steamconnection/challenge/{token}");
+        var challenge = await Challenge(host, token, secret);
         (challenge.Headers.Location?.Host ?? "").Should().NotBe("steamcommunity.com");
         var response = await host.As(accountId).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = token });
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
         (await StoredSteam(host, accountId)).Should().BeNull();
     }
 
-    private static async Task<string> StartedToken(ApiHost host, string accountId, bool application)
+    private static async Task<(string Token, string Secret)> StartedToken(ApiHost host, string accountId, bool application)
     {
         var response = await host.As(accountId).PostAsJsonAsync("/steamconnection/start", new { returnOrigin = AllowedOrigin, application });
         var body = await response.Content.ReadAsStringAsync();
         response.StatusCode.Should().Be(HttpStatusCode.OK, body);
         var url = (await response.Content.ReadFromJsonAsync<ChallengeUrl>()).Url;
-        url.Should().Be($"{ApiUrl}/steamconnection/challenge/{url.Split('/')[^1]}");
+        var token = url.Split('/')[^1];
+        url.Should().Be($"{ApiUrl}/steamconnection/challenge/{token}");
         url.Should().NotContain("Bearer");
         url.Should().NotContain(accountId);
-        return url.Split('/')[^1];
+        var cookieName = SteamLinkService.BrowserCookieName(token);
+        var secret = response.Headers.GetValues("Set-Cookie")
+                             .Select(x => x.Split(';', 2)[0])
+                             .First(x => x.StartsWith(cookieName + "=", StringComparison.Ordinal))
+                             .Split('=', 2)[1];
+        secret.Should().NotBeNullOrEmpty(body);
+        body.Should().NotContain(secret);
+        secret.Should().NotBe(token);
+        return (token, secret);
     }
 
-    private static async Task Verify(ApiHost host, string token, string returnPath)
+    private static async Task<HttpResponseMessage> Challenge(ApiHost host, string token, string secret)
     {
-        var context = Ticket(host, $"{ApiUrl}/steamconnection/{returnPath}/{token}");
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/steamconnection/challenge/{token}");
+        request.Headers.TryAddWithoutValidation("Cookie", $"{SteamLinkService.BrowserCookieName(token)}={secret}");
+        return await host.Anonymous().SendAsync(request);
+    }
+
+    private static async Task Verify(ApiHost host, string token, string returnPath, string secret)
+    {
+        var context = Ticket(host, $"{ApiUrl}/steamconnection/{returnPath}/{token}", token, secret);
         await host.Services.GetRequiredService<IOptionsMonitor<SteamAuthenticationOptions>>().Get("Steam").Events.TicketReceived(context);
         context.ReturnUri.Should().Be($"{ApiUrl}/steamconnection/{returnPath}/{token}?validation={token}&steamid={SteamId}");
         (await host.Database.GetCollection<DomainConfirmationCode>("confirmationCodes").CountDocumentsAsync(FilterDefinition<DomainConfirmationCode>.Empty))
@@ -202,10 +222,15 @@ public sealed class SteamAccountLinkHttpTests
             .Be(0);
     }
 
-    private static TicketReceivedContext Ticket(ApiHost host, string returnUri)
+    private static TicketReceivedContext Ticket(ApiHost host, string returnUri, string token = null, string secret = null)
     {
         var options = host.Services.GetRequiredService<IOptionsMonitor<SteamAuthenticationOptions>>().Get("Steam");
         var http = new DefaultHttpContext { RequestServices = host.Services };
+        if (secret is not null)
+        {
+            http.Request.Headers.Cookie = $"{SteamLinkService.BrowserCookieName(token)}={secret}";
+        }
+
         var principal = new ClaimsPrincipal(
             new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, $"https://steamcommunity.com/openid/id/{SteamId}")], "Steam")
         );
@@ -214,7 +239,7 @@ public sealed class SteamAccountLinkHttpTests
         return new TicketReceivedContext(http, scheme, options, ticket) { ReturnUri = returnUri };
     }
 
-    private static async Task<ApiHost> Start(FakeClock clock = null)
+    private static async Task<ApiHost> Start(SteamAccountLinkClock clock = null)
     {
         return await ApiHost.Start(services =>
             {
@@ -242,6 +267,16 @@ public sealed class SteamAccountLinkHttpTests
                 scheduler.Setup(x => x.CreateAndScheduleJob(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<TimeSpan>(), It.IsAny<object[]>()))
                          .Returns(Task.CompletedTask);
                 scheduler.Setup(x => x.Cancel(It.IsAny<Func<DomainScheduledJob, bool>>())).Returns(Task.CompletedTask);
+                services.PostConfigure<SteamAuthenticationOptions>(
+                    "Steam",
+                    options =>
+                    {
+                        options.ConfigurationManager = new StaticConfigurationManager<OpenIdAuthenticationConfiguration>(
+                            new OpenIdAuthenticationConfiguration { AuthenticationEndpoint = "https://steamcommunity.com/openid/login" }
+                        );
+                        options.UserInformationEndpoint = "";
+                    }
+                );
             }
         );
     }
@@ -253,16 +288,5 @@ public sealed class SteamAccountLinkHttpTests
     private sealed class ChallengeUrl
     {
         public string Url { get; set; }
-    }
-
-    private sealed class FakeClock(DateTime utc) : IClock
-    {
-        public DateTime Utc { get; set; } = utc;
-        public DateTime Now() => Utc;
-        public DateTime Today() => Utc.Date;
-        public DateTime UtcNow() => Utc;
-        public DateTime UkNow() => Utc;
-        public DateTime UkToday() => Utc.Date;
-        public DateTime NextUkHourUtc(DateTime previous, params int[] ukHours) => Utc;
     }
 }
