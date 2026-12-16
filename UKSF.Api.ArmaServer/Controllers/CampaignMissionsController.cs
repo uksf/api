@@ -99,6 +99,7 @@ public class CampaignMissionsController(
     [Permissions(Permissions.Nco, Permissions.Servers, Permissions.Command)]
     public async Task<List<ValidationReport>> Launch([FromRoute] string campaignId, [FromRoute] string operationId, [FromRoute] string missionId)
     {
+        ServerControl.RejectIfDisabled(gameServersService.GetDisabledState(), httpContextService.UserHasPermission(Permissions.Admin));
         var mission = RequireMission(campaignId, operationId, missionId);
         var reports = await campaignMissionsService.LaunchMissionAsync(mission, httpContextService.GetUserId());
         logger.LogAudit($"Mission '{mission.Title}' launched '{mission.MissionName}' on '{gameServersService.GetServer(mission.ServerId).Name}'");
