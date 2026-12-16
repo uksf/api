@@ -8,6 +8,7 @@ using Moq;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Services;
 using UKSF.Api.Models.Request;
 using UKSF.Api.Services;
 using Xunit;
@@ -23,7 +24,7 @@ public class LoaServiceTests
     {
         _mockLoaDataService = new Mock<ILoaContext>();
 
-        _loaService = new LoaService(_mockLoaDataService.Object);
+        _loaService = new LoaService(_mockLoaDataService.Object, new Clock());
     }
 
     [Fact]
@@ -69,7 +70,7 @@ public class LoaServiceTests
                                         loa.End == end &&
                                         loa.Reason == "Going on holiday" &&
                                         loa.Emergency == true &&
-                                        loa.Late == true
+                                        loa.Late == false
                 )
             ),
             Times.Once

@@ -2,6 +2,7 @@ using MongoDB.Driver;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Services;
 using UKSF.Api.Models.Request;
 
 namespace UKSF.Api.Services;
@@ -14,7 +15,7 @@ public interface ILoaService
     bool IsLoaCovered(string id, DateTime eventStart);
 }
 
-public class LoaService(ILoaContext loaContext) : ILoaService
+public class LoaService(ILoaContext loaContext, IClock clock) : ILoaService
 {
     public IEnumerable<DomainLoa> Get(List<string> ids)
     {
@@ -37,10 +38,17 @@ public class LoaService(ILoaContext loaContext) : ILoaService
             End = createLoaRequest.End,
             Reason = reason,
             Emergency = createLoaRequest.Emergency,
-            Late = createLoaRequest.Late
+            Late = StartsLateToday(createLoaRequest.Start)
         };
         await loaContext.Add(loa);
         return loa.Id;
+    }
+
+    private bool StartsLateToday(DateTime start)
+    {
+        var ukNow = clock.UkNow();
+        var startDay = Clock.ToUk(start).Date;
+        return startDay == ukNow.Date && startDay.DayOfWeek is (DayOfWeek.Wednesday or DayOfWeek.Saturday) && ukNow.Hour >= 12;
     }
 
     public async Task SetLoaState(string id, LoaReviewState state)
