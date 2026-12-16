@@ -67,11 +67,13 @@ public class SteamLinkTrustTests
         codes.Verify(x => x.CreateConfirmationCode(It.IsAny<string>()), Times.Never);
     }
 
-    [Fact]
-    public async Task Forged_steam_id_with_another_ids_code_is_rejected()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("76561198000000002")]
+    public async Task Forged_steam_id_without_a_matching_code_is_rejected(string storedId)
     {
         var codes = new Mock<IConfirmationCodeService>();
-        codes.Setup(x => x.GetConfirmationCodeValue(Code)).ReturnsAsync("76561198000000002");
+        codes.Setup(x => x.GetConfirmationCodeValue(Code)).ReturnsAsync(storedId);
         await using var host = await ApiHost.Start(services => ApiHost.Replace(services, codes.Object));
         var response = await host.As(ObjectId.GenerateNewId().ToString(), Permissions.Member).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = Code });
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
