@@ -38,8 +38,6 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
             }
         };
 
-    public GameServerProcessManagerKillGuardTests() { }
-
     [Fact]
     public async Task KillServer_WhenThePhaseMovedToSavingAfterTheControllerCheck_RefusesWithoutConfirmation()
     {
@@ -102,17 +100,18 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     }
 
     [Fact]
-    public async Task KillServer_OfARowWithNoRecordedIdentity_ClearsItWithoutSignallingAndWarns()
+    public async Task KillServer_OfARowWithNoRecordedIdentityWhosePidIsPresent_KeepsItWithoutSignallingAndWarns()
     {
         var server = Server(StopPhase.None);
+        TestProcess.Sight(new TrackedProcess(999999, HeadlessClientStart));
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
 
         await _sut.KillServerAsync(server);
 
-        server.ProcessId.Should().BeNull();
+        server.ProcessId.Should().Be(999999);
         _mockProcessUtilities.Verify(x => x.FindProcessById(It.IsAny<int>()), Times.Never);
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
-        _mockLogger.Verify(x => x.LogWarning(It.Is<string>(m => m.Contains("PID 999999") && m.Contains("was not signalled"))), Times.Once);
+        _mockLogger.Verify(x => x.LogWarning("'Test' (PID 999999) is not proven to have exited, so its process state is kept"), Times.Once);
     }
 
     [Fact]
@@ -203,33 +202,27 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     }
 
     [Fact]
-    public async Task Stop_WithNoIdentityAndEmptyMission_ClearsTheRow()
+    public async Task KillServer_WhileDeliveringWithNoRecordedMissionSession_RefusesWithoutConfirmation()
     {
-        var server = Server(StopPhase.None, missionSessionId: null);
-        server.Status.Mission = "";
-        _servers.Add(server);
+        var current = Server(StopPhase.Delivering, missionSessionId: null);
+        _mockContext.Setup(x => x.GetSingle("s1")).Returns(current);
 
-        await _sut.StopServerAsync(server);
+        var act = () => _sut.KillServerAsync(current);
 
-        server.ProcessId.Should().BeNull();
-        server.Status.Running.Should().BeFalse();
-        server.Status.StopPhase.Should().Be(StopPhase.None);
-        _mockHttpClientFactory.Verify(x => x.CreateClient(It.IsAny<string>()), Times.Never);
+        await act.Should().ThrowAsync<BadRequestException>().WithMessage("*persistence data*");
+        current.ProcessId.Should().Be(999999);
     }
 
     [Fact]
-    public async Task Stop_WithNoIdentityAndEmptyMission_ClearsTheUnacknowledgedRow()
+    public async Task KillAll_WhileSavingWithNoRecordedMissionSession_RefusesWithoutConfirmation()
     {
-        var server = Server(StopPhase.Ending, missionSessionId: null);
-        server.Status.Mission = "";
-        server.Status.StopRequestedAt = DateTime.UtcNow.AddMinutes(-30);
-        _servers.Add(server);
+        var server = Server(StopPhase.Saving, missionSessionId: null);
+        _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer> { server });
 
-        await _sut.StopServerAsync(server);
+        var act = () => _sut.KillAllAsync(_sut.KillAllTargets());
 
-        server.ProcessId.Should().BeNull();
-        server.Status.StopPhase.Should().Be(StopPhase.None);
-        _mockHttpClientFactory.Verify(x => x.CreateClient(It.IsAny<string>()), Times.Never);
+        await act.Should().ThrowAsync<BadRequestException>().WithMessage("Test still saving*");
+        server.ProcessId.Should().Be(999999);
     }
 
     [Fact]

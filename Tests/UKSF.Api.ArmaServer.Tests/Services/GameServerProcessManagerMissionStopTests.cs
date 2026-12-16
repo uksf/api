@@ -73,25 +73,4 @@ public class GameServerProcessManagerMissionStopTests : GameServerProcessManager
         server.Status.StopPhase.Should().Be(StopPhase.Ending);
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
-
-    [Fact]
-    public async Task StopServerAsync_WithNoRecordedIdentityAndEmptyMission_ClearsTheRow()
-    {
-        var server = new DomainGameServer
-        {
-            Id = "s1",
-            Name = "Empty",
-            ProcessId = 4242,
-            Status = new GameServerStatus { Running = true, Mission = "" }
-        };
-        _servers.Add(server);
-        _mockProcessUtilities.Setup(x => x.FindProcessById(4242)).Returns((Process)null);
-
-        await _sut.StopServerAsync(server);
-
-        server.ProcessId.Should().BeNull();
-        server.Status.Running.Should().BeFalse();
-        server.Status.StopPhase.Should().Be(StopPhase.None);
-        _mockHttpClientFactory.Verify(x => x.CreateClient(It.IsAny<string>()), Times.Never);
-    }
 }
