@@ -41,18 +41,9 @@ public class GameServersController(
             }
         }
 
-        if (!httpContextService.UserHasPermission(Permissions.Admin))
-        {
-            foreach (var server in servers)
-            {
-                server.Password = null;
-                server.AdminPassword = null;
-            }
-        }
-
         return new GameServersUpdate
         {
-            Servers = servers,
+            Servers = servers.Select(WithoutSecretsForNonAdmin).ToList(),
             Missions = missionsService.GetActiveMissions(),
             InstanceCount = processManager.GetInstanceCount()
         };
@@ -76,7 +67,18 @@ public class GameServersController(
     public DomainGameServer CheckGameServers(string check, [FromBody] DomainGameServer gameServer = null)
     {
         GameServerAccess.RejectReservedName(check);
-        return gameServersService.CheckServer(check, gameServer?.Id);
+        return WithoutSecretsForNonAdmin(gameServersService.CheckServer(check, gameServer?.Id));
+    }
+
+    private DomainGameServer WithoutSecretsForNonAdmin(DomainGameServer server)
+    {
+        if (server is not null && !httpContextService.UserHasPermission(Permissions.Admin))
+        {
+            server.Password = null;
+            server.AdminPassword = null;
+        }
+
+        return server;
     }
 
     [HttpPut]
