@@ -58,6 +58,7 @@ public sealed class RecruitmentProjectionHttpTests : IAsyncLifetime
                 services.AddSingleton<ICompletedApplicationMapper, CompletedApplicationMapper>();
                 services.AddSingleton<IGetCompletedApplicationsPagedQueryHandler, GetCompletedApplicationsPagedQueryHandler>();
                 services.AddMock<INotificationsService>();
+                services.AddMock<IConfirmationCodeService>();
                 services.AddMock<IUnitsContext>();
                 services.AddMock<IRanksService>();
                 services.AddMock<IAccountService>();
@@ -71,7 +72,7 @@ public sealed class RecruitmentProjectionHttpTests : IAsyncLifetime
         await Accounts()
             .InsertManyAsync(
                 [
-                    Applicant(
+                    RecruitmentProjectionAccounts.Applicant(
                         _ownerId,
                         "Zxwait",
                         WaitingEmail,
@@ -82,9 +83,11 @@ public sealed class RecruitmentProjectionHttpTests : IAsyncLifetime
                         WaitingTeamspeak,
                         WaitingSteam,
                         WaitingBackground,
+                        WaitingRole,
+                        _recruiterId,
                         ApplicationState.Waiting
                     ),
-                    Applicant(
+                    RecruitmentProjectionAccounts.Applicant(
                         _completedId,
                         "Zxdone",
                         CompletedEmail,
@@ -95,6 +98,8 @@ public sealed class RecruitmentProjectionHttpTests : IAsyncLifetime
                         CompletedTeamspeak,
                         "steam-done-8e4b",
                         "background-done-8e4b",
+                        WaitingRole,
+                        _recruiterId,
                         ApplicationState.Accepted
                     ),
                     new DomainAccount
@@ -238,64 +243,4 @@ public sealed class RecruitmentProjectionHttpTests : IAsyncLifetime
     }
 
     private IMongoCollection<DomainAccount> Accounts() => _host.Database.GetCollection<DomainAccount>("accounts");
-
-    private DomainAccount Applicant(
-        string id,
-        string lastname,
-        string email,
-        DateTime dob,
-        string discord,
-        string note,
-        string password,
-        int teamspeak,
-        string steam,
-        string background,
-        ApplicationState state
-    )
-    {
-        return new DomainAccount
-        {
-            Id = id,
-            Firstname = "Taylor",
-            Lastname = lastname,
-            Email = email,
-            Password = password,
-            Dob = dob,
-            DiscordId = discord,
-            Steamname = steam,
-            Nation = "GBR",
-            Background = background,
-            ArmaExperience = $"arma-{lastname}",
-            UnitsExperience = $"units-{lastname}",
-            MilitaryExperience = true,
-            Reference = $"reference-{lastname}",
-            RolePreferences = [WaitingRole],
-            MembershipState = MembershipState.Confirmed,
-            Settings = new AccountSettings
-            {
-                NotificationsEmail = false,
-                NotificationsTeamspeak = false,
-                Sr1Enabled = false
-            },
-            TeamspeakIdentities = [teamspeak],
-            ServiceRecord =
-            [
-                new ServiceRecordEntry
-                {
-                    Occurence = "Applied",
-                    Notes = note,
-                    Timestamp = new DateTime(2024, 1, 2, 0, 0, 0, DateTimeKind.Utc)
-                }
-            ],
-            Application = new DomainApplication
-            {
-                State = state,
-                Recruiter = _recruiterId,
-                DateCreated = new DateTime(2024, 3, 11, 0, 0, 0, DateTimeKind.Utc),
-                DateAccepted = new DateTime(2024, 3, 20, 0, 0, 0, DateTimeKind.Utc),
-                ApplicationCommentThread = ObjectId.GenerateNewId().ToString(),
-                RecruiterCommentThread = ObjectId.GenerateNewId().ToString()
-            }
-        };
-    }
 }

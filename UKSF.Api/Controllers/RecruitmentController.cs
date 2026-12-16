@@ -12,6 +12,7 @@ using UKSF.Api.Core.Services;
 using UKSF.Api.Exceptions;
 using UKSF.Api.Mappers;
 using UKSF.Api.Models.Request;
+using UKSF.Api.Models.Response;
 using UKSF.Api.Queries;
 
 namespace UKSF.Api.Controllers;
@@ -33,7 +34,7 @@ public class RecruitmentController(
 {
     [HttpGet("applications/completed")]
     [Permissions(Permissions.Recruiter)]
-    public async Task<PagedResult<CompletedApplication>> GetCompletedApplicationsPaged(
+    public async Task<PagedResult<RecruitmentCompletedResponse>> GetCompletedApplicationsPaged(
         [FromQuery] int page,
         [FromQuery] int pageSize = 15,
         [FromQuery] string query = null,
@@ -46,20 +47,21 @@ public class RecruitmentController(
             new GetCompletedApplicationsPagedQuery(page, pageSize, query, sortMode, sortDirection, recruiterId)
         );
 
-        var completedApplications = pagedResult.Data.Select(completedApplicationMapper.MapToCompletedApplication);
-        return new PagedResult<CompletedApplication>(pagedResult.TotalCount, completedApplications);
+        var completedApplications =
+            pagedResult.Data.Select(account => RecruitmentAccountProjection.Completed(completedApplicationMapper.MapToCompletedApplication(account)));
+        return new PagedResult<RecruitmentCompletedResponse>(pagedResult.TotalCount, completedApplications);
     }
 
     [HttpGet("applications/active")]
     [Permissions(Permissions.Recruiter)]
-    public List<ActiveApplication> GetActiveApplications()
+    public List<RecruitmentActiveResponse> GetActiveApplications()
     {
-        return recruitmentService.GetActiveApplications();
+        return recruitmentService.GetActiveApplications().Select(RecruitmentAccountProjection.Active).ToList();
     }
 
     [HttpGet("applications/{accountId}")]
     [Authorize]
-    public DetailedApplication GetSingle([FromRoute] string accountId)
+    public RecruitmentDetailResponse GetSingle([FromRoute] string accountId)
     {
         var contextId = httpContextService.GetUserId();
         if (contextId != accountId && !httpContextService.UserHasPermission(Permissions.Recruiter) && !httpContextService.UserHasPermission(Permissions.Admin))
@@ -68,7 +70,7 @@ public class RecruitmentController(
         }
 
         var account = accountContext.GetSingle(accountId);
-        return recruitmentService.GetApplication(account);
+        return RecruitmentAccountProjection.Detail(recruitmentService.GetApplication(account));
     }
 
     [HttpPost("applications/{accountId}")]
