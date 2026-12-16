@@ -1,21 +1,26 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using UKSF.Api.Commands;
-using UKSF.Api.Core.Mappers;
-using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Exceptions;
+using UKSF.Api.Core.Services;
 using UKSF.Api.Models.Request;
 
 namespace UKSF.Api.Controllers;
 
 [Route("accounts/{accountId}")]
-public class TeamspeakConnectionController(IConnectTeamspeakIdToAccountCommand connectTeamspeakIdToAccountCommand, IAccountMapper accountMapper)
+public class TeamspeakConnectionController(IConnectTeamspeakIdToAccountCommand connectTeamspeakIdToAccountCommand, IHttpContextService httpContextService)
     : ControllerBase
 {
     [HttpPost("teamspeak/{teamspeakId}")]
     [Authorize]
-    public async Task<Account> ConnectTeamspeakCode([FromRoute] string accountId, [FromRoute] string teamspeakId, [FromBody] TeamspeakCode teamspeakCode)
+    public async Task<IActionResult> ConnectTeamspeakCode([FromRoute] string accountId, [FromRoute] string teamspeakId, [FromBody] TeamspeakCode teamspeakCode)
     {
-        var updatedAccount = await connectTeamspeakIdToAccountCommand.ExecuteAsync(accountId, teamspeakId, teamspeakCode.Code);
-        return accountMapper.MapToAccount(updatedAccount);
+        if (httpContextService.GetUserId() != accountId)
+        {
+            throw new AccessDeniedException();
+        }
+
+        await connectTeamspeakIdToAccountCommand.ExecuteAsync(accountId, teamspeakId, teamspeakCode.Code);
+        return NoContent();
     }
 }
