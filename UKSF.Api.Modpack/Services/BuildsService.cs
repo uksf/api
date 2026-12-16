@@ -38,10 +38,8 @@ public class BuildsService(
     IUksfLogger logger
 ) : IBuildsService
 {
-    public async Task UpdateBuild(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition)
-    {
-        await buildsContext.Update(build, updateDefinition);
-    }
+    public Task UpdateBuild(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition) =>
+        BuildWrite.Update(buildsContext, build, updateDefinition);
 
     public Task<bool> UpdateBuildStep(DomainModpackBuild build, ModpackBuildStep buildStep)
     {

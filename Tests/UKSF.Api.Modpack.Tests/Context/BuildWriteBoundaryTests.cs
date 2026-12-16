@@ -107,12 +107,13 @@ public sealed class BuildWriteBoundaryTests : IDisposable
         var build = await Seed(context, running: false);
         gate.HoldFirstWrite();
         var leaked = new Dictionary<string, object> { ["configuration"] = "development", ["leaked"] = "after-finish" };
-        var write = context.Update(build, Builders<DomainModpackBuild>.Update.Set(x => x.EnvironmentVariables, leaked));
+        var write = service.UpdateBuild(build, Builders<DomainModpackBuild>.Update.Set(x => x.EnvironmentVariables, leaked));
         await gate.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await service.SucceedBuild(build);
         gate.Release.TrySetResult();
-        await write.WaitAsync(TimeSpan.FromSeconds(5));
+        var rejected = () => write;
+        await rejected.Should().ThrowAsync<BuildOwnershipLost>().Where(error => error.BuildId == build.Id);
 
         var stored = await Stored(build.Id);
         var variables = Variables(stored);

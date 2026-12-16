@@ -7,6 +7,14 @@ namespace UKSF.Api.Modpack.Services;
 
 internal static class BuildWrite
 {
+    public static async Task Update(IBuildsContext builds, DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> update)
+    {
+        if (!await builds.TryUpdateOpen(build.Id, update))
+        {
+            throw new BuildOwnershipLost(build.Id);
+        }
+    }
+
     public static async Task Start(IBuildsContext builds, DomainModpackBuild build)
     {
         var start = DateTime.UtcNow;
