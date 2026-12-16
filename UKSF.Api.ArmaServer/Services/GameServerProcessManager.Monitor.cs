@@ -142,10 +142,13 @@ public partial class GameServerProcessManager
             logger.LogWarning($"'{server.Name}' has not finished stopping (phase {server.Status.StopPhase}). Kill it from the servers page if it is stuck");
         }
 
-        if (ShutdownUnacknowledged(server.Status) && now - _shutdownSentAt.GetValueOrDefault(server.Id) > ShutdownResendInterval)
+        if (ShutdownUnacknowledged(server.Status) &&
+            _shutdownRequests.TryGetValue(server.Id, out var request) &&
+            request.Process == server.ServerProcess &&
+            now - request.SentAt > ShutdownResendInterval)
         {
             logger.LogWarning($"'{server.Name}' has not acknowledged shutdown, sending it again");
-            await SendShutdownCommandAsync(server);
+            await SendShutdownCommandAsync(server, request.Command);
         }
     }
 
@@ -190,8 +193,7 @@ public partial class GameServerProcessManager
         SetServerProcess(server, null);
         server.LaunchedBy = null;
         server.Status = new GameServerStatus();
-        _shutdownSentAt.TryRemove(server.Id, out _);
-        _shutdownCommand.TryRemove(server.Id, out _);
+        _shutdownRequests.TryRemove(server.Id, out _);
         _watchdogWarned.TryRemove(server.Id, out _);
         _orphanWarned.TryRemove(server.Id, out _);
 

@@ -95,11 +95,9 @@ public partial class GameServerProcessManager
 
     private static bool ShutdownUnacknowledged(GameServerStatus status) => status.StopPhase == StopPhase.Ending && status.StopPhaseEnteredAt is null;
 
-    private async Task SendShutdownCommandAsync(DomainGameServer server, string command = null)
+    private async Task SendShutdownCommandAsync(DomainGameServer server, string command)
     {
-        command ??= _shutdownCommand.GetValueOrDefault(server.Id, SqfShutdownCommandEnvelope);
-        _shutdownCommand[server.Id] = command;
-        _shutdownSentAt[server.Id] = DateTime.UtcNow;
+        _shutdownRequests[server.Id] = (server.ServerProcess, command, DateTime.UtcNow);
         if (OwnedProcesses.Probe(server.ServerProcess) != OwnedProcessState.Matches)
         {
             logger.LogWarning($"Not sending shutdown for '{server.Name}': the server process this API launched is no longer running");
