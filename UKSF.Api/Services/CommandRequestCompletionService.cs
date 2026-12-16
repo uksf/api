@@ -40,21 +40,8 @@ public partial class CommandRequestCompletionService(
         var request = commandRequestContext.GetSingle(id);
         if (request?.Outcome != null)
         {
-            try
-            {
-                await Apply(request, request.Outcome == ReviewState.Approved);
-            }
-            catch
-            {
-                await commandRequestContext.Update(id, Builders<DomainCommandRequest>.Update.Unset(x => x.Outcome));
-                throw;
-            }
+            await Apply(request, request.Outcome == ReviewState.Approved);
         }
-    }
-
-    public Task NotifyUpdated()
-    {
-        return PublishUpdate();
     }
 
     public async Task Resolve(string id)
@@ -73,10 +60,10 @@ public partial class CommandRequestCompletionService(
             }
         }
 
-        await PublishUpdate();
+        await NotifyUpdated();
     }
 
-    private async Task PublishUpdate()
+    public async Task NotifyUpdated()
     {
         try
         {

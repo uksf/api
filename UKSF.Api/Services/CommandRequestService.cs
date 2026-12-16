@@ -131,7 +131,8 @@ public class CommandRequestService(
 
     public async Task SetRequestReviewState(DomainCommandRequest request, string reviewerId, ReviewState newState)
     {
-        await commandRequestContext.Update(request.Id, Builders<DomainCommandRequest>.Update.Set($"reviews.{reviewerId}", newState));
+        var rollback = Builders<DomainCommandRequest>.Update.Set($"reviews.{reviewerId}", newState).Unset(x => x.Outcome);
+        await commandRequestContext.Update(request.Id, rollback);
     }
 
     public async Task SetRequestOverride(DomainCommandRequest request, ReviewState newState, string actorId)
@@ -165,7 +166,8 @@ public class CommandRequestService(
 
     public async Task ClearRequestOverride(DomainCommandRequest request)
     {
-        await commandRequestContext.Update(request.Id, Builders<DomainCommandRequest>.Update.Unset(x => x.OverriddenState).Unset(x => x.OverriddenBy));
+        var rollback = Builders<DomainCommandRequest>.Update.Unset(x => x.OverriddenState).Unset(x => x.OverriddenBy).Unset(x => x.Outcome);
+        await commandRequestContext.Update(request.Id, rollback);
     }
 
     public ReviewState GetReviewState(string id, string reviewer)
