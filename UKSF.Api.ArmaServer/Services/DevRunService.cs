@@ -151,19 +151,24 @@ public partial class DevRunService : IDevRunService
 
     public async Task FinishAsync(string runId, string failureReason = null)
     {
-        if (failureReason is not null)
+        try
         {
-            await CompleteAsync(runId, DevRunStatus.FailedNoOutput, failureReason);
+            if (failureReason is not null)
+            {
+                await CompleteAsync(runId, DevRunStatus.FailedNoOutput, failureReason);
+            }
+            else if (!await CompleteWithResultAsync(runId))
+            {
+                await CompleteAsync(runId, DevRunStatus.FailedNoOutput, NoResultDetail);
+            }
         }
-        else if (!await CompleteWithResultAsync(runId))
+        finally
         {
-            await CompleteAsync(runId, DevRunStatus.FailedNoOutput, NoResultDetail);
-        }
-
-        _pendingHeadlessClients.TryRemove(runId, out _);
-        if (_runs.TryGetValue(runId, out var run))
-        {
-            run.Close();
+            _pendingHeadlessClients.TryRemove(runId, out _);
+            if (_runs.TryGetValue(runId, out var run))
+            {
+                run.Close();
+            }
         }
     }
 
@@ -187,9 +192,16 @@ public partial class DevRunService : IDevRunService
 
     private void FailLaunch(SyntheticRun run, bool inserted, Exception exception)
     {
-        if (inserted)
+        try
         {
-            CompleteAsync(run.RunId, DevRunStatus.FailedLaunch, exception.Message).GetAwaiter().GetResult();
+            if (inserted)
+            {
+                CompleteAsync(run.RunId, DevRunStatus.FailedLaunch, exception.Message).GetAwaiter().GetResult();
+            }
+        }
+        catch (Exception statusWriteError)
+        {
+            _logger.LogError($"Dev run {run.RunId} could not record its failed launch", statusWriteError);
         }
 
         _ = EndRunAsync(run);
