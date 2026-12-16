@@ -21,6 +21,23 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
         _mockHttpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(_handler, disposeHandler: false));
     }
 
+    [Theory]
+    [InlineData("[[\"players\",[]]]")]
+    [InlineData("[[\"players\",[]],[\"checksIdleShutdown\",false]]")]
+    public async Task StopIfIdleAsync_LeavesAnOlderServerRunning(string status)
+    {
+        var server = RunningServer();
+        _servers.Add(server);
+        _handler.ServerStatus = status;
+
+        await _sut.StopIfIdleAsync(server.Id);
+
+        _handler.Posts.Should().BeEmpty();
+        server.Status.StopPhase.Should().Be(StopPhase.None);
+        await _sut.StopServerAsync(server);
+        _handler.Posts.Should().Equal("[\"shutdown\"]");
+    }
+
     [Fact]
     public async Task StopIfIdleAsync_SendsAnIdleShutdownAndOperatorStopDoesNot()
     {
@@ -91,6 +108,7 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
 
     private sealed class RecordingHandler : HttpMessageHandler
     {
+        public string ServerStatus { get; set; } = "[[\"players\",[]],[\"checksIdleShutdown\",true]]";
         public List<string> Posts { get; } = [];
         public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
 
@@ -101,7 +119,7 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
                 Posts.Add(request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken));
             }
 
-            var body = request.RequestUri?.AbsolutePath == "/server" ? "[[\"players\",[]]]" : "";
+            var body = request.RequestUri?.AbsolutePath == "/server" ? ServerStatus : "";
             return new HttpResponseMessage(Status) { Content = new StringContent(body) };
         }
     }
