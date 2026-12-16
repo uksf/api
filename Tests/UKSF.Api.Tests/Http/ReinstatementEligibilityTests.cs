@@ -73,7 +73,7 @@ public sealed class ReinstatementEligibilityTests : IAsyncLifetime
 
     private async Task<HttpStatusCode> Reinstate(string key, params string[] roles)
     {
-        var response = await _host.As(ObjectId.GenerateNewId().ToString(), roles).GetAsync($"/discharges/reinstate/{_collections[key].Id}");
+        var response = await _host.As(ObjectId.GenerateNewId().ToString(), roles).PostAsync($"/discharges/reinstate/{_collections[key].Id}", null);
         return response.StatusCode;
     }
 

@@ -47,6 +47,13 @@ public class DischargesController(
 
     [HttpGet("reinstate/{id}")]
     [Permissions(Permissions.Personnel)]
+    public IActionResult ReinstateGet([FromRoute] string id)
+    {
+        return StatusCode(StatusCodes.Status405MethodNotAllowed);
+    }
+
+    [HttpPost("reinstate/{id}")]
+    [Permissions(Permissions.Personnel)]
     public async Task<IEnumerable<DomainDischargeCollection>> Reinstate([FromRoute] string id)
     {
         var dischargeCollection = dischargeContext.GetSingle(id);
