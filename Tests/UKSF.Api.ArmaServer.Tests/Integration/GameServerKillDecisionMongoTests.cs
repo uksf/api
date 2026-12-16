@@ -95,7 +95,12 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
         var http = new Mock<IHttpClientFactory>();
         http.Setup(x => x.CreateClient(It.IsAny<string>()))
             .Returns(() => new HttpClient(
-                         new PollHandler(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[[\"players\",[]]]") })
+                         new PollHandler(_ => Task.FromResult(
+                                             new HttpResponseMessage(HttpStatusCode.OK)
+                                             {
+                                                 Content = new StringContent("[[\"players\",[]],[\"checksIdleShutdown\",true]]")
+                                             }
+                                         )
                          ),
                          disposeHandler: false
                      )

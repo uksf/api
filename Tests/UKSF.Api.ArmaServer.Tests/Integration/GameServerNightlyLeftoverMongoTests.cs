@@ -30,7 +30,7 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
         _handler = new PollHandler(async request =>
             {
                 _requests.Add(new RecordedRequest(request.RequestUri?.ToString(), request.Content is null ? "" : await request.Content.ReadAsStringAsync()));
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[[\"players\",[]]]") };
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[[\"players\",[]],[\"checksIdleShutdown\",true]]") };
             }
         );
     }

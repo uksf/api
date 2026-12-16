@@ -34,7 +34,7 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
                         request.Content is null ? "" : await request.Content.ReadAsStringAsync()
                     )
                 );
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[[\"players\",[]]]") };
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[[\"players\",[]],[\"checksIdleShutdown\",true]]") };
             }
         );
     }
