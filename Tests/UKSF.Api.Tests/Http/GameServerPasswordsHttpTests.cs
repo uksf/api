@@ -26,6 +26,7 @@ public sealed class GameServerPasswordsHttpTests : IAsyncLifetime
             {
                 var servers = services.AddMock<IGameServersService>();
                 servers.Setup(x => x.GetServers()).Returns(() => [Server()]);
+                servers.Setup(x => x.GetServer("s1")).Returns(() => Server());
                 servers.Setup(x => x.CheckServer("Main", It.IsAny<string>())).Returns(() => Server());
                 services.AddMock<IGameServerProcessManager>();
                 services.AddMock<IMissionsService>();
@@ -75,6 +76,27 @@ public sealed class GameServerPasswordsHttpTests : IAsyncLifetime
         server.GetProperty("adminPassword").ValueKind.Should().Be(JsonValueKind.Null);
         list.Should().NotContain(Password).And.NotContain(AdminPassword);
         check.Should().Contain("\"name\":\"Main\"").And.NotContain(Password).And.NotContain(AdminPassword);
+    }
+
+    [Theory]
+    [InlineData(Permissions.Servers)]
+    [InlineData(Permissions.Nco)]
+    [InlineData(Permissions.Command)]
+    public async Task A_non_admin_cannot_read_server_credentials_by_id(string role)
+    {
+        var response = await Client(role).GetAsync("/gameservers/s1");
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        var body = await response.Content.ReadAsStringAsync();
+        body.Should().NotContain(Password).And.NotContain(AdminPassword);
+    }
+
+    [Fact]
+    public async Task An_admin_can_read_server_credentials_by_id()
+    {
+        var body = await Body(await Client(Permissions.Servers, Permissions.Admin).GetAsync("/gameservers/s1"));
+        var server = JsonDocument.Parse(body).RootElement;
+        server.GetProperty("password").GetString().Should().Be(Password);
+        server.GetProperty("adminPassword").GetString().Should().Be(AdminPassword);
     }
 
     [Fact]
