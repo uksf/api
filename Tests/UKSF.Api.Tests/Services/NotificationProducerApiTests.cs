@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
@@ -148,16 +149,24 @@ public class NotificationProducerApiTests
         var threads = new Mock<ICommentThreadContext>();
         threads.Setup(x => x.GetSingle("thread")).Returns(new DomainCommentThread { Id = "thread" });
         var threadService = new Mock<ICommentThreadService>();
-        threadService.Setup(x => x.GetCommentThreadParticipants("thread")).Returns(new List<string> { "author", "other" });
+        threadService.Setup(x => x.GetCommentThreadParticipants("thread"))
+        .Returns(
+            new List<string>
+            {
+                "author",
+                "other",
+                "hidden"
+            }
+        );
         var accounts = new Mock<IAccountContext>();
         accounts.Setup(x => x.GetSingle(It.IsAny<System.Func<DomainAccount, bool>>())).Returns(new DomainAccount { Id = "applicant" });
         var names = new Mock<IDisplayNameService>();
         names.Setup(x => x.GetDisplayName("author")).Returns("Sgt.Holloway.P");
         var http = new Mock<IHttpContextService>();
         http.Setup(x => x.GetUserId()).Returns("author");
-        DomainNotification sent = null;
+        var all = new List<DomainNotification>();
         var notifications = new Mock<INotificationsService>();
-        notifications.Setup(x => x.Add(It.IsAny<DomainNotification>())).Callback<DomainNotification>(n => sent = n);
+        notifications.Setup(x => x.Add(It.IsAny<DomainNotification>())).Callback<DomainNotification>(all.Add);
         var access = new Mock<ICommentThreadAccess>();
         access.Setup(x => x.CanReadFor("thread", "other")).Returns(true);
         var subject = new CommentThreadController(
@@ -172,6 +181,8 @@ public class NotificationProducerApiTests
 
         await subject.AddComment("thread", new DomainComment { Content = "Welcome aboard" });
 
+        all.Select(x => x.Owner).Should().Equal("other");
+        var sent = all[0];
         sent.Kind.Should().Be(NotificationKind.NewReply);
         sent.Actor.Should().Be("Sgt.Holloway.P");
         sent.Quote.Should().Be("Welcome aboard");
