@@ -92,7 +92,6 @@ public class ResourceServerState(IGameServersContext servers, IMongoDatabase dat
     private static readonly FilterDefinitionBuilder<MissionSession> Filter = Builders<MissionSession>.Filter;
     private static readonly ProjectionDefinitionBuilder<MissionSession> Projection = Builders<MissionSession>.Projection;
     private readonly object _gate = new();
-    private string _fingerprint = "";
     private long _revision;
 
     private IMongoCollection<MissionSession> Sessions => database.GetCollection<MissionSession>("missionSessions");
@@ -101,17 +100,9 @@ public class ResourceServerState(IGameServersContext servers, IMongoDatabase dat
 
     public ServerReading Current()
     {
-        var running = ReadRunning();
-        var fingerprint = string.Join("|", running.OrderBy(server => server.Id, StringComparer.Ordinal).Select(Fingerprint));
         lock (_gate)
         {
-            if (!string.Equals(fingerprint, _fingerprint, StringComparison.Ordinal))
-            {
-                _fingerprint = fingerprint;
-                _revision++;
-            }
-
-            return new ServerReading(running, _revision);
+            return new ServerReading(ReadRunning(), ++_revision);
         }
     }
 
@@ -177,10 +168,4 @@ public class ResourceServerState(IGameServersContext servers, IMongoDatabase dat
         );
 
     private static string First(params string[] values) => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
-
-    private static string Fingerprint(RunningServer server)
-    {
-        var clients = string.Join(",", server.Headless.OrderBy(client => client.Name, StringComparer.Ordinal).Select(client => $"{client.Name}:{client.Fps}"));
-        return $"{server.Id}:{server.Name}:{server.Fps}:{server.AiCount}:{server.Mission}:{server.StartedAt:o}:{clients}";
-    }
 }

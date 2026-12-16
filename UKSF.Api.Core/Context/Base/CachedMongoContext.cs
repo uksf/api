@@ -241,6 +241,12 @@ public class CachedMongoContext<T> : MongoContextBase<T>, IMongoContext<T>, ICac
         DataEvent(EventType.Add, new ContextEventData<T>(string.Empty, item));
     }
 
+    protected void RefreshUpdated(string id)
+    {
+        RefreshSingleItem(id);
+        DataUpdateEvent(id);
+    }
+
     private void DataUpdateEvent(string id)
     {
         DataEvent(EventType.Update, new ContextEventData<T>(id, null));

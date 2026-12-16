@@ -1,0 +1,187 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using EphemeralMongo;
+using FluentAssertions;
+using Microsoft.AspNetCore.SignalR;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using Moq;
+using UKSF.Api.Core;
+using UKSF.Api.Core.Context.Base;
+using UKSF.Api.Core.Events;
+using UKSF.Api.Core.Models;
+using UKSF.Api.Core.Services;
+using UKSF.Api.Modpack.Context;
+using UKSF.Api.Modpack.EventHandlers;
+using UKSF.Api.Modpack.Models;
+using UKSF.Api.Modpack.Services;
+using UKSF.Api.Modpack.Signalr.Clients;
+using UKSF.Api.Modpack.Signalr.Hubs;
+using UKSF.Api.Tests.Common;
+using Xunit;
+
+namespace UKSF.Api.Modpack.Tests.Context;
+
+public sealed class StepCommitBoundaryTests : IDisposable
+{
+    private readonly IMongoRunner _runner = TestMongo.Start();
+    private readonly IMongoDatabase _database;
+    private readonly HoldingBus _bus = new();
+    private readonly Mock<IModpackClient> _client = new();
+    private readonly BuildsContext _context;
+    private readonly TaskCompletionSource<ModpackBuildStep> _sent = new();
+
+    public StepCommitBoundaryTests()
+    {
+        _database = new MongoClient(_runner.ConnectionString).GetDatabase($"builds-{ObjectId.GenerateNewId()}");
+        var variables = new Mock<IVariablesService>();
+        variables.Setup(x => x.GetFeatureState(It.IsAny<string>())).Returns(false);
+        _context = new BuildsContext(new MongoCollectionFactory(_database), _bus, variables.Object);
+        var clients = new Mock<IHubClients<IModpackClient>>();
+        var hub = new Mock<IHubContext<ModpackHub, IModpackClient>>();
+        hub.Setup(x => x.Clients).Returns(clients.Object);
+        clients.Setup(x => x.Group(It.IsAny<string>())).Returns(_client.Object);
+        _client.Setup(x => x.ReceiveBuildStep(It.IsAny<ModpackBuildStep>()))
+               .Callback<ModpackBuildStep>(step => _sent.TrySetResult(step))
+               .Returns(Task.CompletedTask);
+        new BuildsEventHandler(_bus, hub.Object, new Mock<IUksfLogger>().Object).Init();
+    }
+
+    public void Dispose() => _runner.Dispose();
+
+    [Fact]
+    public async Task A_stale_writer_cannot_overwrite_the_winning_step_or_publish_another_body_at_its_revision()
+    {
+        var stored = await Seed(5, "base");
+        var runner = Copy(stored.Steps[0]);
+        runner.Logs = [new ModpackBuildStepLogItem { Text = "runner won" }];
+        var cleanup = Copy(stored.Steps[0]);
+        cleanup.Running = false;
+        cleanup.Finished = true;
+        cleanup.Logs = [new ModpackBuildStepLogItem { Text = "cleanup won" }];
+        await Task.WhenAll(_context.Update(Build(stored.Id, runner), runner), _context.Update(Build(stored.Id, cleanup), cleanup));
+
+        var published = _bus.Held.Select(item => item.Data).OfType<ModpackBuildStepEventData>().Where(item => item.BuildStep.Revision == 6).ToList();
+        var bodies = published.Select(item => item.BuildStep.Logs[0].Text).Distinct().ToList();
+        bodies.Should().HaveCount(1, $"revision 6 published conflicting logs: {string.Join(" | ", bodies)}");
+        (await StoredText(stored.Id)).Should().Be(bodies.Single());
+    }
+
+    [Fact]
+    public async Task A_delayed_step_event_keeps_the_committed_logs()
+    {
+        var stored = await Seed(5, "inline 2/10");
+        var step = Copy(stored.Steps[0]);
+        await _context.Update(Build(stored.Id, step), step);
+        step.Logs = [new ModpackBuildStepLogItem { Text = "mutated tail" }];
+        _bus.Release();
+        var sent = await _sent.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var committed = await StoredText(stored.Id);
+        sent.Logs[0].Text.Should().Be(committed, $"delayed event log '{sent.Logs[0].Text}' must match committed log '{committed}'");
+        sent.Revision.Should().Be(await StoredRevision(stored.Id));
+    }
+
+    [Fact]
+    public async Task A_step_with_no_stored_revision_can_still_be_committed()
+    {
+        var stored = await Seed(0, "legacy");
+        await _database.GetCollection<BsonDocument>("modpackBuilds")
+                       .UpdateOneAsync(
+                           Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(stored.Id)),
+                           Builders<BsonDocument>.Update.Unset("steps.0.revision").Unset("Steps.0.Revision")
+                       );
+        var step = Copy(stored.Steps[0]);
+        step.Revision = 0;
+        step.Logs = [new ModpackBuildStepLogItem { Text = "legacy accepted" }];
+        await _context.Update(Build(stored.Id, step), step);
+        (await StoredText(stored.Id)).Should().Be("legacy accepted");
+        (await StoredRevision(stored.Id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Interrupted_cleanup_cancels_the_step_that_won_the_revision()
+    {
+        var stored = await Seed(5, "base");
+        var winner = Copy(stored.Steps[0]);
+        winner.Logs = [new ModpackBuildStepLogItem { Text = "runner won" }];
+        await _context.Update(Build(stored.Id, winner), winner);
+        await InterruptedBuildCleanup.Cancel(_context, stored);
+        var storedStep = await StoredStep(stored.Id);
+        var logs = storedStep.TryGetValue("logs", out var camelLogs) ? camelLogs : storedStep["Logs"];
+        logs.AsBsonArray.Select(item => item.AsBsonDocument.TryGetValue("text", out var text) ? text.AsString : item.AsBsonDocument["Text"].AsString)
+            .Should()
+            .Contain("Build was interrupted");
+        var running = storedStep.TryGetValue("running", out var camelRunning) ? camelRunning : storedStep["Running"];
+        running.AsBoolean.Should().BeFalse();
+    }
+
+    private async Task<DomainModpackBuild> Seed(long revision, string text)
+    {
+        var step = new ModpackBuildStep("Build UKSF")
+        {
+            Index = 0,
+            Revision = revision,
+            Running = true,
+            Logs = [new ModpackBuildStepLogItem { Text = text }]
+        };
+        var build = Build(ObjectId.GenerateNewId().ToString(), step);
+        build.BuildNumber = 9;
+        await _context.Add(build);
+        return build;
+    }
+
+    private static DomainModpackBuild Build(string id, ModpackBuildStep step) => new() { Id = id, Steps = [Copy(step)] };
+
+    private static ModpackBuildStep Copy(ModpackBuildStep step) =>
+        new(step.Name)
+        {
+            Index = step.Index,
+            Revision = step.Revision,
+            Running = step.Running,
+            Finished = step.Finished,
+            BuildResult = step.BuildResult,
+            StartTime = step.StartTime,
+            EndTime = step.EndTime,
+            Logs = step.Logs.Select(item => new ModpackBuildStepLogItem { Text = item.Text, Colour = item.Colour }).ToList()
+        };
+
+    private async Task<string> StoredText(string id)
+    {
+        var stored = await StoredStep(id);
+        var logs = stored.TryGetValue("logs", out var camelLogs) ? camelLogs : stored["Logs"];
+        var item = logs.AsBsonArray[0].AsBsonDocument;
+        return item.TryGetValue("text", out var camelText) ? camelText.AsString : item["Text"].AsString;
+    }
+
+    private async Task<long> StoredRevision(string id)
+    {
+        var stored = await StoredStep(id);
+        return stored.TryGetValue("revision", out var camel) ? camel.ToInt64() :
+            stored.TryGetValue("Revision", out var pascal)   ? pascal.ToInt64() : 0;
+    }
+
+    private async Task<BsonDocument> StoredStep(string id)
+    {
+        var document = await _database.GetCollection<BsonDocument>("modpackBuilds")
+                                      .Find(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(id)))
+                                      .FirstAsync();
+        var steps = document.TryGetValue("steps", out var camelSteps) ? camelSteps : document["Steps"];
+        return steps.AsBsonArray[0].AsBsonDocument;
+    }
+
+    private sealed class HoldingBus : IEventBus
+    {
+        private readonly System.Reactive.Subjects.Subject<EventModel> _live = new();
+        public List<EventModel> Held { get; } = [];
+        public void Send(EventModel eventModel) => Held.Add(eventModel);
+        public void Send(EventData data, string eventSource) => Send(new EventModel(EventType.None, data, eventSource));
+        public IObservable<EventModel> AsObservable() => _live;
+
+        public void Release()
+        {
+            foreach (var model in Held.ToArray()) _live.OnNext(model);
+        }
+    }
+}

@@ -13,7 +13,7 @@ public class ResourcePublisher(IHubContext<ResourcesHub, IResourcesClient> hub, 
         try
         {
             var reading = servers.Current();
-            await hub.Clients.All.ReceiveRunningServers(reading.Servers, reading.Revision);
+            await hub.Clients.All.ReceiveRunningServers(reading.Servers, reading.Revision, sample.At);
         }
         catch (Exception exception)
         {

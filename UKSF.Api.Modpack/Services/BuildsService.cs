@@ -198,17 +198,7 @@ public class BuildsService(
 
         var tasks = builds.Select(async build =>
             {
-                var runningStep = build.Steps.FirstOrDefault(x => x.Running);
-                if (runningStep is not null)
-                {
-                    runningStep.Running = false;
-                    runningStep.Finished = true;
-                    runningStep.EndTime = DateTime.UtcNow;
-                    runningStep.BuildResult = ModpackBuildResult.Cancelled;
-                    runningStep.Logs = [..runningStep.Logs, new ModpackBuildStepLogItem { Text = "Build was interrupted", Colour = "goldenrod" }];
-                    await buildsContext.Update(build, runningStep);
-                }
-
+                await InterruptedBuildCleanup.Cancel(buildsContext, build);
                 await FinishBuild(build, ModpackBuildResult.Cancelled);
             }
         );
@@ -218,10 +208,6 @@ public class BuildsService(
         return builds.Count;
     }
 
-    /// <summary>
-    ///     Emergency method to forcibly clean up builds that may be stuck in git operations.
-    ///     This method kills only processes created by the build system and cleans up stuck builds.
-    /// </summary>
     public async Task<EmergencyCleanupResult> EmergencyCleanupStuckBuilds()
     {
         logger.LogWarning("Emergency cleanup of stuck builds initiated");

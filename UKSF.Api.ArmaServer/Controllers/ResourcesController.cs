@@ -11,7 +11,8 @@ public record ResourcesLive(
     IReadOnlyList<ResourceSample> Samples,
     ResourceSample Latest,
     IReadOnlyList<RunningServer> Servers,
-    long ServersRevision
+    long ServersRevision,
+    DateTime? ServersSampleAt = null
 );
 
 [Route("resources")]
@@ -25,8 +26,11 @@ public class ResourcesController(IResourceMonitor monitor, IResourceStore store,
     [HttpGet("live")]
     public ResourcesLive Live()
     {
+        var seen = monitor.Latest();
         var reading = servers.Current();
-        return new(monitor.Supported, monitor.Storing, monitor.Recent(), monitor.Latest(), reading.Servers, reading.Revision);
+        var latest = monitor.Latest();
+        DateTime? sampleAt = seen is not null && latest?.At == seen.At ? seen.At : null;
+        return new(monitor.Supported, monitor.Storing, monitor.Recent(), latest, reading.Servers, reading.Revision, sampleAt);
     }
 
     [HttpGet("runs")]
