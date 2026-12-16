@@ -40,9 +40,10 @@ public class SteamLinkTrustTests
                 services.AddSingleton(new ConnectOriginStore(TimeProvider.System));
             }
         );
-        var response = await host.Anonymous().GetAsync($"{path}?id={SteamId}");
+        var response = await host.Anonymous().GetAsync($"{path}?id={SteamId}&returnOrigin=https://evil.example");
+        var page = path.EndsWith("application") ? "application" : "profile";
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
-        response.Headers.Location.Query.Should().Be("?steamid=fail");
+        response.Headers.Location.Should().Be(new Uri($"https://uk-sf.co.uk/{page}?steamid=fail"));
         codes.Verify(x => x.CreateConfirmationCode(It.IsAny<string>()), Times.Never);
     }
 
@@ -60,7 +61,7 @@ public class SteamLinkTrustTests
             }
         );
         var client = host.Anonymous();
-        (await client.GetAsync($"{path}?validation={Code}&steamid={SteamId}")).Headers.Location.Query.Should().Be($"?validation={Code}&steamid={SteamId}");
+        (await client.GetAsync($"{path}?validation={Code}&steamid={SteamId}")).Headers.Location.Query.Should().Be("?steamid=fail");
         (await client.GetAsync($"{path}?steamid={SteamId}")).Headers.Location.Query.Should().Be("?steamid=fail");
         (await client.GetAsync($"{path}?validation=invalid&steamid={SteamId}")).Headers.Location.Query.Should().Be("?steamid=fail");
         (await client.GetAsync($"{path}?validation={Code}&steamid=123")).Headers.Location.Query.Should().Be("?steamid=fail");
@@ -77,14 +78,15 @@ public class SteamLinkTrustTests
         await using var host = await ApiHost.Start(services => ApiHost.Replace(services, codes.Object));
         var response = await host.As(ObjectId.GenerateNewId().ToString(), Permissions.Member).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = Code });
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        codes.Verify(x => x.GetConfirmationCodeValue(Code), Times.Once);
+        codes.Verify(x => x.GetConfirmationCodeValue(Code), Times.Never);
     }
 
     [Fact]
-    public async Task Verified_ticket_mints_code_for_its_principal()
+    public async Task Verified_ticket_without_a_transaction_does_not_mint_a_code()
     {
         var codes = new Mock<IConfirmationCodeService>();
-        codes.Setup(x => x.CreateConfirmationCode(SteamId)).ReturnsAsync(Code);
+        var links = new Mock<ISteamLinkService>();
+        links.Setup(x => x.Verify(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
                                                           new Dictionary<string, string>
                                                           {
@@ -96,6 +98,7 @@ public class SteamLinkTrustTests
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton(codes.Object);
+        services.AddSingleton(links.Object);
         services.AddUksfAuthentication(configuration);
         await using var provider = services.BuildServiceProvider();
         var options = provider.GetRequiredService<IOptionsMonitor<SteamAuthenticationOptions>>().Get("Steam");
@@ -107,7 +110,7 @@ public class SteamLinkTrustTests
         var scheme = new AuthenticationScheme("Steam", "Steam", typeof(SteamAuthenticationHandler));
         var context = new TicketReceivedContext(http, scheme, options, ticket) { ReturnUri = "https://api.uk-sf.co.uk/steamconnection/success/transaction" };
         await options.Events.TicketReceived(context);
-        context.ReturnUri.Should().Be($"https://api.uk-sf.co.uk/steamconnection/success/transaction?validation={Code}&steamid={SteamId}");
-        codes.Verify(x => x.CreateConfirmationCode(SteamId), Times.Once);
+        context.ReturnUri.Should().Be("https://api.uk-sf.co.uk/steamconnection/success/transaction");
+        codes.Verify(x => x.CreateConfirmationCode(It.IsAny<string>()), Times.Never);
     }
 }

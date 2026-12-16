@@ -30,6 +30,7 @@ using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Extensions;
 using UKSF.Api.Filters;
+using UKSF.Api.Services;
 using UKSF.Api.Middleware;
 using UKSF.Api.Tests.Common;
 
@@ -82,6 +83,7 @@ public sealed class ApiHost : IAsyncDisposable
         builder.Services.AddSingleton(new Mock<IEventBus>().Object);
         builder.Services.AddSingleton(new Mock<IUksfLogger>().Object);
         builder.Services.AddSingleton<IClock, Clock>();
+        builder.Services.AddSingleton<ISteamLinkService, SteamLinkService>();
         builder.Services.AddSingleton<IAccountContext, AccountContext>();
         builder.Services.AddSingleton<IRanksContext, RanksContext>();
         builder.Services.AddSingleton<IDisplayNameService, DisplayNameService>();

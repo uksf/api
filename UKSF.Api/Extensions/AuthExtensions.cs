@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using UKSF.Api.Core.Configuration;
-using UKSF.Api.Core.Services;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Extensions;
 
@@ -82,17 +82,25 @@ public static class AuthExtensions
                                 OnTicketReceived = async context =>
                                 {
                                     var id = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value.Split('/')[^1];
-                                    if (id == null || id.Length != 17 || id.Any(x => x < '0' || x > '9'))
+                                    if (id == null ||
+                                        id.Length != 17 ||
+                                        id.Any(x => x < '0' || x > '9') ||
+                                        !SteamLinkService.TryReadReturn(context.ReturnUri, out var token))
                                     {
                                         context.Fail("Steam identity is invalid");
                                         return;
                                     }
 
-                                    var codes = context.HttpContext.RequestServices.GetRequiredService<IConfirmationCodeService>();
-                                    var code = await codes.CreateConfirmationCode(id);
+                                    var links = context.HttpContext.RequestServices.GetRequiredService<ISteamLinkService>();
+                                    if (!await links.Verify(token, id))
+                                    {
+                                        context.Fail("Steam link transaction is invalid");
+                                        return;
+                                    }
+
                                     context.ReturnUri = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
                                         context.ReturnUri,
-                                        new Dictionary<string, string> { ["validation"] = code, ["steamid"] = id }
+                                        new Dictionary<string, string> { ["validation"] = token, ["steamid"] = id }
                                     );
                                 }
                             };

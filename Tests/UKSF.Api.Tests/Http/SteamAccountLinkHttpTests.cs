@@ -155,8 +155,10 @@ public sealed class SteamAccountLinkHttpTests
         var responses = await Task.WhenAll(first, second);
         var bodies = await Task.WhenAll(responses[0].Content.ReadAsStringAsync(), responses[1].Content.ReadAsStringAsync());
 
-        responses.Count(x => x.StatusCode == HttpStatusCode.OK).Should().Be(1, string.Join(" | ", bodies));
-        responses.Count(x => x.StatusCode == HttpStatusCode.BadRequest).Should().Be(1, string.Join(" | ", bodies));
+        var statuses = $"{(int)responses[0].StatusCode},{(int)responses[1].StatusCode} {string.Join(" | ", bodies)}";
+        var oneLinked = responses[0].StatusCode == HttpStatusCode.OK ^ responses[1].StatusCode == HttpStatusCode.OK;
+        oneLinked.Should().BeTrue(statuses);
+        (responses[0].StatusCode == HttpStatusCode.BadRequest || responses[1].StatusCode == HttpStatusCode.BadRequest).Should().BeTrue(statuses);
         (await StoredSteam(host, accountId)).Should().Be(SteamId);
     }
 
