@@ -39,6 +39,7 @@ public class UpdateUnitCommandHandler(IUnitsContext unitsContext, IUksfLogger lo
                     UnitTreeRules.RejectAssignedParent(oldUnit.Id, command.Unit.Parent, unitsContext.Get());
                 }
 
+                command.Unit.Name = UniqueNames.Require("unit", command.Unit.Name, unitsContext.Get().Where(x => x.Id != command.UnitId).Select(x => x.Name));
                 await unitsContext.Update(
                     command.UnitId,
                     Builders<DomainUnit>.Update.Set(x => x.Name, command.Unit.Name)

@@ -104,6 +104,7 @@ public class UnitsController(
         UnitTopologyGate.Run(async () =>
             {
                 UnitTreeRules.RejectAssignedParent(unit.Id, unit.Parent, unitsContext.Get());
+                unit.Name = UniqueNames.Require("unit", unit.Name, unitsContext.Get().Where(x => x.Id != unit.Id).Select(x => x.Name));
                 await unitsContext.Add(unit);
                 logger.LogAudit($"New unit added: '{unit}'");
             }

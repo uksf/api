@@ -6,6 +6,7 @@ using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Controllers;
 
@@ -97,17 +98,6 @@ public class RolesController(
 
     private void EnsureUnique(DomainRole role)
     {
-        var name = role.Name?.Trim();
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            throw new BadRequestException("A role needs a name");
-        }
-
-        if (rolesContext.Get().Any(x => x.Id != role.Id && string.Equals(x.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase)))
-        {
-            throw new BadRequestException("That role name is already in use");
-        }
-
-        role.Name = name;
+        role.Name = UniqueNames.Require("role", role.Name, rolesContext.Get().Where(x => x.Id != role.Id).Select(x => x.Name));
     }
 }
