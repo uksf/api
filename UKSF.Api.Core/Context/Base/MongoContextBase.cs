@@ -160,6 +160,11 @@ public abstract class MongoContextBase<T>(IMongoCollectionFactory mongoCollectio
         return _mongoCollection.FindOneAndUpdateAsync(filter, pipeline, options);
     }
 
+    protected Task<T> FindOneAndDelete(FilterDefinition<T> filter)
+    {
+        return _mongoCollection.FindOneAndDeleteAsync(filter);
+    }
+
     protected PagedResult<T> GetSortedPage(FilterDefinition<T> filter, SortDefinition<T> sort, int page, int pageSize, TimeSpan maxTime)
     {
         return _mongoCollection.GetSortedPage(filter, sort, page, pageSize, maxTime);

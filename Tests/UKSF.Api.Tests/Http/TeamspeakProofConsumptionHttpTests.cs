@@ -78,6 +78,22 @@ public sealed class TeamspeakProofConsumptionHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_matching_proof_is_consumed_and_an_unrelated_proof_remains()
+    {
+        var accountId = await Account();
+        var matching = await Proof(Identity);
+        var unrelated = await Proof(OtherIdentity);
+
+        var response = await Post(accountId, Identity, matching);
+        var body = await response.Content.ReadAsStringAsync();
+
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent, body);
+        (await Stored(accountId)).TeamspeakIdentities.Should().Equal(Identity);
+        (await Codes().Find(x => x.Id == matching).AnyAsync()).Should().BeFalse("matching proof was not consumed");
+        (await Require(unrelated, "matching redemption cleared an unrelated proof")).Value.Should().Be(OtherIdentity.ToString());
+    }
+
+    [Fact]
     public async Task The_same_proof_is_redeemed_once_when_two_requests_race()
     {
         await using var host = await Start(services => services.AddSingleton<IConfirmationCodeContext, GateCodes>());
