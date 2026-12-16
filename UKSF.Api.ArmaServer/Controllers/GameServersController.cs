@@ -16,7 +16,7 @@ namespace UKSF.Api.ArmaServer.Controllers;
 
 [Route("[controller]")]
 [Permissions(Permissions.Nco, Permissions.Servers, Permissions.Command)]
-public class GameServersController(
+public partial class GameServersController(
     IGameServersService gameServersService,
     IGameServerProcessManager processManager,
     IMissionsService missionsService,
@@ -262,9 +262,6 @@ public class GameServersController(
 
     private void EnsureControlEnabled()
     {
-        if (gameServersService.GetDisabledState() && !httpContextService.UserHasPermission(Permissions.Admin))
-        {
-            throw new AccessDeniedException("Server control has been disabled by an admin");
-        }
+        ServerControl.RejectIfDisabled(gameServersService.GetDisabledState(), httpContextService.UserHasPermission(Permissions.Admin));
     }
 }
