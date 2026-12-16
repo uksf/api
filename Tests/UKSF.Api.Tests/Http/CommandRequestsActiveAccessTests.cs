@@ -96,6 +96,7 @@ public sealed class CommandRequestsActiveAccessTests : IAsyncLifetime
         body.Should().NotContain(DischargeReason);
         item.GetProperty("displayReason").ValueKind.Should().Be(JsonValueKind.Null);
         item.GetProperty("data").GetProperty("reason").ValueKind.Should().Be(JsonValueKind.Null);
+        item.GetProperty("reasonHidden").GetBoolean().Should().BeTrue();
     }
 
     [Fact]
@@ -105,6 +106,7 @@ public sealed class CommandRequestsActiveAccessTests : IAsyncLifetime
 
         item.GetProperty("displayReason").GetString().Should().Be(DischargeReason);
         item.GetProperty("data").GetProperty("reason").GetString().Should().Be(DischargeReason);
+        item.GetProperty("reasonHidden").GetBoolean().Should().BeFalse();
     }
 
     [Fact]

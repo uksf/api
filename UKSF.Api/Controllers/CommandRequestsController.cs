@@ -187,8 +187,8 @@ public partial class CommandRequestsController(
                 return new CommandRequestDataset
                 {
                     Data = hideReason ? ReasonVisibility.WithoutReason(x) : x,
-                    DisplayReason = hideReason         ? null :
-                        string.IsNullOrEmpty(x.Reason) ? "None given" : x.Reason,
+                    DisplayReason = ReasonVisibility.DisplayReason(x, hideReason),
+                    ReasonHidden = hideReason,
                     DisplayType = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(x.Type.ToLower()),
                     IconKey = ResolveIcon(x.Type),
                     ColorKey = ResolveColorKey(x.Type),

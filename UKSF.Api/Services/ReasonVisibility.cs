@@ -40,6 +40,12 @@ public static class ReasonVisibility
         };
     }
 
+    public static string DisplayReason(DomainCommandRequest request, bool hidden)
+    {
+        return hidden                            ? null :
+            string.IsNullOrEmpty(request.Reason) ? "None given" : request.Reason;
+    }
+
     public static List<string> HiddenRequestReasonTypes(IHttpContextService httpContextService)
     {
         return RestrictedRequestReasons.Where(x => !HasAny(httpContextService, x.Value)).Select(x => x.Key).ToList();
