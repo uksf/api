@@ -73,7 +73,7 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
     }
 
     [Fact]
-    public async Task StopServerAsync_WhenNotRunning_KillsInstead()
+    public async Task StopServerAsync_WhenLaunchingWithoutIdentityAndWithEmptyMission_ClearsTheRow()
     {
         var server = new DomainGameServer
         {

@@ -203,7 +203,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     }
 
     [Fact]
-    public async Task Stop_WhenTheMissionNeverStarted_KillsInsteadOfWaitingForTheGame()
+    public async Task Stop_WithNoIdentityAndEmptyMission_ClearsTheRow()
     {
         var server = Server(StopPhase.None, missionSessionId: null);
         server.Status.Mission = "";
@@ -218,7 +218,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     }
 
     [Fact]
-    public async Task Stop_WhenAnUnloadedServerIsStuckWaitingForShutdown_KillsIt()
+    public async Task Stop_WithNoIdentityAndEmptyMission_ClearsTheUnacknowledgedRow()
     {
         var server = Server(StopPhase.Ending, missionSessionId: null);
         server.Status.Mission = "";

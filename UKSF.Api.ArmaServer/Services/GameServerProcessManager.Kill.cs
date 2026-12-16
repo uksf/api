@@ -79,7 +79,7 @@ public partial class GameServerProcessManager
 
     private static bool Exited(DomainGameServer server) => server.ProcessId is null || Gone(server.ServerProcess);
 
-    private async Task KillServerCoreAsync(DomainGameServer server)
+    private async Task<bool> ClearUnidentifiedServerAsync(DomainGameServer server)
     {
         if (server.ProcessId is { } processId && server.ProcessStartedAt is null && server.ProcessBootId is null && server.ProcessStartTicks is null)
         {
@@ -88,6 +88,16 @@ public partial class GameServerProcessManager
             );
             server.HeadlessClients = WithoutGone(server.HeadlessClients);
             await ResetServerToDeadAsync(server);
+            return true;
+        }
+
+        return false;
+    }
+
+    private async Task KillServerCoreAsync(DomainGameServer server)
+    {
+        if (await ClearUnidentifiedServerAsync(server))
+        {
             return;
         }
 
