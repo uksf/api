@@ -33,6 +33,7 @@ public interface IMongoCollection<T> where T : MongoObject
     Task<T> FindOneAndUpdateAsync(FilterDefinition<T> filter, PipelineDefinition<T, T> update, FindOneAndUpdateOptions<T> options);
     Task ReplaceAsync(string id, T value);
     Task DeleteAsync(string id);
+    Task<T> FindOneAndDeleteAsync(FilterDefinition<T> filter);
     Task DeleteManyAsync(Expression<Func<T, bool>> predicate);
 }
 
@@ -160,6 +161,11 @@ public class MongoCollection<T>(IMongoDatabase database, string collectionName) 
     public async Task DeleteAsync(string id)
     {
         await GetCollection().DeleteOneAsync(Builders<T>.Filter.Eq(x => x.Id, id));
+    }
+
+    public Task<T> FindOneAndDeleteAsync(FilterDefinition<T> filter)
+    {
+        return GetCollection().FindOneAndDeleteAsync(filter);
     }
 
     public async Task DeleteManyAsync(Expression<Func<T, bool>> predicate)
