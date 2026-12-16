@@ -1,10 +1,11 @@
+using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.Services;
 
-public class BoardAccess(IAccountContext accountContext, IUnitsService unitsService)
+public class BoardAccess(IAccountContext accountContext, IUnitsService unitsService, IPermissionsService permissionsService)
 {
     public bool CanRead(DomainBoard board, string userId)
     {
@@ -14,7 +15,7 @@ public class BoardAccess(IAccountContext accountContext, IUnitsService unitsServ
         }
 
         var account = accountContext.GetSingle(userId);
-        if (account?.Admin == true || account?.SuperAdmin == true)
+        if (account is not null && permissionsService.GrantPermissions(account)?.Contains(Permissions.Admin) == true)
         {
             return true;
         }

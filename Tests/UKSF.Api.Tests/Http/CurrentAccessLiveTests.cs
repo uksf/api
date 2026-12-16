@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
@@ -77,7 +78,8 @@ public class CurrentAccessLiveTests
         var boards = new Mock<IBoardContext>();
         var board = new DomainBoard { Id = "board", Permissions = new BoardPermissions() };
         boards.Setup(x => x.GetSingle("board")).Returns(board);
-        var access = new BoardAccess(accounts.Object, Mock.Of<IUnitsService>());
+        var permissions = Permissions();
+        var access = new BoardAccess(accounts.Object, Mock.Of<IUnitsService>(), permissions);
         var comments = new CommentThreadAccess(
             threads.Object,
             boards.Object,
@@ -87,7 +89,8 @@ public class CurrentAccessLiveTests
             Mock.Of<IAccountService>(),
             Mock.Of<IRanksService>(),
             Mock.Of<IRecruitmentService>(),
-            Mock.Of<IHttpContextService>()
+            Mock.Of<IHttpContextService>(),
+            permissions
         );
         var connections = new LiveConnections();
         connections.Join(LiveDelivery.Board, "board-conn", account.Id, "board");
@@ -110,5 +113,20 @@ public class CurrentAccessLiveTests
         await delivery.SendComment("thread", client => client.ReceiveComment(new { content = CommentSecret }));
 
         return boardClient.Invocations.Count + commentClient.Invocations.Count;
+    }
+
+    private static IPermissionsService Permissions()
+    {
+        var variables = new Mock<IVariablesService>();
+        variables.Setup(x => x.GetVariable(It.IsAny<string>())).Returns(new DomainVariableItem { Item = "" });
+        var units = new Mock<IUnitsContext>();
+        units.Setup(x => x.Get(It.IsAny<Func<DomainUnit, bool>>())).Returns([]);
+        return new PermissionsService(
+            Mock.Of<IRanksService>(),
+            units.Object,
+            Mock.Of<IChainOfCommandService>(),
+            Mock.Of<IRecruitmentService>(),
+            variables.Object
+        );
     }
 }

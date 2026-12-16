@@ -113,6 +113,7 @@ public static class ApiSharedExtensions
                            .AddSingleton<IChainOfCommandService, ChainOfCommandService>()
                            .AddSingleton<IUnitsService, UnitsService>()
                            .AddSingleton<IConfirmationCodeService, ConfirmationCodeService>()
+                           .AddSingleton<INotificationPrivacy, PassThroughNotificationPrivacy>()
                            .AddSingleton<INotificationsService, NotificationsService>()
                            .AddSingleton<IRecruitmentService, RecruitmentService>()
                            .AddSingleton<IObjectIdConversionService, ObjectIdConversionService>()

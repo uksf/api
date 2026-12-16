@@ -6,6 +6,8 @@ using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
 using Moq;
 using UKSF.Api.Controllers;
+using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Services;
@@ -32,8 +34,28 @@ public class BoardsControllerTests
         var connections = new LiveConnections();
         connections.Join(LiveDelivery.Board, "c1", "member", "board1");
         var accounts = new Mock<UKSF.Api.Core.Context.IAccountContext>();
-        accounts.Setup(x => x.GetSingle("member")).Returns(new DomainAccount { Id = "member", Admin = true });
-        var access = new BoardAccess(accounts.Object, new Mock<UKSF.Api.Core.Services.IUnitsService>().Object);
+        accounts.Setup(x => x.GetSingle("member"))
+        .Returns(
+            new DomainAccount
+            {
+                Id = "member",
+                Admin = true,
+                MembershipState = MembershipState.Member
+            }
+        );
+        var variables = new Mock<IVariablesService>();
+        variables.Setup(x => x.GetVariable(It.IsAny<string>())).Returns(new DomainVariableItem { Item = "" });
+        var access = new BoardAccess(
+            accounts.Object,
+            new Mock<IUnitsService>().Object,
+            new PermissionsService(
+                Mock.Of<IRanksService>(),
+                Mock.Of<IUnitsContext>(),
+                Mock.Of<IChainOfCommandService>(),
+                Mock.Of<IRecruitmentService>(),
+                variables.Object
+            )
+        );
         var delivery = new LiveDelivery(
             connections,
             _mockBoardService.Object,

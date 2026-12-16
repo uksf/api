@@ -66,6 +66,9 @@ public sealed class NotificationPrivacyTests : IAsyncLifetime
                 variables.Setup(x => x.GetFeatureState("USE_MEMORY_DATA_CACHE")).Returns(false);
                 variables.Setup(x => x.GetFeatureState("NOTIFICATIONS")).Returns(true);
                 variables.Setup(x => x.GetVariable(It.IsAny<string>())).Returns(new DomainVariableItem { Item = "" });
+                var unitId = ObjectId.GenerateNewId().ToString();
+                variables.Setup(x => x.GetVariable("UNIT_ID_PERSONNEL")).Returns(new DomainVariableItem { Item = unitId });
+                variables.Setup(x => x.GetVariable("UNIT_ID_MISSIONS")).Returns(new DomainVariableItem { Item = unitId });
                 ApiHost.Replace(services, variables.Object);
                 ApiHost.Replace<IEventBus>(services, _bus);
                 var recruitment = services.AddMock<IRecruitmentService>();
@@ -76,6 +79,9 @@ public sealed class NotificationPrivacyTests : IAsyncLifetime
                 services.AddMock<IRanksService>();
                 services.AddMock<IUnitsService>();
                 services.AddMock<IBoardService>();
+                services.AddSingleton<IUnitsContext, UnitsContext>();
+                services.AddTransient<IPermissionsService, PermissionsService>();
+                services.AddSingleton<INotificationPrivacy, NotificationPrivacy>();
                 services.AddSingleton<ICommentThreadContext, CommentThreadContext>();
                 services.AddSingleton<IBoardContext, BoardContext>();
                 services.AddSingleton<INotificationsContext, NotificationsContext>();
@@ -101,7 +107,7 @@ public sealed class NotificationPrivacyTests : IAsyncLifetime
                 },
                 _ => { }
             );
-        new NotificationsEventHandler(_bus, hub.Object, Mock.Of<IUksfLogger>()).Init();
+        new NotificationsEventHandler(_bus, hub.Object, Mock.Of<IUksfLogger>(), _host.Services.GetRequiredService<INotificationPrivacy>()).Init();
 
         await Accounts()
             .InsertManyAsync(
@@ -189,7 +195,7 @@ public sealed class NotificationPrivacyTests : IAsyncLifetime
 
         _recruiterActive = false;
         var body = await (await _host.As(_recruiterId, Permissions.Member).GetAsync("/notifications")).Content.ReadAsStringAsync();
-        body.Should().NotContain(ExistingQuote).And.NotContain(ApplicantName).And.NotContain(_applicantId);
+        body.Should().Contain("A comment was updated").And.NotContain(ExistingQuote).And.NotContain(ApplicantName).And.NotContain(_applicantId);
 
         _host.Services.GetRequiredService<INotificationsService>()
         .Add(
@@ -206,7 +212,12 @@ public sealed class NotificationPrivacyTests : IAsyncLifetime
         );
         await Task.Delay(400);
 
-        Joined(_emails, _teamspeak, _signalr).Should().NotContain(ExistingQuote).And.NotContain(ApplicantName).And.NotContain(_applicantId);
+        Joined(_emails, _teamspeak, _signalr)
+            .Should()
+            .Contain("A comment was updated")
+            .And.NotContain(ExistingQuote)
+            .And.NotContain(ApplicantName)
+            .And.NotContain(_applicantId);
     }
 
     [Fact]
@@ -220,8 +231,8 @@ public sealed class NotificationPrivacyTests : IAsyncLifetime
         response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
         await Task.Delay(400);
         var stored = await Notifications().Find(x => x.Owner == _recruiterId).ToListAsync();
-        var delivered = Joined(stored.Select(x => $"{x.Message} {x.Quote} {x.Link} {x.Actor} {x.Subject}"), _emails, _teamspeak, _signalr);
-        delivered.Should().NotContain(ApplicantName).And.NotContain(_applicantId);
+        stored.Should().BeEmpty();
+        Joined(_emails, _teamspeak, _signalr).Should().NotContain(ApplicantName).And.NotContain(_applicantId);
     }
 
     private async Task Post(string threadId, string secret)
@@ -234,10 +245,10 @@ public sealed class NotificationPrivacyTests : IAsyncLifetime
 
     private async Task RevokeAndExpectAbsent(string secret)
     {
+        Joined(_emails, _teamspeak, _signalr).Should().Contain("replied to a comment").And.NotContain(secret);
         _recruiterActive = false;
         var body = await (await _host.As(_recruiterId, Permissions.Member).GetAsync("/notifications")).Content.ReadAsStringAsync();
-        var delivered = Joined([body], _emails, _teamspeak, _signalr);
-        delivered.Should().NotContain(secret);
+        body.Should().Contain("A comment was updated").And.NotContain(secret);
     }
 
     private static string Joined(params IEnumerable<string>[] parts) => string.Join(" ", parts.SelectMany(x => x));

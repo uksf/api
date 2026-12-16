@@ -26,7 +26,8 @@ public class CommentThreadAccess(
     IAccountService accountService,
     IRanksService ranksService,
     IRecruitmentService recruitmentService,
-    IHttpContextService httpContextService
+    IHttpContextService httpContextService,
+    IPermissionsService permissionsService
 ) : ICommentThreadAccess
 {
     private sealed record Owner(DomainCommentThread Thread, DomainBoard Board, bool BoardThread, string ApplicantId, bool Internal);
@@ -80,7 +81,7 @@ public class CommentThreadAccess(
         if (owner is null || string.IsNullOrEmpty(userId)) return false;
         if (owner.BoardThread) return boardAccess.CanRead(owner.Board, userId);
         var account = accountContext.GetSingle(userId);
-        if (account?.Admin == true || account?.SuperAdmin == true) return true;
+        if (account is not null && permissionsService.GrantPermissions(account)?.Contains(Permissions.Admin) == true) return true;
         if (owner.ApplicantId is null && !owner.Internal) return false;
         return owner.ApplicantId == userId || account is not null && recruitmentService.IsRecruiter(account);
     }
