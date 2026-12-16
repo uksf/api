@@ -193,7 +193,8 @@ public class BuildsService(
         var cancelled = await InterruptedBuildCleanup.CancelRunning(
             buildsContext,
             buildsContext.Get(x => x.Running || x.Steps.Any(y => y.Running)),
-            build => FinishBuild(build, ModpackBuildResult.Cancelled)
+            build => FinishBuild(build, ModpackBuildResult.Cancelled),
+            id => logger.LogWarning($"Interrupted cleanup left build {id} unfinished because its step update did not commit")
         );
         if (cancelled > 0)
         {
@@ -244,25 +245,19 @@ public class BuildsService(
         }
     }
 
-    private async Task FinishBuild(DomainModpackBuild build, ModpackBuildResult result)
+    private async Task<bool> FinishBuild(DomainModpackBuild build, ModpackBuildResult result)
     {
-        buildsContext.Refresh();
-        if (buildsContext.GetSingle(build.Id)?.Steps.Any(step => step.Running) == true)
+        var end = DateTime.UtcNow;
+        if (!await buildsContext.TryFinish(build.Id, result, end))
         {
-            return;
+            return false;
         }
 
         build.Running = false;
         build.Finished = true;
         build.BuildResult = result;
-        build.EndTime = DateTime.UtcNow;
-        await buildsContext.Update(
-            build,
-            Builders<DomainModpackBuild>.Update.Set(x => x.Running, false)
-                                        .Set(x => x.Finished, true)
-                                        .Set(x => x.BuildResult, result)
-                                        .Set(x => x.EndTime, DateTime.UtcNow)
-        );
+        build.EndTime = end;
+        return true;
     }
 
     private static void SetEnvironmentVariables(DomainModpackBuild build, DomainModpackBuild previousBuild, NewBuild newBuild = null)

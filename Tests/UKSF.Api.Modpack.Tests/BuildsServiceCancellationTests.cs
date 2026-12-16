@@ -33,6 +33,7 @@ public class BuildsServiceCancellationTests
             new Mock<IUksfLogger>().Object
         );
         _builds.Setup(x => x.Update(It.IsAny<DomainModpackBuild>(), It.IsAny<UpdateDefinition<DomainModpackBuild>>())).Returns(Task.CompletedTask);
+        _builds.Setup(x => x.TryFinish(It.IsAny<string>(), It.IsAny<ModpackBuildResult>(), It.IsAny<DateTime>())).ReturnsAsync(true);
     }
 
     [Fact]

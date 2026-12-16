@@ -35,6 +35,7 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
 
         foreach (var buildStep in build.Steps)
         {
+            var stepCommitted = true;
             var step = buildStepService.ResolveBuildStep(buildStep.Name);
             step.Init(
                 serviceProvider,
@@ -42,14 +43,14 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
                 build,
                 buildStep,
                 updateDefinition => buildsService.UpdateBuild(build, updateDefinition),
-                () => buildsService.UpdateBuildStep(build, buildStep),
+                () => CommitStep(build, buildStep, committed => stepCommitted = committed),
                 cancellationTokenSource
             );
 
             if (cancellationTokenSource.IsCancellationRequested)
             {
                 await step.Cancel();
-                await buildsService.UpdateBuildStep(build, buildStep);
+                await CommitStep(build, buildStep);
                 await buildsService.CancelBuild(build);
                 return;
             }
@@ -57,9 +58,21 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
             try
             {
                 await step.Start();
+                if (!stepCommitted)
+                {
+                    await buildsService.FailBuild(build);
+                    return;
+                }
+
                 if (!step.CheckGuards())
                 {
                     await step.Skip();
+                    if (!stepCommitted)
+                    {
+                        await buildsService.FailBuild(build);
+                        return;
+                    }
+
                     continue;
                 }
 
@@ -70,7 +83,7 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
             catch (OperationCanceledException) when (cancellationTokenSource.IsCancellationRequested)
             {
                 await step.Cancel();
-                await buildsService.UpdateBuildStep(build, buildStep);
+                await CommitStep(build, buildStep);
                 await ProcessRestore(step, build);
                 await buildsService.CancelBuild(build);
                 return;
@@ -82,9 +95,27 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
                 await buildsService.FailBuild(build);
                 return;
             }
+
+            if (!stepCommitted)
+            {
+                await buildsService.FailBuild(build);
+                return;
+            }
         }
 
         await buildsService.SucceedBuild(build);
+    }
+
+    private async Task CommitStep(DomainModpackBuild build, ModpackBuildStep buildStep, Action<bool> committed = null)
+    {
+        var stored = await buildsService.UpdateBuildStep(build, buildStep);
+        committed?.Invoke(stored);
+        if (stored)
+        {
+            return;
+        }
+
+        logger.LogError($"Build step {buildStep.Name} revision {buildStep.Revision} did not commit");
     }
 
     private async Task ProcessRestore(IBuildStep runningStep, DomainModpackBuild build)
@@ -119,11 +150,11 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
             build,
             restoreStep,
             async updateDefinition => await buildsService.UpdateBuild(build, updateDefinition),
-            async () => await buildsService.UpdateBuildStep(build, restoreStep),
+            () => CommitStep(build, restoreStep),
             new CancellationTokenSource()
         );
         build.Steps.Add(restoreStep);
-        await buildsService.UpdateBuildStep(build, restoreStep);
+        await CommitStep(build, restoreStep);
 
         try
         {

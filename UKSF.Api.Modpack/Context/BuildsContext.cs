@@ -12,6 +12,7 @@ public interface IBuildsContext : IMongoContext<DomainModpackBuild>, ICachedMong
 {
     Task<bool> Update(DomainModpackBuild build, ModpackBuildStep buildStep);
     Task Update(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition);
+    Task<bool> TryFinish(string id, ModpackBuildResult result, DateTime end);
 }
 
 public class BuildsContext(IMongoCollectionFactory mongoCollectionFactory, IEventBus eventBus, IVariablesService variablesService)
@@ -36,6 +37,28 @@ public class BuildsContext(IMongoCollectionFactory mongoCollectionFactory, IEven
         return true;
     }
 
+    public async Task<bool> TryFinish(string id, ModpackBuildResult result, DateTime end)
+    {
+        var updated = await FindAndUpdate(
+            FinishFilter(id),
+            Builders<DomainModpackBuild>.Update.Set(x => x.Running, false).Set(x => x.Finished, true).Set(x => x.BuildResult, result).Set(x => x.EndTime, end)
+        );
+        if (updated is null)
+        {
+            return false;
+        }
+
+        RefreshUpdated(id);
+        DataEvent(EventType.Update, new ModpackBuildEventData(Snapshot(GetSingle(id) ?? updated)));
+        return true;
+    }
+
+    private static FilterDefinition<DomainModpackBuild> FinishFilter(string id)
+    {
+        var noRunningStep = Builders<DomainModpackBuild>.Filter.Not(Builders<DomainModpackBuild>.Filter.ElemMatch(x => x.Steps, step => step.Running));
+        return Builders<DomainModpackBuild>.Filter.Eq(x => x.Id, id) & Builders<DomainModpackBuild>.Filter.Ne(x => x.Finished, true) & noRunningStep;
+    }
+
     private static FilterDefinition<DomainModpackBuild> StepFilter(string id, int index, long prior)
     {
         var steps = BsonClassMap.LookupClassMap(typeof(DomainModpackBuild)).GetMemberMap(nameof(DomainModpackBuild.Steps)).ElementName;
@@ -47,7 +70,8 @@ public class BuildsContext(IMongoCollectionFactory mongoCollectionFactory, IEven
             matches = Builders<DomainModpackBuild>.Filter.Or(matches, Builders<DomainModpackBuild>.Filter.Exists(path, false));
         }
 
-        return Builders<DomainModpackBuild>.Filter.Eq(x => x.Id, id) & matches;
+        var open = Builders<DomainModpackBuild>.Filter.Ne(x => x.Finished, true);
+        return Builders<DomainModpackBuild>.Filter.Eq(x => x.Id, id) & matches & open;
     }
 
     public async Task Update(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition)

@@ -31,17 +31,22 @@ public static class InterruptedBuildCleanup
         return committed is not null && committed.Steps.All(step => !step.Running);
     }
 
-    public static async Task<int> CancelRunning(IBuildsContext builds, IEnumerable<DomainModpackBuild> interrupted, Func<DomainModpackBuild, Task> finish)
+    public static async Task<int> CancelRunning(
+        IBuildsContext builds,
+        IEnumerable<DomainModpackBuild> interrupted,
+        Func<DomainModpackBuild, Task<bool>> finish,
+        Action<string> unfinished
+    )
     {
         var cancelled = 0;
         foreach (var build in interrupted.ToList())
         {
-            if (!await Cancel(builds, build))
+            if (!await Cancel(builds, build) || !await finish(build))
             {
+                unfinished(build.Id);
                 continue;
             }
 
-            await finish(build);
             cancelled++;
         }
 
