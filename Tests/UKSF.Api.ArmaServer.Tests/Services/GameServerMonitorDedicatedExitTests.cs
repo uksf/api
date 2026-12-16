@@ -31,6 +31,7 @@ public class GameServerMonitorDedicatedExitTests : GameServerProcessManagerTestB
             }
         };
         _servers.Add(server);
+        TestProcess.Sight();
         var reads = 0;
         _mockContext.Setup(x => x.Get()).Returns(() => ++reads == 1 ? [server] : new List<DomainGameServer>());
 
