@@ -32,6 +32,7 @@ public partial class CommandRequestsControllerTests
         };
         _mockCommandRequestContext.Setup(x => x.GetSingle("req1")).Returns(request);
         _mockCommandRequestService.Setup(x => x.GetReviewState("req1", "actor1")).Returns(ReviewState.Pending);
+        _mockCommandRequestService.Setup(x => x.CommitReview(request, "actor1", ReviewState.Approved)).ReturnsAsync(true);
         _mockCommandRequestService.Setup(x => x.IsRequestApproved(It.IsAny<DomainCommandRequest>())).Returns(true);
         _mockAccountService.Setup(x => x.GetUserAccount()).Returns(new DomainAccount { Id = "actor1" });
 

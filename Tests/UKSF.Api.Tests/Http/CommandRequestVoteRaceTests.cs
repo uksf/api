@@ -98,7 +98,9 @@ public sealed class CommandRequestVoteRaceTests : IAsyncLifetime
 
         responses.Should().OnlyContain(x => x.StatusCode == HttpStatusCode.OK, "a stored approval must not be rejected as already resolved");
         await AssertDecision(requestId, ReviewState.Approved, 1);
-        (await Live(requestId)).Reviews.Should().NotContainValue(ReviewState.Pending);
+        var archived = await _host.Database.GetCollection<DomainCommandRequest>("commandRequestsArchive").Find(x => x.Id == requestId).SingleAsync();
+        archived.Reviews[_left].Should().Be(ReviewState.Approved);
+        archived.Reviews[_right].Should().Be(ReviewState.Approved);
     }
 
     [Fact]
@@ -139,7 +141,7 @@ public sealed class CommandRequestVoteRaceTests : IAsyncLifetime
         _gate.ReleaseApply.TrySetResult();
         var rightResponse = await right;
 
-        leftResponse.StatusCode.Should().Be(HttpStatusCode.BadRequest, await leftResponse.Content.ReadAsStringAsync());
+        leftResponse.StatusCode.Should().Be(HttpStatusCode.OK, await leftResponse.Content.ReadAsStringAsync());
         rightResponse.StatusCode.Should().Be(HttpStatusCode.OK, await rightResponse.Content.ReadAsStringAsync());
         await AssertDecision(requestId, ReviewState.Approved, 1);
     }

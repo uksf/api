@@ -16,8 +16,8 @@ public interface ICommandRequestService
     Task ArchiveRequest(string id);
     Task SetRequestReviewState(DomainCommandRequest request, string reviewerId, ReviewState newState);
     Task SetRequestOverride(DomainCommandRequest request, ReviewState newState, string actorId);
-    Task CommitOverride(DomainCommandRequest request, ReviewState newState, string actorId);
-    Task CommitReview(DomainCommandRequest request, string reviewerId, ReviewState newState);
+    Task<bool> CommitOverride(DomainCommandRequest request, ReviewState newState, string actorId);
+    Task<bool> CommitReview(DomainCommandRequest request, string reviewerId, ReviewState newState);
     Task ClearRequestOverride(DomainCommandRequest request);
     ReviewState GetReviewState(string id, string reviewer);
     bool IsRequestApproved(string id);
@@ -142,54 +142,25 @@ public class CommandRequestService(
         );
     }
 
-    public async Task CommitOverride(DomainCommandRequest request, ReviewState newState, string actorId)
+    public Task<bool> CommitOverride(DomainCommandRequest request, ReviewState newState, string actorId)
     {
-        var update = Builders<DomainCommandRequest>.Update.Set(x => x.OverriddenState, newState).Set(x => x.OverriddenBy, actorId);
-        if (Resolves(request.Reviews, newState, out var outcome))
-        {
-            update = update.Set(x => x.Outcome, outcome);
-        }
-
-        await RequireOpen(request.Id, update);
+        return Commit(request.Id, CommandRequestCommit.Override(newState, actorId));
     }
 
-    public async Task CommitReview(DomainCommandRequest request, string reviewerId, ReviewState newState)
+    public Task<bool> CommitReview(DomainCommandRequest request, string reviewerId, ReviewState newState)
     {
-        var reviews = new Dictionary<string, ReviewState>(request.Reviews) { [reviewerId] = newState };
-        var update = Builders<DomainCommandRequest>.Update.Set($"reviews.{reviewerId}", newState);
-        if (Resolves(reviews, request.OverriddenState, out var outcome))
-        {
-            update = update.Set(x => x.Outcome, outcome);
-        }
-
-        await RequireOpen(request.Id, update);
+        return Commit(request.Id, CommandRequestCommit.Review(reviewerId, newState));
     }
 
-    private async Task RequireOpen(string id, UpdateDefinition<DomainCommandRequest> update)
+    private async Task<bool> Commit(string id, PipelineDefinition<DomainCommandRequest, DomainCommandRequest> pipeline)
     {
-        if (!await commandRequestContext.FindAndUpdate(x => x.Id == id && x.Outcome == null, update))
+        var updated = await commandRequestContext.UpdateIfOpen(id, pipeline);
+        if (updated is null)
         {
             throw new BadRequestException("This request has already been resolved");
         }
-    }
 
-    private bool Resolves(Dictionary<string, ReviewState> reviews, ReviewState? overridden, out ReviewState outcome)
-    {
-        var projected = new DomainCommandRequest { Reviews = reviews, OverriddenState = overridden };
-        if (IsRequestApproved(projected))
-        {
-            outcome = ReviewState.Approved;
-            return true;
-        }
-
-        if (IsRequestRejected(projected))
-        {
-            outcome = ReviewState.Rejected;
-            return true;
-        }
-
-        outcome = default;
-        return false;
+        return updated.Outcome is not null;
     }
 
     public async Task ClearRequestOverride(DomainCommandRequest request)

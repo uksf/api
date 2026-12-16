@@ -54,6 +54,7 @@ public partial class CommandRequestsControllerTests
         _mockCommandRequestContext.Setup(x => x.GetSingle("req1")).Returns(request);
         _mockAccountService.Setup(x => x.GetUserAccount()).Returns(new DomainAccount { Id = "actor1" });
         _mockHttpContextService.Setup(x => x.UserHasPermission(Permissions.Superadmin)).Returns(true);
+        _mockCommandRequestService.Setup(x => x.CommitOverride(request, ReviewState.Approved, "actor1")).ReturnsAsync(true);
         _mockCommandRequestCompletionService.Setup(x => x.ApplyCommitted("req1")).ThrowsAsync(new Exception("boom"));
         var act = async () => await _subject.UpdateRequestReview(
             "req1",

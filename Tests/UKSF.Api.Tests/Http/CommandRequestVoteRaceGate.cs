@@ -134,15 +134,28 @@ public class GatedCommandRequestContext : DispatchProxy
             return document;
         }
 
+        if (targetMethod.Name == nameof(ICommandRequestContext.UpdateIfOpen))
+        {
+            return GateDocument(targetMethod, args);
+        }
+
         if (targetMethod.Name == nameof(ICommandRequestContext.FindAndUpdate))
         {
-            return GateWrite(targetMethod, args);
+            return GateBool(targetMethod, args);
         }
 
         return targetMethod.Invoke(Inner, args);
     }
 
-    private async Task<bool> GateWrite(MethodInfo targetMethod, object[] args)
+    private async Task<DomainCommandRequest> GateDocument(MethodInfo targetMethod, object[] args)
+    {
+        await Gate.WaitForReads();
+        var updated = await (Task<DomainCommandRequest>)targetMethod.Invoke(Inner, args);
+        await Gate.AfterWrite();
+        return updated;
+    }
+
+    private async Task<bool> GateBool(MethodInfo targetMethod, object[] args)
     {
         await Gate.WaitForReads();
         var matched = await (Task<bool>)targetMethod.Invoke(Inner, args);

@@ -14,6 +14,7 @@ namespace UKSF.Api.Services;
 public interface ICommandRequestCompletionService
 {
     Task ApplyCommitted(string id);
+    Task NotifyUpdated();
     Task Resolve(string id);
 }
 
@@ -49,8 +50,11 @@ public partial class CommandRequestCompletionService(
                 throw;
             }
         }
+    }
 
-        await commandRequestsHub.Clients.All.ReceiveRequestUpdate();
+    public Task NotifyUpdated()
+    {
+        return PublishUpdate();
     }
 
     public async Task Resolve(string id)
@@ -69,7 +73,19 @@ public partial class CommandRequestCompletionService(
             }
         }
 
-        await commandRequestsHub.Clients.All.ReceiveRequestUpdate();
+        await PublishUpdate();
+    }
+
+    private async Task PublishUpdate()
+    {
+        try
+        {
+            await commandRequestsHub.Clients.All.ReceiveRequestUpdate();
+        }
+        catch (Exception exception)
+        {
+            logger.LogError("Command request update notification failed", exception);
+        }
     }
 
     private async Task Apply(DomainCommandRequest request, bool approved)
