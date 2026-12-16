@@ -115,9 +115,6 @@ public sealed class StructureWritesHttpTests : IAsyncLifetime
     [InlineData("PUT", "/roles")]
     [InlineData("PATCH", "/roles")]
     [InlineData("DELETE", "/roles/{role}")]
-    [InlineData("POST", "/units")]
-    [InlineData("PUT /units", "/units/{child}")]
-    [InlineData("DELETE", "/units/{grandchild}")]
     [InlineData("PATCH parent", "/units/{grandchild}/parent")]
     [InlineData("PATCH order", "/units/{grandchild}/order")]
     public async Task A_non_admin_cannot_write_ranks_roles_or_units(string method, string route)

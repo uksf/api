@@ -99,22 +99,23 @@ public class UnitsController(
     }
 
     [HttpPost]
-    [Permissions(Permissions.Admin)]
+    [Permissions(Permissions.Command, Permissions.Admin)]
     public async Task AddUnit([FromBody] DomainUnit unit)
     {
+        UnitTreeRules.RejectAssignedParent(unit.Id, unit.Parent, unitsContext.Get());
         await unitsContext.Add(unit);
         logger.LogAudit($"New unit added: '{unit}'");
     }
 
     [HttpPut("{id}")]
-    [Permissions(Permissions.Admin)]
+    [Permissions(Permissions.Command, Permissions.Admin)]
     public Task EditUnit([FromRoute] string id, [FromBody] DomainUnit unit, [FromServices] IUpdateUnitCommandHandler handler)
     {
         return handler.ExecuteAsync(new UpdateUnitCommand(id, unit));
     }
 
     [HttpDelete("{id}")]
-    [Permissions(Permissions.Admin)]
+    [Permissions(Permissions.Command, Permissions.Admin)]
     public async Task DeleteUnit([FromRoute] string id)
     {
         var unit = unitsContext.GetSingle(id);

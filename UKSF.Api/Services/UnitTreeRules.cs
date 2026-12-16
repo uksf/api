@@ -11,9 +11,25 @@ public static class UnitTreeRules
         return unit.Parent == ObjectId.Empty.ToString();
     }
 
+    public static void RejectAssignedParent(string unitId, string parentId, IEnumerable<DomainUnit> units)
+    {
+        var all = (units ?? []).ToList();
+        var current = string.IsNullOrEmpty(unitId) ? null : all.FirstOrDefault(x => x.Id == unitId);
+        var keepingRoot = current is not null && IsRoot(current) && parentId == current.Parent;
+        if (string.IsNullOrEmpty(parentId) || (!keepingRoot && all.All(x => x.Id != parentId)))
+        {
+            throw new BadRequestException("Unit not found");
+        }
+
+        if (!string.IsNullOrEmpty(unitId) && WouldCycle(unitId, parentId, all))
+        {
+            throw new BadRequestException("That parent would create a cycle");
+        }
+    }
+
     public static void RejectParentChange(DomainUnit unit, string parentId, IEnumerable<DomainUnit> units)
     {
-        if (unit is null || string.IsNullOrEmpty(parentId))
+        if (unit is null)
         {
             throw new BadRequestException("Unit not found");
         }
@@ -23,10 +39,7 @@ public static class UnitTreeRules
             throw new BadRequestException("A root unit cannot change parent");
         }
 
-        if (WouldCycle(unit.Id, parentId, units ?? []))
-        {
-            throw new BadRequestException("That parent would create a cycle");
-        }
+        RejectAssignedParent(unit.Id, parentId, units);
     }
 
     public static void RejectDeletion(DomainUnit unit, IEnumerable<DomainUnit> units)
