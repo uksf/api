@@ -95,7 +95,7 @@ public partial class GameServerProcessManager(
             server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
         }
 
-        var update = new GameServerUpdate { Server = server, InstanceCount = GetInstanceCount() };
+        var update = new GameServerUpdate { Server = server.WithoutSecrets(), InstanceCount = GetInstanceCount() };
         await serversHub.Clients.All.ReceiveServerUpdate(update);
     }
 
@@ -113,7 +113,7 @@ public partial class GameServerProcessManager(
 
         var update = new GameServersUpdate
         {
-            Servers = servers,
+            Servers = servers.Select(server => server.WithoutSecrets()).ToList(),
             Missions = missionsService.GetActiveMissions(),
             InstanceCount = GetInstanceCount()
         };

@@ -78,6 +78,22 @@ public partial class CommandRequestsController(
         var state = updateCommandReviewRequest.ReviewState;
         if (updateCommandReviewRequest.Overriden)
         {
+            var personnel = variablesContext.GetSingle("UNIT_ID_PERSONNEL");
+            var personnelUnit = personnel is null ? null : unitsContext.GetSingle(personnel.AsString());
+            var personnelMember = personnelUnit?.Members.Any(x => x == sessionDomainAccount.Id) == true;
+            var isReviewer = request.Reviews.ContainsKey(sessionDomainAccount.Id);
+            if (!CommandRequestOverride.MayOverride(
+                    request,
+                    sessionDomainAccount.Id,
+                    personnelMember,
+                    httpContextService.UserHasPermission(Permissions.Superadmin),
+                    isReviewer,
+                    DateTime.UtcNow
+                ))
+            {
+                throw new AccessDeniedException("You cannot override this request");
+            }
+
             await commandRequestService.SetRequestOverride(request, state, sessionDomainAccount.Id);
             request.OverriddenState = state;
             request.OverriddenBy = sessionDomainAccount.Id;
@@ -164,27 +180,27 @@ public partial class CommandRequestsController(
         DateTime now
     )
     {
-        return requests.Select(x => new CommandRequestDataset
+        var hidden = ReasonVisibility.HiddenRequestReasonTypes(httpContextService);
+        return requests.Select(x =>
             {
-                Data = x,
-                DisplayReason = string.IsNullOrEmpty(x.Reason) ? "None given" : x.Reason,
-                DisplayType = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(x.Type.ToLower()),
-                IconKey = ResolveIcon(x.Type),
-                ColorKey = ResolveColorKey(x.Type),
-                CanOverride = superAdmin ||
-                              (canOverride &&
-                               (isOther
-                                   ? x.DateCreated.AddDays(1) < now
-                                   : x.Reviews.Count > 1 &&
-                                     x.DateCreated.AddDays(1) < now &&
-                                     x.Reviews.Any(y => y.Value == ReviewState.Pending && y.Key != contextId))),
-                Reviews = x.Reviews.Select(y => new CommandRequestReviewDataset
-                    {
-                        Id = y.Key,
-                        Name = displayNameService.GetDisplayName(y.Key),
-                        State = y.Value
-                    }
-                )
+                var hideReason = hidden.Contains(x.Type);
+                return new CommandRequestDataset
+                {
+                    Data = hideReason ? ReasonVisibility.WithoutReason(x) : x,
+                    DisplayReason = ReasonVisibility.DisplayReason(x, hideReason),
+                    ReasonHidden = hideReason,
+                    DisplayType = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(x.Type.ToLower()),
+                    IconKey = ResolveIcon(x.Type),
+                    ColorKey = ResolveColorKey(x.Type),
+                    CanOverride = CommandRequestOverride.MayOverride(x, contextId, canOverride, superAdmin, !isOther, now),
+                    Reviews = x.Reviews.Select(y => new CommandRequestReviewDataset
+                        {
+                            Id = y.Key,
+                            Name = displayNameService.GetDisplayName(y.Key),
+                            State = y.Value
+                        }
+                    )
+                };
             }
         );
     }

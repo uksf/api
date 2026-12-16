@@ -78,6 +78,10 @@ public class CommandRequestService(
             );
         }
 
+        request.Reviews = new Dictionary<string, ReviewState>();
+        request.OverriddenState = null;
+        request.OverriddenBy = null;
+        request.DateCreated = DateTime.UtcNow;
         var accounts = ids.Select(accountContext.GetSingle)
                           .OrderBy(x => x.Rank, new RankComparer(ranksService))
                           .ThenBy(x => x.Lastname)

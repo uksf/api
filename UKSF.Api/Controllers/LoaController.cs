@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
@@ -20,7 +21,9 @@ public class LoaController(
     INotificationsService notificationsService,
     IUksfLogger logger,
     IGetPagedLoasQuery getPagedLoasQuery,
-    ILoaMapper loaMapper
+    ILoaMapper loaMapper,
+    IChainOfCommandService chainOfCommandService,
+    IHttpContextService httpContextService
 ) : ControllerBase
 {
     [HttpGet]
@@ -45,6 +48,11 @@ public class LoaController(
     public async Task DeleteLoa([FromRoute] string id)
     {
         var loa = loaContext.GetSingle(id);
+        if (loa is null || !chainOfCommandService.InContextChainOfCommand(loa.Recipient) && !httpContextService.UserHasPermission(Permissions.Personnel))
+        {
+            throw new AccessDeniedException("You cannot delete this LOA");
+        }
+
         var request = commandRequestContext.GetSingle(x => x.Value == id);
         if (request is not null)
         {

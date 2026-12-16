@@ -19,4 +19,7 @@ public class DomainCommentThread : MongoObject
 
     public DomainComment[] Comments { get; set; } = [];
     public ThreadMode Mode { get; set; }
+
+    [BsonRepresentation(BsonType.ObjectId)]
+    public string BoardId { get; set; }
 }

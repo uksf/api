@@ -4,7 +4,9 @@ using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Models;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Commands;
 
@@ -18,26 +20,44 @@ public interface IUpdateUnitCommandHandler
 public class UpdateUnitCommandHandler(IUnitsContext unitsContext, IUksfLogger logger, IAccountContext accountContext, IEventBus eventBus)
     : IUpdateUnitCommandHandler
 {
-    public async Task ExecuteAsync(UpdateUnitCommand command)
-    {
-        var oldUnit = unitsContext.GetSingle(x => x.Id == command.UnitId);
-        await unitsContext.Update(
-            command.UnitId,
-            Builders<DomainUnit>.Update.Set(x => x.Name, command.Unit.Name)
-                                .Set(x => x.Shortname, command.Unit.Shortname)
-                                .Set(x => x.Parent, command.Unit.Parent)
-                                .Set(x => x.Branch, command.Unit.Branch)
-                                .Set(x => x.TeamspeakGroup, command.Unit.TeamspeakGroup)
-                                .Set(x => x.DiscordRoleId, command.Unit.DiscordRoleId)
-                                .Set(x => x.Callsign, command.Unit.Callsign)
-                                .Set(x => x.Icon, command.Unit.Icon)
-                                .Set(x => x.PreferShortname, command.Unit.PreferShortname)
-        );
-        var updatedUnit = unitsContext.GetSingle(command.UnitId);
-        logger.LogAudit($"Unit '{command.Unit.Shortname}' updated: {oldUnit.Changes(updatedUnit)}");
+    public Task ExecuteAsync(UpdateUnitCommand command) =>
+        UnitTopologyGate.Run(async () =>
+            {
+                var oldUnit = unitsContext.GetSingle(x => x.Id == command.UnitId);
+                if (oldUnit is null)
+                {
+                    throw new BadRequestException("Unit not found");
+                }
 
-        await UpdateAccounts(updatedUnit, oldUnit);
-    }
+                if (UnitTreeRules.IsRoot(oldUnit) && (command.Unit.Parent != oldUnit.Parent || command.Unit.Branch != oldUnit.Branch))
+                {
+                    throw new BadRequestException("A root unit cannot change parent or branch");
+                }
+
+                if (command.Unit.Parent != oldUnit.Parent)
+                {
+                    UnitTreeRules.RejectAssignedParent(oldUnit.Id, command.Unit.Parent, unitsContext.Get());
+                }
+
+                command.Unit.Name = UniqueNames.Require("unit", command.Unit.Name, unitsContext.Get().Where(x => x.Id != command.UnitId).Select(x => x.Name));
+                await unitsContext.Update(
+                    command.UnitId,
+                    Builders<DomainUnit>.Update.Set(x => x.Name, command.Unit.Name)
+                                        .Set(x => x.Shortname, command.Unit.Shortname)
+                                        .Set(x => x.Parent, command.Unit.Parent)
+                                        .Set(x => x.Branch, command.Unit.Branch)
+                                        .Set(x => x.TeamspeakGroup, command.Unit.TeamspeakGroup)
+                                        .Set(x => x.DiscordRoleId, command.Unit.DiscordRoleId)
+                                        .Set(x => x.Callsign, command.Unit.Callsign)
+                                        .Set(x => x.Icon, command.Unit.Icon)
+                                        .Set(x => x.PreferShortname, command.Unit.PreferShortname)
+                );
+                var updatedUnit = unitsContext.GetSingle(command.UnitId);
+                logger.LogAudit($"Unit '{command.Unit.Shortname}' updated: {oldUnit.Changes(updatedUnit)}");
+
+                await UpdateAccounts(updatedUnit, oldUnit);
+            }
+        );
 
     private async Task UpdateAccounts(DomainUnit unit, DomainUnit oldUnit)
     {

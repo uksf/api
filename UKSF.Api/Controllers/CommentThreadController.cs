@@ -16,18 +16,17 @@ public class CommentThreadController(
     IAccountContext accountContext,
     ICommentThreadContext commentThreadContext,
     ICommentThreadService commentThreadService,
-    IRanksService ranksService,
-    IAccountService accountService,
     IDisplayNameService displayNameService,
-    IRecruitmentService recruitmentService,
     INotificationsService notificationsService,
-    IHttpContextService httpContextService
+    IHttpContextService httpContextService,
+    ICommentThreadAccess commentThreadAccess
 ) : ControllerBase
 {
     [HttpGet("{id}")]
     [Authorize]
     public CommentThreadsDataset Get([FromRoute] string id)
     {
+        commentThreadAccess.RequireRead(id);
         var comments = commentThreadService.GetCommentThreadComments(id);
         return new CommentThreadsDataset
         {
@@ -47,29 +46,14 @@ public class CommentThreadController(
     [Authorize]
     public bool GetCanPostComment([FromRoute] string id)
     {
-        var commentThread = commentThreadContext.GetSingle(id);
-        var account = accountService.GetUserAccount();
-        var admin = httpContextService.UserHasPermission(Permissions.Admin);
-        var canPost = commentThread.Mode switch
-        {
-            ThreadMode.Recruiter => commentThread.Authors.Any(x => x == httpContextService.GetUserId()) ||
-                                    admin ||
-                                    recruitmentService.IsRecruiter(accountService.GetUserAccount()),
-            ThreadMode.Ranksuperior => commentThread.Authors.Any(x => admin || ranksService.IsSuperior(account.Rank, accountContext.GetSingle(x).Rank)),
-            ThreadMode.Rankequal    => commentThread.Authors.Any(x => admin || ranksService.IsEqual(account.Rank, accountContext.GetSingle(x).Rank)),
-            ThreadMode.Ranksuperiororequal => commentThread.Authors.Any(x => admin ||
-                                                                             ranksService.IsSuperiorOrEqual(account.Rank, accountContext.GetSingle(x).Rank)
-            ),
-            _ => true
-        };
-
-        return canPost;
+        return commentThreadAccess.CanPost(id);
     }
 
     [HttpPut("{commentThreadId}")]
     [Authorize]
     public async Task AddComment([FromRoute] string commentThreadId, [FromBody] DomainComment comment)
     {
+        commentThreadAccess.RequirePost(commentThreadId);
         comment.Id = ObjectId.GenerateNewId().ToString();
         comment.Timestamp = DateTime.UtcNow;
         comment.Author = httpContextService.GetUserId();
@@ -86,7 +70,8 @@ public class CommentThreadController(
             return;
         }
 
-        foreach (var participant in participants.Where(x => x != comment.Author))
+        var canRead = commentThreadAccess.ReadersFor(commentThreadId);
+        foreach (var participant in participants.Where(x => x != comment.Author && canRead(x)))
         {
             var link = applicationAccount.Id != participant ? $"/recruitment/{applicationAccount.Id}" : "/application";
             var actor = displayNameService.GetDisplayName(comment.Author);
@@ -109,6 +94,7 @@ public class CommentThreadController(
     [Authorize]
     public async Task DeleteComment([FromRoute] string id, [FromRoute] string commentId)
     {
+        commentThreadAccess.RequireDelete(id, commentId);
         var comment = commentThreadService.GetCommentThreadComments(id).FirstOrDefault(x => x.Id == commentId);
         if (comment == null)
         {

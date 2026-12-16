@@ -7,6 +7,7 @@ using UKSF.Api.ArmaServer.Signalr.Clients;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Models.Request;
 using UKSF.Api.Core.Services;
@@ -59,17 +60,35 @@ public class GameServersService(
         return gameServersContext.GetSingle(x => x.Name == check || x.ApiPort.ToString() == check);
     }
 
+    private void EnsureUnique(DomainGameServer server)
+    {
+        GameServerAccess.RejectReservedName(server.Name);
+        var nameTaken = gameServersContext.GetSingle(x => x.Id != server.Id && x.Name == server.Name);
+        if (nameTaken is not null)
+        {
+            throw new BadRequestException("That name is already in use");
+        }
+
+        var portTaken = gameServersContext.GetSingle(x => x.Id != server.Id && x.ApiPort == server.ApiPort);
+        if (portTaken is not null)
+        {
+            throw new BadRequestException("That API port is already in use");
+        }
+    }
+
     public async Task AddServerAsync(DomainGameServer server)
     {
+        EnsureUnique(server);
         server.Order = gameServersContext.Get().Count();
         await gameServersContext.Add(server);
-        logger.LogAudit($"Server added '{server}'");
+        logger.LogAudit($"Server added '{server.WithoutSecrets()}'");
     }
 
     public async Task<bool> EditServerAsync(DomainGameServer server)
     {
+        EnsureUnique(server);
         var oldGameServer = gameServersContext.GetSingle(server.Id);
-        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.Changes(server)}");
+        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.WithoutSecrets().Changes(server.WithoutSecrets())}");
         var environmentChanged = false;
         if (oldGameServer.Environment != server.Environment)
         {
@@ -179,7 +198,7 @@ public class GameServersService(
         var oldGameServer = gameServersContext.GetSingle(id);
         await gameServersContext.Update(id, Builders<DomainGameServer>.Update.Unset(x => x.Mods).Unset(x => x.ServerMods));
         await gameServersContext.Update(id, Builders<DomainGameServer>.Update.Set(x => x.Mods, server.Mods).Set(x => x.ServerMods, server.ServerMods));
-        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.Changes(server)}");
+        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.WithoutSecrets().Changes(server.WithoutSecrets())}");
     }
 
     public GameServerModsDataset ResetServerMods(string id)

@@ -7,6 +7,7 @@ using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.EventHandlers;
 using UKSF.Api.Services;
+using UKSF.Api.Signalr;
 using UKSF.Api.Signalr.Clients;
 using UKSF.Api.Signalr.Hubs;
 using Xunit;
@@ -32,9 +33,21 @@ public class CommentThreadEventHandlerTests
         mockCommentThreadService.Setup(x => x.FormatComment(It.IsAny<DomainComment>())).Returns(null);
 
         mockHub.Setup(x => x.Clients).Returns(mockHubClients.Object);
-        mockHubClients.Setup(x => x.Group(It.IsAny<string>())).Returns(_mockClient.Object);
+        mockHubClients.Setup(x => x.Client(It.IsAny<string>())).Returns(_mockClient.Object);
+        var connections = new LiveConnections();
+        connections.Join(LiveDelivery.Comment, "c1", "member", "thread");
+        var access = new Mock<ICommentThreadAccess>();
+        access.Setup(x => x.ReadersFor(It.IsAny<string>())).Returns((string userId) => userId == "member");
+        var delivery = new LiveDelivery(
+            connections,
+            new Mock<IBoardService>().Object,
+            new BoardAccess(new Mock<UKSF.Api.Core.Context.IAccountContext>().Object, new Mock<UKSF.Api.Core.Services.IUnitsService>().Object),
+            access.Object,
+            new Mock<IHubContext<BoardHub, IBoardClient>>().Object,
+            mockHub.Object
+        );
 
-        _commentThreadEventHandler = new CommentThreadEventHandler(_eventBus, mockHub.Object, mockCommentThreadService.Object, mockLoggingService.Object);
+        _commentThreadEventHandler = new CommentThreadEventHandler(_eventBus, delivery, mockCommentThreadService.Object, mockLoggingService.Object);
     }
 
     [Fact]
@@ -53,7 +66,7 @@ public class CommentThreadEventHandlerTests
     {
         _commentThreadEventHandler.Init();
 
-        _eventBus.Send(new EventModel(EventType.Add, new CommentThreadEventData(string.Empty, new DomainComment()), ""));
+        _eventBus.Send(new EventModel(EventType.Add, new CommentThreadEventData("thread", new DomainComment()), ""));
 
         _mockClient.Verify(x => x.ReceiveComment(It.IsAny<object>()), Times.Once);
         _mockClient.Verify(x => x.DeleteComment(It.IsAny<string>()), Times.Never);
@@ -64,7 +77,7 @@ public class CommentThreadEventHandlerTests
     {
         _commentThreadEventHandler.Init();
 
-        _eventBus.Send(new EventModel(EventType.Delete, new CommentThreadEventData(string.Empty, new DomainComment()), ""));
+        _eventBus.Send(new EventModel(EventType.Delete, new CommentThreadEventData("thread", new DomainComment()), ""));
 
         _mockClient.Verify(x => x.ReceiveComment(It.IsAny<object>()), Times.Never);
         _mockClient.Verify(x => x.DeleteComment(It.IsAny<string>()), Times.Once);

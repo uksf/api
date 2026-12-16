@@ -3,6 +3,7 @@ using MongoDB.Driver;
 using UKSF.Api.Commands;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
@@ -12,18 +13,34 @@ namespace UKSF.Api.Controllers;
 
 [Route("accounts/{id}/application")]
 [Permissions(Permissions.Confirmed)]
-public class ApplicationsController(IAccountContext accountContext, INotificationsService notificationsService, IUksfLogger logger) : ControllerBase
+public class ApplicationsController(
+    IAccountContext accountContext,
+    INotificationsService notificationsService,
+    IUksfLogger logger,
+    IHttpContextService httpContextService
+) : ControllerBase
 {
     [HttpPost]
     public async Task Post([FromServices] ICreateApplicationCommand createApplicationCommand, [FromRoute] string id, [FromBody] Account account)
     {
+        var existing = OwnAccount(id);
+        if (existing.Application is not null)
+        {
+            throw new BadRequestException("An application already exists");
+        }
+
         await createApplicationCommand.ExecuteAsync(id, account);
     }
 
     [HttpPut]
     public async Task Update([FromRoute] string id, [FromBody] Account account)
     {
-        var oldAccount = accountContext.GetSingle(id);
+        var oldAccount = OwnAccount(id);
+        if (oldAccount.Application is null || oldAccount.Application.State != ApplicationState.Waiting)
+        {
+            throw new BadRequestException("This application cannot be edited");
+        }
+
         await accountContext.Update(
             id,
             Builders<DomainAccount>.Update.Set(x => x.ArmaExperience, account.ArmaExperience)
@@ -50,5 +67,15 @@ public class ApplicationsController(IAccountContext accountContext, INotificatio
 
         var difference = oldAccount.Changes(accountContext.GetSingle(id));
         logger.LogAudit($"Application updated for {id}: {difference}");
+    }
+
+    private DomainAccount OwnAccount(string id)
+    {
+        if (id != httpContextService.GetUserId())
+        {
+            throw new AccessDeniedException("You can only change your own application");
+        }
+
+        return accountContext.GetSingle(id) ?? throw new BadRequestException("Account not found");
     }
 }

@@ -46,6 +46,7 @@ public class TrainingsController(
     public async Task AddTraining([FromBody] DomainTraining training)
     {
         training.CategoryId = null;
+        training.Name = UniqueNames.Require("training", training.Name, trainingsContext.Get().Select(x => x.Name));
         await trainingsContext.Add(training);
         logger.LogAudit($"Training added '{training.Name}, {training.ShortName}, {training.TeamspeakGroup}'");
     }
@@ -54,6 +55,7 @@ public class TrainingsController(
     [HttpPatch]
     public async Task<IEnumerable<DomainTraining>> EditTraining([FromBody] DomainTraining training)
     {
+        training.Name = UniqueNames.Require("training", training.Name, trainingsContext.Get().Where(x => x.Id != training.Id).Select(x => x.Name));
         var oldTraining = trainingsContext.GetSingle(x => x.Id == training.Id);
         logger.LogAudit(
             $"Training updated from '{oldTraining.Name}, {oldTraining.ShortName}, {oldTraining.TeamspeakGroup}' to '{training.Name}, {training.ShortName}, {training.TeamspeakGroup}'"

@@ -30,7 +30,7 @@ public interface IBoardService
     Task<string> EnsureCommentThread(string boardId, string cardId);
 }
 
-public class BoardService(
+public partial class BoardService(
     IBoardContext boardContext,
     IHttpContextService httpContextService,
     IUnitsService unitsService,
@@ -209,17 +209,6 @@ public class BoardService(
         await boardContext.Replace(board);
     }
 
-    public async Task DeleteCard(string boardId, string cardId)
-    {
-        var board = boardContext.GetSingle(boardId);
-        var (card, column) = FindCard(board, cardId);
-
-        column.Cards.Remove(card);
-        RecalculateOrder(column.Cards);
-
-        await boardContext.Replace(board);
-    }
-
     public async Task<(BoardCard Card, BoardColumnKey FromColumn, List<BoardCard> TargetColumnCards)> MoveCard(
         string boardId,
         string cardId,
@@ -266,31 +255,6 @@ public class BoardService(
         var doneColumn = board.Columns.First(c => c.Key == BoardColumnKey.Done);
 
         return doneColumn.Cards.OrderByDescending(c => c.ClosedAt).Skip(skip).Take(take).ToList();
-    }
-
-    public async Task<string> EnsureCommentThread(string boardId, string cardId)
-    {
-        var board = boardContext.GetSingle(boardId);
-        var (card, _) = FindCard(board, cardId);
-
-        if (!string.IsNullOrEmpty(card.CommentThreadId))
-        {
-            return card.CommentThreadId;
-        }
-
-        var thread = new DomainCommentThread
-        {
-            Authors = [],
-            Comments = [],
-            Mode = ThreadMode.All
-        };
-
-        await commentThreadContext.Add(thread);
-
-        card.CommentThreadId = thread.Id;
-        await boardContext.Replace(board);
-
-        return thread.Id;
     }
 
     private static (BoardCard Card, BoardColumn Column) FindCard(DomainBoard board, string cardId)
