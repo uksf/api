@@ -81,14 +81,14 @@ public class GameServersService(
         EnsureUnique(server);
         server.Order = gameServersContext.Get().Count();
         await gameServersContext.Add(server);
-        logger.LogAudit($"Server added '{server}'");
+        logger.LogAudit($"Server added '{server.WithoutSecrets()}'");
     }
 
     public async Task<bool> EditServerAsync(DomainGameServer server)
     {
         EnsureUnique(server);
         var oldGameServer = gameServersContext.GetSingle(server.Id);
-        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.Changes(server)}");
+        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.WithoutSecrets().Changes(server.WithoutSecrets())}");
         var environmentChanged = false;
         if (oldGameServer.Environment != server.Environment)
         {
@@ -198,7 +198,7 @@ public class GameServersService(
         var oldGameServer = gameServersContext.GetSingle(id);
         await gameServersContext.Update(id, Builders<DomainGameServer>.Update.Unset(x => x.Mods).Unset(x => x.ServerMods));
         await gameServersContext.Update(id, Builders<DomainGameServer>.Update.Set(x => x.Mods, server.Mods).Set(x => x.ServerMods, server.ServerMods));
-        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.Changes(server)}");
+        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.WithoutSecrets().Changes(server.WithoutSecrets())}");
     }
 
     public GameServerModsDataset ResetServerMods(string id)
