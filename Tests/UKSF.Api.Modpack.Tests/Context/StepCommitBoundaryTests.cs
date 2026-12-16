@@ -42,7 +42,9 @@ public sealed class StepCommitBoundaryTests : IDisposable
         var hub = new Mock<IHubContext<ModpackHub, IModpackClient>>();
         hub.Setup(x => x.Clients).Returns(clients.Object);
         clients.Setup(x => x.Group(It.IsAny<string>())).Returns(_client.Object);
-        _client.Setup(x => x.ReceiveBuildStep(It.IsAny<ModpackBuildStep>())).Callback<ModpackBuildStep>(_sent.TrySetResult).Returns(Task.CompletedTask);
+        _client.Setup(x => x.ReceiveBuildStep(It.IsAny<ModpackBuildStep>()))
+               .Callback<ModpackBuildStep>(step => _sent.TrySetResult(step))
+               .Returns(Task.CompletedTask);
         new BuildsEventHandler(_bus, hub.Object, new Mock<IUksfLogger>().Object).Init();
     }
 
@@ -78,6 +80,23 @@ public sealed class StepCommitBoundaryTests : IDisposable
         var committed = await StoredText(stored.Id);
         sent.Logs[0].Text.Should().Be(committed, $"delayed event log '{sent.Logs[0].Text}' must match committed log '{committed}'");
         sent.Revision.Should().Be(await StoredRevision(stored.Id));
+    }
+
+    [Fact]
+    public async Task A_step_with_no_stored_revision_can_still_be_committed()
+    {
+        var stored = await Seed(0, "legacy");
+        await _database.GetCollection<BsonDocument>("modpackBuilds")
+                       .UpdateOneAsync(
+                           Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(stored.Id)),
+                           Builders<BsonDocument>.Update.Unset("steps.0.revision")
+                       );
+        var step = Copy(stored.Steps[0]);
+        step.Revision = 0;
+        step.Logs = [new ModpackBuildStepLogItem { Text = "legacy accepted" }];
+        await _context.Update(Build(stored.Id, step), step);
+        (await StoredText(stored.Id)).Should().Be("legacy accepted");
+        (await StoredRevision(stored.Id)).Should().Be(1);
     }
 
     private async Task<DomainModpackBuild> Seed(long revision, string text)
