@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Modpack.Models;
+using UKSF.Api.Modpack.Models.Response;
 using UKSF.Api.Modpack.Services;
 
 namespace UKSF.Api.Modpack.Controllers;
@@ -51,7 +52,7 @@ public class ModpackController(IModpackService modpackService, IGithubService gi
     [HttpPost("builds/{id}/rebuild")]
     [HttpGet("builds/{id}/rebuild")] // TODO: Remove once web is deployed with POST calls
     [Permissions(Permissions.Admin)]
-    public async Task Rebuild([FromRoute] string id)
+    public async Task<CreatedBuildResponse> Rebuild([FromRoute] string id)
     {
         var build = modpackService.GetBuild(id);
         if (build == null)
@@ -59,7 +60,7 @@ public class ModpackController(IModpackService modpackService, IGithubService gi
             throw new NotFoundException("Build does not exist");
         }
 
-        await modpackService.Rebuild(build);
+        return new CreatedBuildResponse(await modpackService.Rebuild(build));
     }
 
     [HttpPost("builds/{id}/cancel")]
@@ -145,13 +146,13 @@ public class ModpackController(IModpackService modpackService, IGithubService gi
 
     [HttpPost("newbuild")]
     [Permissions(Permissions.Admin)]
-    public async Task NewBuild([FromBody] NewBuild newBuild)
+    public async Task<CreatedBuildResponse> NewBuild([FromBody] NewBuild newBuild)
     {
         if (!await githubService.IsReferenceValid(newBuild.Reference))
         {
             throw new BadRequestException($"{newBuild.Reference} cannot be built as its version does not have the required make files");
         }
 
-        await modpackService.NewBuild(newBuild);
+        return new CreatedBuildResponse(await modpackService.NewBuild(newBuild));
     }
 }

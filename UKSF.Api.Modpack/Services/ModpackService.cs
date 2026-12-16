@@ -21,8 +21,8 @@ public interface IModpackService
     IEnumerable<DomainModpackBuild> GetDevBuilds();
     DomainModpackRelease GetRelease(string version);
     DomainModpackBuild GetBuild(string id);
-    Task NewBuild(NewBuild newBuild);
-    Task Rebuild(DomainModpackBuild build);
+    Task<string> NewBuild(NewBuild newBuild);
+    Task<string> Rebuild(DomainModpackBuild build);
     Task CancelBuild(DomainModpackBuild build);
     Task UpdateReleaseDraft(DomainModpackRelease release);
     Task Release(string version);
@@ -77,7 +77,7 @@ public class ModpackService(
         return buildsContext.GetSingle(x => x.Id == id);
     }
 
-    public async Task NewBuild(NewBuild newBuild)
+    public async Task<string> NewBuild(NewBuild newBuild)
     {
         var commit = await githubService.GetLatestReferenceCommit(newBuild.Reference);
         if (!string.IsNullOrEmpty(httpContextService.GetUserId()))
@@ -94,9 +94,10 @@ public class ModpackService(
         var build = await buildsService.CreateDevBuild(version, commit, newBuild);
         logger.LogAudit($"New build created ({GetBuildName(build)})");
         buildQueueService.QueueBuild(build);
+        return build.Id;
     }
 
-    public async Task Rebuild(DomainModpackBuild build)
+    public async Task<string> Rebuild(DomainModpackBuild build)
     {
         logger.LogAudit($"Rebuild triggered for {GetBuildName(build)}.");
         var rebuild = await buildsService.CreateRebuild(
@@ -105,6 +106,7 @@ public class ModpackService(
         );
 
         buildQueueService.QueueBuild(rebuild);
+        return rebuild.Id;
     }
 
     public async Task CancelBuild(DomainModpackBuild build)

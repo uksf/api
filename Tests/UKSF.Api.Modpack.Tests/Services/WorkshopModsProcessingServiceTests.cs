@@ -118,7 +118,7 @@ public class WorkshopModsProcessingServiceTests
         var runningBuild = new DomainModpackBuild { Running = true };
         _modpackService.Setup(x => x.GetDevBuilds()).Returns([runningBuild]);
         _modpackService.Setup(x => x.CancelBuild(runningBuild)).Returns(Task.CompletedTask);
-        _modpackService.Setup(x => x.NewBuild(It.IsAny<NewBuild>())).Returns(Task.CompletedTask);
+        _modpackService.Setup(x => x.NewBuild(It.IsAny<NewBuild>())).ReturnsAsync("6761f0c2a1b2c3d4e5f60718");
 
         await _subject.QueueDevBuild("cTAB Connect", WorkshopModStatus.InstalledPendingRelease);
 
@@ -130,7 +130,7 @@ public class WorkshopModsProcessingServiceTests
     public async Task QueueDevBuild_WhenNoRunningBuilds_ShouldOnlyStartNew()
     {
         _modpackService.Setup(x => x.GetDevBuilds()).Returns([]);
-        _modpackService.Setup(x => x.NewBuild(It.IsAny<NewBuild>())).Returns(Task.CompletedTask);
+        _modpackService.Setup(x => x.NewBuild(It.IsAny<NewBuild>())).ReturnsAsync("6761f0c2a1b2c3d4e5f60718");
 
         await _subject.QueueDevBuild("cTAB Connect", WorkshopModStatus.InstalledPendingRelease);
 
@@ -146,7 +146,7 @@ public class WorkshopModsProcessingServiceTests
     public async Task QueueDevBuild_ShouldDescribeTheWorkshopModAsTheBuildChanges(WorkshopModStatus status, string expectedChanges)
     {
         _modpackService.Setup(x => x.GetDevBuilds()).Returns([]);
-        _modpackService.Setup(x => x.NewBuild(It.IsAny<NewBuild>())).Returns(Task.CompletedTask);
+        _modpackService.Setup(x => x.NewBuild(It.IsAny<NewBuild>())).ReturnsAsync("6761f0c2a1b2c3d4e5f60718");
 
         await _subject.QueueDevBuild("cTAB Connect", status);
 
