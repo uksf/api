@@ -43,6 +43,21 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
     }
 
     [Fact]
+    public async Task Monitor_AfterRestart_DoesNotTurnIdleStopIntoOperatorStop()
+    {
+        var server = RunningServer();
+        _servers.Add(server);
+        await _sut.StopIfIdleAsync(server.Id);
+        _handler.Posts.Should().ContainSingle().Which.Should().Be("[\"shutdown\",\"idle\"]");
+
+        var restarted = new GameServerProcessManagerIdleCommandTests();
+        restarted._servers.Add(server);
+        await restarted._sut.CheckServer(server);
+
+        restarted._handler.Posts.Should().NotContain("[\"shutdown\"]");
+    }
+
+    [Fact]
     public async Task StopServerAsync_WhenTheCommandIsRefused_LogsTheStatusAndCommand()
     {
         _handler.Status = HttpStatusCode.Conflict;
