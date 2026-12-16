@@ -64,7 +64,7 @@ public class GameServersService(
     {
         server.Order = gameServersContext.Get().Count();
         await gameServersContext.Add(server);
-        logger.LogAudit($"Server added '{server}'");
+        logger.LogAudit($"Server added '{server.Name}' (id {server.Id}, port {server.Port}, API port {server.ApiPort})");
     }
 
     public async Task<bool> EditServerAsync(DomainGameServer server)
