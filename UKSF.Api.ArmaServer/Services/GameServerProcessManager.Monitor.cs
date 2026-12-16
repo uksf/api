@@ -169,9 +169,7 @@ public partial class GameServerProcessManager
         if (_orphanWarned.TryAdd(server.Id, true))
         {
             var pids = string.Join(", ", server.HeadlessClients.Select(headlessClient => headlessClient.ProcessId));
-            logger.LogWarning(
-                $"'{server.Name}' has no dedicated server, but its headless clients PIDs {pids} could not be stopped. Use Kill on this server if they are not needed"
-            );
+            logger.LogWarning($"'{server.Name}' has no dedicated server, but its headless clients PIDs {pids} could not be stopped. Stop them on the host");
         }
     }
 

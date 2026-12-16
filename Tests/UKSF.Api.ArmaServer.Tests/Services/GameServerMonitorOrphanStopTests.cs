@@ -10,8 +10,7 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public class GameServerMonitorOrphanStopTests : GameServerProcessManagerTestBase
 {
-    private const string UnstoppedWarning =
-        "'Test' has no dedicated server, but its headless clients PIDs 5001 could not be stopped. Use Kill on this server if they are not needed";
+    private const string UnstoppedWarning = "'Test' has no dedicated server, but its headless clients PIDs 5001 could not be stopped. Stop them on the host";
 
     private static readonly TrackedProcess Dedicated = new(1234, HeadlessClientStart);
     private static readonly TrackedProcess HeadlessClient = new(5001, HeadlessClientStart);
