@@ -50,6 +50,7 @@ public sealed partial class DevRunRecordMongoTests : IDisposable
                         return await _stored.UpdateIfMatched(filter, update);
                     }
                 );
+        _context.Setup(x => x.StatusOf(It.IsAny<string>())).Returns<string>(runId => _stored.StatusOf(runId));
         _launcher.Setup(x => x.CleanUpPreviousRuns()).Returns([]);
         _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), null, 0, null))
                  .Returns(new SyntheticLaunchResult(TestProcess.Launched(4321), "profile", "mission"));
@@ -234,6 +235,8 @@ public sealed partial class DevRunRecordMongoTests : IDisposable
 
         status.Status.Should().Be(DevRunStatus.Running);
         status.ResultPreview.Should().Be(new string('r', 256));
+        service.GetStatus(await Running(service, "short")).ResultPreview.Should().Be("short");
+        service.GetStatus(await Running(service)).ResultPreview.Should().BeNull();
         service.GetStatus("missing").Should().BeNull();
     }
 }

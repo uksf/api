@@ -183,6 +183,7 @@ public partial class GameServerProcessManager
 
         gameServer.HeadlessClients = alive;
         await gameServersContext.Update(gameServer.Id, GameServerUpdates.HeadlessClients(alive));
+        await PublishWithKnownCountAsync(gameServer);
     }
 
     private async Task ResetServerToDeadAsync(DomainGameServer server)

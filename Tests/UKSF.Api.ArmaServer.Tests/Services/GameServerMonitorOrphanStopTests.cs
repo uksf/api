@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
@@ -54,6 +55,25 @@ public class GameServerMonitorOrphanStopTests : GameServerProcessManagerTestBase
         _server.HeadlessClients.Should().BeEmpty();
         _server.ProcessId.Should().BeNull();
         _mockLogger.Verify(x => x.LogWarning(It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DedicatedGoneWithTwoLiveHeadlessClients_PublishesTheOfflineRowWithoutThemLast()
+    {
+        var second = new TrackedProcess(5002, HeadlessClientStart);
+        _live = TestProcess.Sight(HeadlessClient, second);
+        TestProcess.Assign(_server, Dedicated);
+        _server.HeadlessClients = [HeadlessClient, second];
+        var published = new List<List<int>>();
+        _mockServersClient.Setup(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()))
+                          .Callback<GameServerUpdate>(update => published.Add(update.Server.HeadlessClients.Select(x => x.ProcessId).ToList()))
+                          .Returns(Task.CompletedTask);
+
+        await _sut.MonitorTickAsync();
+
+        _signalled.Should().BeEquivalentTo([5001, 5002]);
+        published.Should().NotBeEmpty();
+        published[^1].Should().BeEmpty();
     }
 
     [Fact]

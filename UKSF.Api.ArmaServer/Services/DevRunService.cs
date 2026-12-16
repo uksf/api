@@ -116,17 +116,7 @@ public partial class DevRunService : IDevRunService
 
     internal SyntheticRun RunOf(string runId) => _runs.GetValueOrDefault(runId);
 
-    public DevRunStatusResponse GetStatus(string runId)
-    {
-        var record = _context.FindFirst(x => x.RunId == runId);
-        if (record is null)
-        {
-            return null;
-        }
-
-        var resultPreview = record.Result is null ? null : record.Result[..Math.Min(256, record.Result.Length)];
-        return new DevRunStatusResponse(record.RunId, record.Status, record.StartedAt, record.CompletedAt, resultPreview, record.FailureDetail);
-    }
+    public DevRunStatusResponse GetStatus(string runId) => _context.StatusOf(runId);
 
     public async Task AppendResultAsync(string runId, string payload)
     {
