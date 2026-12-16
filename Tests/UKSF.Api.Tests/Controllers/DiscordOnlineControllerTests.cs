@@ -36,6 +36,7 @@ public class DiscordOnlineControllerTests : IAsyncLifetime
             }
         );
         builder.Services.AddUksfAuthentication(builder.Configuration);
+        builder.Services.UseSignedFixtureRoles();
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton(_online.Object);
         builder.Services.AddControllers()

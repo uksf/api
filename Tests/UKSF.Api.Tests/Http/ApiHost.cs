@@ -89,6 +89,10 @@ public sealed class ApiHost : IAsyncDisposable
         builder.Services.AddSingleton<IExceptionHandler, ExceptionHandler>();
         builder.Services.AddTransient<ExceptionMiddleware>();
         configure?.Invoke(builder.Services);
+        if (!builder.Services.Any(service => service.ServiceType == typeof(UKSF.Api.Services.IPermissionsService)))
+        {
+            builder.Services.UseSignedFixtureRoles();
+        }
 
         builder.Services.AddControllers(options => options.Filters.Add<ValidateModelStateFilter>())
                .AddApplicationPart(typeof(CommandRequestsHistoryController).Assembly)

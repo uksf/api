@@ -50,6 +50,7 @@ public static class AuthExtensions
                             options.SaveToken = true;
                             options.Events = new JwtBearerEvents
                             {
+                                OnTokenValidated = CurrentPermissionsTransformation.Validate,
                                 OnAuthenticationFailed = context =>
                                 {
                                     context.HttpContext.Items.Add("exception", context.Exception);
@@ -100,7 +101,6 @@ public static class AuthExtensions
                         }
                     );
 
-            services.AddTransient<IClaimsTransformation, CurrentPermissionsTransformation>();
             return services;
         }
     }

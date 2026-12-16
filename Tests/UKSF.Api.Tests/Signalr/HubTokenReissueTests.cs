@@ -43,6 +43,7 @@ public class HubTokenReissueTests : IAsyncLifetime
             }
         );
         builder.Services.AddUksfAuthentication(builder.Configuration);
+        builder.Services.UseSignedFixtureRoles();
         builder.Services.AddAuthorization();
         builder.Services.AddSignalR();
 

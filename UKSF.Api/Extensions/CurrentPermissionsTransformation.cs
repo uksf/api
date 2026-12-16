@@ -1,53 +1,38 @@
 using System.Security.Claims;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using MongoDB.Bson;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Services;
 
 namespace UKSF.Api.Extensions;
 
-public class CurrentPermissionsTransformation(IServiceProvider services) : IClaimsTransformation
+public static class CurrentPermissionsTransformation
 {
-    public Task<ClaimsPrincipal> TransformAsync(ClaimsPrincipal principal)
+    public static Task Validate(TokenValidatedContext context)
     {
-        if (principal?.Identity?.IsAuthenticated != true)
-        {
-            return Task.FromResult(principal);
-        }
-
-        var id = principal.FindFirst(ClaimTypes.Sid)?.Value;
-        if (string.IsNullOrEmpty(id))
-        {
-            return Task.FromResult(principal);
-        }
-
-        var accounts = services.GetService<IAccountContext>();
-        var permissions = services.GetService<IPermissionsService>();
-        if (accounts is null || permissions is null)
-        {
-            return Task.FromResult(principal);
-        }
-
-        var account = accounts.GetSingle(id);
+        var services = context.HttpContext.RequestServices;
+        var id = context.Principal?.FindFirst(ClaimTypes.Sid)?.Value;
+        var account = ObjectId.TryParse(id, out _) ? services.GetRequiredService<IAccountContext>().GetSingle(id) : null;
         if (account is null)
         {
-            return Task.FromResult(principal);
+            context.Fail("The account is unavailable");
+            return Task.CompletedTask;
         }
 
-        var roles = permissions.GrantPermissions(account) ?? [];
-        foreach (var identity in principal.Identities.OfType<ClaimsIdentity>())
+        var roles = services.GetRequiredService<IPermissionsService>().GrantPermissions(account);
+        foreach (var identity in context.Principal.Identities)
         {
-            foreach (var claim in identity.FindAll(ClaimTypes.Role).ToList())
+            foreach (var claim in identity.FindAll(identity.RoleClaimType).ToList())
             {
                 identity.RemoveClaim(claim);
             }
 
             foreach (var role in roles)
             {
-                identity.AddClaim(new Claim(ClaimTypes.Role, role));
+                identity.AddClaim(new Claim(identity.RoleClaimType, role));
             }
         }
 
-        return Task.FromResult(principal);
+        return Task.CompletedTask;
     }
 }

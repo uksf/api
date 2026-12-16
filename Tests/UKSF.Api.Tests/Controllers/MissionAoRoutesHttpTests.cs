@@ -42,6 +42,7 @@ public class MissionAoRoutesHttpTests : IAsyncLifetime
             }
         );
         builder.Services.AddUksfAuthentication(builder.Configuration);
+        builder.Services.UseSignedFixtureRoles();
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton(_aoService.Object);
         builder.Services.AddSingleton(_gazetteer.Object);

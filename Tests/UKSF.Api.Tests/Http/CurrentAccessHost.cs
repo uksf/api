@@ -74,14 +74,16 @@ public sealed class CurrentAccessHost : IAsyncDisposable
                 ApiHost.Replace(services, variables.Object);
 
                 var recruitment = services.AddMock<IRecruitmentService>();
-                recruitment.Setup(x => x.GetApplication(It.IsAny<DomainAccount>())).Returns(new DetailedApplication { DisplayName = RecruitmentDetail });
-                recruitment.Setup(x => x.GetActiveApplications()).Returns([new ActiveApplication { Recruiter = RecruitmentActive }]);
+                var applicant = new Account { Id = ApplicantId };
+                recruitment.Setup(x => x.GetApplication(It.IsAny<DomainAccount>()))
+                           .Returns(new DetailedApplication { Account = applicant, DisplayName = RecruitmentDetail });
+                recruitment.Setup(x => x.GetActiveApplications()).Returns([new ActiveApplication { Account = applicant, Recruiter = RecruitmentActive }]);
                 var completed = services.AddMock<IGetCompletedApplicationsPagedQueryHandler>();
                 completed.Setup(x => x.ExecuteAsync(It.IsAny<GetCompletedApplicationsPagedQuery>()))
                          .ReturnsAsync(new PagedResult<DomainAccount>(1, [new DomainAccount { Id = ApplicantId }]));
                 services.AddMock<ICompletedApplicationMapper>()
                         .Setup(x => x.MapToCompletedApplication(It.IsAny<DomainAccount>()))
-                        .Returns(new CompletedApplication { DisplayName = RecruitmentCompleted });
+                        .Returns(new CompletedApplication { Account = applicant, DisplayName = RecruitmentCompleted });
 
                 services.AddMock<IChainOfCommandService>();
                 services.AddMock<IRanksService>();
@@ -167,24 +169,24 @@ public sealed class CurrentAccessHost : IAsyncDisposable
             }
         );
         await _host.Database.GetCollection<DomainBoard>("boards")
-        .InsertOneAsync(
-            new DomainBoard
-            {
-                Id = BoardId,
-                Name = BoardName,
-                Permissions = new BoardPermissions(),
-                Columns =
-                [
-                    new BoardColumn
-                    {
-                        Cards =
-                        [
-                            new BoardCard { Title = BoardCard, CommentThreadId = ThreadId }
-                        ]
-                    }
-                ]
-            }
-        );
+                   .InsertOneAsync(
+                       new DomainBoard
+                       {
+                           Id = BoardId,
+                           Name = BoardName,
+                           Permissions = new BoardPermissions(),
+                           Columns =
+                           [
+                               new BoardColumn
+                               {
+                                   Cards =
+                                   [
+                                       new BoardCard { Title = BoardCard, CommentThreadId = ThreadId }
+                                   ]
+                               }
+                           ]
+                       }
+                   );
         await _host.Database.GetCollection<DomainCommentThread>("commentThreads")
                    .InsertOneAsync(
                        new DomainCommentThread
