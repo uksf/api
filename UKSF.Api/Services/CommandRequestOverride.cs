@@ -6,6 +6,11 @@ public static class CommandRequestOverride
 {
     public static bool MayOverride(DomainCommandRequest request, string contextId, bool personnelMember, bool superAdmin, bool isReviewer, DateTime now)
     {
+        if (!request.Reviews.Keys.Any(reviewer => reviewer != contextId))
+        {
+            return false;
+        }
+
         if (superAdmin)
         {
             return true;
