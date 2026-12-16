@@ -1,8 +1,10 @@
-using System.Linq;
 using FluentAssertions;
+using Moq;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Mappers;
+using UKSF.Api.Core.Services;
 using UKSF.Api.Mappers;
 using Xunit;
 
@@ -42,12 +44,11 @@ public class AccountVisibilityTests
     [Fact]
     public void Restricted_read_does_not_remove_notes_from_later_privileged_read()
     {
-        var source = Full("member");
-        var restricted = Full("member");
-        restricted.ServiceRecord = source.ServiceRecord.ToList();
+        var source = new DomainAccount { Id = "member", ServiceRecord = [new ServiceRecordEntry { Occurence = "Discharged", Notes = "medical" }] };
+        var mapper = new AccountMapper(Mock.Of<IDisplayNameService>());
 
-        var visible = AccountVisibility.ForViewer(restricted, "other", _ => false);
-        var privileged = AccountVisibility.ForViewer(source, "member", _ => false);
+        var visible = AccountVisibility.ForViewer(mapper.MapToAccount(source), "other", _ => false);
+        var privileged = AccountVisibility.ForViewer(mapper.MapToAccount(source), "member", _ => false);
 
         visible.ServiceRecord[0].Notes.Should().BeNull();
         privileged.ServiceRecord[0].Notes.Should().Be("medical");
