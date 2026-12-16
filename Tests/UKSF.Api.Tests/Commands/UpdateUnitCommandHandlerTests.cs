@@ -9,6 +9,7 @@ using UKSF.Api.Commands;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Events;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Tests.Common;
@@ -170,6 +171,22 @@ public class UpdateUnitCommandHandlerTests
         await _subject.ExecuteAsync(new UpdateUnitCommand(_unitId, inputUnit));
 
         _mockEventBus.Verify(x => x.Send(It.IsAny<EventData>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Should_reject_a_new_parent_that_does_not_exist()
+    {
+        var oldUnit = CreateUnit("Name", "SHORT", "ts1", "dc1");
+        var inputUnit = CreateUnit("Name", "SHORT", "ts1", "dc1");
+        inputUnit.Parent = ObjectId.GenerateNewId().ToString();
+
+        _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>())).Returns(oldUnit);
+        _mockUnitsContext.Setup(x => x.Get()).Returns(new List<DomainUnit> { oldUnit });
+
+        var act = () => _subject.ExecuteAsync(new UpdateUnitCommand(_unitId, inputUnit));
+
+        (await act.Should().ThrowAsync<BadRequestException>()).WithMessage("Unit not found");
+        _mockUnitsContext.Verify(x => x.Update(_unitId, It.IsAny<UpdateDefinition<DomainUnit>>()), Times.Never);
     }
 
     private DomainUnit CreateUnit(string name, string shortname, string teamspeakGroup, string discordRoleId)

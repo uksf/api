@@ -38,6 +38,8 @@ public sealed class CommentThreadAccessHttpTests : IAsyncLifetime
                 services.AddMock<IRanksService>();
                 services.AddMock<IRecruitmentService>();
                 services.AddMock<INotificationsService>();
+                services.AddMock<IUnitsService>();
+                services.AddTransient<BoardAccess>();
                 services.AddSingleton<ICommentThreadContext, CommentThreadContext>();
                 services.AddSingleton<IBoardContext, BoardContext>();
                 services.AddSingleton<ICommentThreadService, CommentThreadService>();

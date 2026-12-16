@@ -158,6 +158,8 @@ public class NotificationProducerApiTests
         DomainNotification sent = null;
         var notifications = new Mock<INotificationsService>();
         notifications.Setup(x => x.Add(It.IsAny<DomainNotification>())).Callback<DomainNotification>(n => sent = n);
+        var access = new Mock<ICommentThreadAccess>();
+        access.Setup(x => x.CanReadFor("thread", "other")).Returns(true);
         var subject = new CommentThreadController(
             accounts.Object,
             threads.Object,
@@ -165,7 +167,7 @@ public class NotificationProducerApiTests
             names.Object,
             notifications.Object,
             http.Object,
-            new Mock<ICommentThreadAccess>().Object
+            access.Object
         );
 
         await subject.AddComment("thread", new DomainComment { Content = "Welcome aboard" });

@@ -33,7 +33,10 @@ public class UpdateUnitCommandHandler(IUnitsContext unitsContext, IUksfLogger lo
             throw new BadRequestException("A root unit cannot change parent or branch");
         }
 
-        UnitTreeRules.RejectAssignedParent(oldUnit.Id, command.Unit.Parent, unitsContext.Get());
+        if (command.Unit.Parent != oldUnit.Parent)
+        {
+            UnitTreeRules.RejectAssignedParent(oldUnit.Id, command.Unit.Parent, unitsContext.Get());
+        }
 
         await unitsContext.Update(
             command.UnitId,

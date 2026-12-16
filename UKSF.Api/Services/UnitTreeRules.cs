@@ -14,9 +14,7 @@ public static class UnitTreeRules
     public static void RejectAssignedParent(string unitId, string parentId, IEnumerable<DomainUnit> units)
     {
         var all = (units ?? []).ToList();
-        var current = string.IsNullOrEmpty(unitId) ? null : all.FirstOrDefault(x => x.Id == unitId);
-        var keepingRoot = current is not null && IsRoot(current) && parentId == current.Parent;
-        if (string.IsNullOrEmpty(parentId) || (!keepingRoot && all.All(x => x.Id != parentId)))
+        if (string.IsNullOrEmpty(parentId) || all.All(x => x.Id != parentId))
         {
             throw new BadRequestException("Unit not found");
         }
