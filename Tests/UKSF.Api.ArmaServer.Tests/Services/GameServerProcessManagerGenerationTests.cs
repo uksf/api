@@ -9,6 +9,7 @@ using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Processes;
 using Xunit;
 using UKSF.Api.ArmaServer.Tests;
@@ -37,6 +38,32 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
             ProcessStartedAt = _processStart,
             Status = status ?? new GameServerStatus { Running = true }
         };
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SingleServerCommand_RejectsAReplacementProcess(bool kill, bool headless)
+    {
+        var requested = Server();
+        var current = Server();
+        if (headless)
+        {
+            current.HeadlessClients = [new TrackedProcess(123, _processStart)];
+        }
+        else
+        {
+            requested.ProcessStartedAt = _processStart.AddMinutes(-1);
+        }
+
+        _servers.Add(current);
+        var command = () => kill ? _sut.KillServerAsync(requested, true) : _sut.StopServerAsync(requested);
+
+        await command.Should().ThrowAsync<BadRequestException>().WithMessage("*process*changed*");
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
+        _mockHttpClientFactory.Verify(x => x.CreateClient(It.IsAny<string>()), Times.Never);
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
+    }
 
     [Fact]
     public async Task Monitor_WhenTheRecordMovedToANewProcessAfterTheSnapshot_LeavesTheNewProcessAlone()
