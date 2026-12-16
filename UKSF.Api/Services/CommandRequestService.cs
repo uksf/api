@@ -2,6 +2,7 @@ using AvsAnLib;
 using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
@@ -15,6 +16,8 @@ public interface ICommandRequestService
     Task ArchiveRequest(string id);
     Task SetRequestReviewState(DomainCommandRequest request, string reviewerId, ReviewState newState);
     Task SetRequestOverride(DomainCommandRequest request, ReviewState newState, string actorId);
+    Task CommitOverride(DomainCommandRequest request, ReviewState newState, string actorId);
+    Task CommitReview(DomainCommandRequest request, string reviewerId, ReviewState newState);
     Task ClearRequestOverride(DomainCommandRequest request);
     ReviewState GetReviewState(string id, string reviewer);
     bool IsRequestApproved(string id);
@@ -93,8 +96,9 @@ public class CommandRequestService(
         }
 
         await commandRequestContext.Add(request);
+        var because = ReasonVisibility.IsRestricted(request.Type) ? "" : $" because '{request.Reason}'";
         logger.LogAudit(
-            $"{request.Type} request created for {request.DisplayRecipient} from {FormatIfDate(request.DisplayFrom)} to {FormatIfDate(request.DisplayValue)} because '{request.Reason}'"
+            $"{request.Type} request created for {request.DisplayRecipient} from {FormatIfDate(request.DisplayFrom)} to {FormatIfDate(request.DisplayValue)}{because}"
         );
 
         var selfRequest = request.DisplayRequester == request.DisplayRecipient;
@@ -136,6 +140,56 @@ public class CommandRequestService(
             request.Id,
             Builders<DomainCommandRequest>.Update.Set(x => x.OverriddenState, newState).Set(x => x.OverriddenBy, actorId)
         );
+    }
+
+    public async Task CommitOverride(DomainCommandRequest request, ReviewState newState, string actorId)
+    {
+        var update = Builders<DomainCommandRequest>.Update.Set(x => x.OverriddenState, newState).Set(x => x.OverriddenBy, actorId);
+        if (Resolves(request.Reviews, newState, out var outcome))
+        {
+            update = update.Set(x => x.Outcome, outcome);
+        }
+
+        await RequireOpen(request.Id, update);
+    }
+
+    public async Task CommitReview(DomainCommandRequest request, string reviewerId, ReviewState newState)
+    {
+        var reviews = new Dictionary<string, ReviewState>(request.Reviews) { [reviewerId] = newState };
+        var update = Builders<DomainCommandRequest>.Update.Set($"reviews.{reviewerId}", newState);
+        if (Resolves(reviews, request.OverriddenState, out var outcome))
+        {
+            update = update.Set(x => x.Outcome, outcome);
+        }
+
+        await RequireOpen(request.Id, update);
+    }
+
+    private async Task RequireOpen(string id, UpdateDefinition<DomainCommandRequest> update)
+    {
+        if (!await commandRequestContext.FindAndUpdate(x => x.Id == id && x.Outcome == null, update))
+        {
+            throw new BadRequestException("This request has already been resolved");
+        }
+    }
+
+    private bool Resolves(Dictionary<string, ReviewState> reviews, ReviewState? overridden, out ReviewState outcome)
+    {
+        var projected = new DomainCommandRequest { Reviews = reviews, OverriddenState = overridden };
+        if (IsRequestApproved(projected))
+        {
+            outcome = ReviewState.Approved;
+            return true;
+        }
+
+        if (IsRequestRejected(projected))
+        {
+            outcome = ReviewState.Rejected;
+            return true;
+        }
+
+        outcome = default;
+        return false;
     }
 
     public async Task ClearRequestOverride(DomainCommandRequest request)

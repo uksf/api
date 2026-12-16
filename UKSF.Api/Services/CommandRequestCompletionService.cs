@@ -13,6 +13,7 @@ namespace UKSF.Api.Services;
 
 public interface ICommandRequestCompletionService
 {
+    Task ApplyCommitted(string id);
     Task Resolve(string id);
 }
 
@@ -33,6 +34,25 @@ public partial class CommandRequestCompletionService(
     IMedicAttachmentService medicAttachmentService
 ) : ICommandRequestCompletionService
 {
+    public async Task ApplyCommitted(string id)
+    {
+        var request = commandRequestContext.GetSingle(id);
+        if (request?.Outcome != null)
+        {
+            try
+            {
+                await Apply(request, request.Outcome == ReviewState.Approved);
+            }
+            catch
+            {
+                await commandRequestContext.Update(id, Builders<DomainCommandRequest>.Update.Unset(x => x.Outcome));
+                throw;
+            }
+        }
+
+        await commandRequestsHub.Clients.All.ReceiveRequestUpdate();
+    }
+
     public async Task Resolve(string id)
     {
         var approved = commandRequestService.IsRequestApproved(id);
@@ -217,7 +237,9 @@ public partial class CommandRequestCompletionService(
         var isLoa = request.Type == CommandRequestType.Loa;
         var displayFrom = isLoa ? FormatDate(request.DisplayFrom) : request.DisplayFrom;
         var displayValue = isLoa ? FormatDate(request.DisplayValue) : request.DisplayValue;
-        var reasonClause = approved && !string.IsNullOrEmpty(request.Reason) ? $" because '{request.Reason}'" : string.Empty;
+        var reasonClause = approved && !string.IsNullOrEmpty(request.Reason) && !ReasonVisibility.IsRestricted(request.Type)
+            ? $" because '{request.Reason}'"
+            : string.Empty;
         await commandRequestService.ArchiveRequest(request.Id);
         logger.LogAudit($"{request.Type} request {verbClause} for {request.DisplayRecipient} from {displayFrom} to {displayValue}{reasonClause}");
     }

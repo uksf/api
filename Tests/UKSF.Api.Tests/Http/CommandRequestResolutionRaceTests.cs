@@ -148,10 +148,16 @@ public sealed class CommandRequestResolutionRaceTests : IAsyncLifetime
             archived.Reviews[_voter].Should().Be(ReviewState.Approved);
         }
 
-        var winner = archived.OverriddenBy ?? _voter;
-        var winnerName = winner == _approver ? "Approver.A" :
-            winner == _blocker               ? "Blocker.B" : "Voter.V";
-        _notifications.Added.Should().OnlyContain(x => x.Actor == winnerName);
+        if (archived.OverriddenBy is null)
+        {
+            _notifications.Added.Should().BeEmpty();
+        }
+        else
+        {
+            var winnerName = archived.OverriddenBy == _approver ? "Approver.A" : "Blocker.B";
+            _notifications.Added.Should().OnlyContain(x => x.Actor == winnerName);
+        }
+
         (await _host.Database.GetCollection<DomainCommandRequest>("commandRequests").CountDocumentsAsync(x => x.Id == requestId)).Should().Be(0);
     }
 

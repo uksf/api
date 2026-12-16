@@ -116,7 +116,7 @@ public sealed class CommandRequestsActiveAccessTests : IAsyncLifetime
                                   .PatchAsJsonAsync($"/commandrequests/{_requestId}", new { reviewState = (int)ReviewState.Approved, overriden = true });
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        _requests.Verify(x => x.SetRequestOverride(It.IsAny<DomainCommandRequest>(), It.IsAny<ReviewState>(), It.IsAny<string>()), Times.Never);
+        _requests.Verify(x => x.CommitOverride(It.IsAny<DomainCommandRequest>(), It.IsAny<ReviewState>(), It.IsAny<string>()), Times.Never);
         _requests.Verify(x => x.SetRequestReviewState(It.IsAny<DomainCommandRequest>(), It.IsAny<string>(), It.IsAny<ReviewState>()), Times.Never);
     }
 
@@ -127,6 +127,6 @@ public sealed class CommandRequestsActiveAccessTests : IAsyncLifetime
                                   .PatchAsJsonAsync($"/commandrequests/{_requestId}", new { reviewState = (int)ReviewState.Approved, overriden = true });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
-        _requests.Verify(x => x.SetRequestOverride(It.Is<DomainCommandRequest>(r => r.Id == _requestId), ReviewState.Approved, _personnelId), Times.Once);
+        _requests.Verify(x => x.CommitOverride(It.Is<DomainCommandRequest>(r => r.Id == _requestId), ReviewState.Approved, _personnelId), Times.Once);
     }
 }
