@@ -8,6 +8,7 @@ using EphemeralMongo;
 using FluentAssertions;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using MongoDB.Driver.Core.Events;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -38,7 +39,9 @@ public sealed partial class DevRunRecordMongoTests : IDisposable
 
     public DevRunRecordMongoTests()
     {
-        var database = new MongoClient(_runner.ConnectionString).GetDatabase($"devruns-{ObjectId.GenerateNewId()}");
+        var settings = MongoClientSettings.FromConnectionString(_runner.ConnectionString);
+        settings.ClusterConfigurator = cluster => cluster.Subscribe<CommandSucceededEvent>(OnCommandSucceeded);
+        var database = new MongoClient(settings).GetDatabase($"devruns-{ObjectId.GenerateNewId()}");
         _stored = new DevRunsContext(new MongoCollectionFactory(database), Mock.Of<IEventBus>(), database);
         _context.Setup(x => x.Add(It.IsAny<DomainDevRun>())).Returns<DomainDevRun>(record => _stored.Add(record));
         _context.Setup(x => x.FindFirst(It.IsAny<Expression<Func<DomainDevRun, bool>>>(), null))
