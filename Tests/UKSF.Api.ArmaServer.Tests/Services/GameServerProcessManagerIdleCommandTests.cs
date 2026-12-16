@@ -1,4 +1,8 @@
+using System;
 using System.Collections.Generic;
+using UKSF.Api.ArmaServer.Controllers;
+using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core.Exceptions;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
@@ -50,13 +54,91 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
         idle.Should().Be("[\"shutdown\",\"idle\"]");
 
         _handler.Posts.Clear();
-        server.Status.StopPhase = StopPhase.None;
-        server.Status.StopRequestedAt = null;
-        server.Status.StopPhaseEnteredAt = null;
 
         await _sut.StopServerAsync(server);
 
         _handler.Posts.Should().ContainSingle().Which.Should().Be("[\"shutdown\"]");
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task IdleDeliveryWithoutAcknowledgement_StillPublishesJoiningPlayers()
+    {
+        var server = RunningServer();
+        _servers.Add(server);
+        await _sut.StopIfIdleAsync(server.Id);
+        await _sut.HandleServerStatusAsync(server.ApiPort, new() { ["players"] = new List<object> { "Ada" } });
+        await _sut.CheckServer(server);
+
+        _handler.Posts.Should().Equal("[\"shutdown\",\"idle\"]");
+        server.Status.StopPhase.Should().Be(StopPhase.None);
+        server.Status.StopRequestedAt.Should().BeNull();
+        _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.Is<GameServerUpdate>(u => u.Server.Status.Players.Contains("Ada"))), Times.Once);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task IdleAcknowledgement_StartsStoppingOnce()
+    {
+        var server = RunningServer();
+        _servers.Add(server);
+        await _sut.StopIfIdleAsync(server.Id);
+        server.Status.StopPhase.Should().Be(StopPhase.None);
+        await _sut.HandleStopEndingAsync(server.ApiPort);
+        await _sut.HandleStopEndingAsync(server.ApiPort);
+        server.Status.StopPhase.Should().Be(StopPhase.Ending);
+        server.Status.StopPhaseEnteredAt.Should().NotBeNull();
+        _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Once);
+        _handler.Posts.Should().Equal("[\"shutdown\",\"idle\"]");
+    }
+
+    private GameServersController Controller(DomainGameServer requested)
+    {
+        var servers = new Mock<IGameServersService>();
+        servers.Setup(x => x.GetServer(requested.Id)).Returns(requested);
+        return new GameServersController(
+            servers.Object,
+            _sut,
+            _mockMissionsService.Object,
+            _mockRptLogService.Object,
+            _mockLogger.Object,
+            null,
+            null,
+            _mockMissionFileAo.Object
+        );
+    }
+
+    [Fact]
+    public async Task OperatorAfterRestart_CanResendUnacknowledgedStopWithoutResettingTimer()
+    {
+        var server = RunningServer();
+        _servers.Add(server);
+        var requested = DateTime.UtcNow.AddMinutes(-5);
+        server.Status.StopPhase = StopPhase.Ending;
+        server.Status.StopRequestedAt = requested;
+        await _sut.CheckServer(server);
+        _handler.Posts.Should().BeEmpty();
+        await Controller(server).StopServer(server.Id);
+        _handler.Posts.Should().Equal("[\"shutdown\"]");
+        server.Status.StopRequestedAt.Should().Be(requested);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(StopPhase.Ending, true)]
+    [InlineData(StopPhase.Saving, true)]
+    [InlineData(StopPhase.Ending, false)]
+    public async Task OperatorCannotResendToAcknowledgedOrReplacedProcess(StopPhase phase, bool acknowledged)
+    {
+        var server = RunningServer();
+        server.Status.StopPhase = phase;
+        if (acknowledged) server.Status.StopPhaseEnteredAt = DateTime.UtcNow;
+        var current = RunningServer();
+        current.ProcessId++;
+        _servers.Add(acknowledged ? server : current);
+        var stop = () => Controller(server).StopServer(server.Id);
+        await stop.Should().ThrowAsync<BadRequestException>();
+        _handler.Posts.Should().BeEmpty();
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 
@@ -68,6 +150,8 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
         await _sut.StopIfIdleAsync(server.Id);
         _handler.Posts.Should().ContainSingle().Which.Should().Be("[\"shutdown\",\"idle\"]");
 
+        server.Status.StopPhase = StopPhase.Ending;
+        server.Status.StopRequestedAt = DateTime.UtcNow.AddMinutes(-5);
         var restarted = new GameServerProcessManagerIdleCommandTests();
         restarted._servers.Add(server);
         await restarted._sut.CheckServer(server);
