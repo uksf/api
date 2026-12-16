@@ -149,7 +149,7 @@ public sealed class GameServerNightlyIdleStopMongoTests : GameServerMongoHarness
         processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.ProcessId.Should().Be(process.Id);
-        stored.Status.StopPhase.Should().Be(StopPhase.Ending);
+        stored.Status.StopPhase.Should().Be(StopPhase.None);
     }
 
     private IHttpClientFactory Http()

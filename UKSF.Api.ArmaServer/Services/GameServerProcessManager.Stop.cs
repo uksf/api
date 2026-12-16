@@ -57,12 +57,12 @@ public partial class GameServerProcessManager
         }
 
         logger.LogInfo($"Requested shutdown for idle server '{server.Name}'");
-        await BeginGracefulStopAsync(server, SqfIdleShutdownCommandEnvelope);
+        await SendShutdownCommandAsync(server, SqfIdleShutdownCommandEnvelope);
     }
 
     private async Task StopCurrentServerAsync(DomainGameServer current)
     {
-        if (StopPhaseWatchdog.Rank(current.Status.StopPhase) > 0 && !ShutdownUnacknowledged(current.Status))
+        if (StopPhaseWatchdog.ShutdownAcknowledged(current.Status))
         {
             logger.LogWarning($"Ignoring stop for '{current.Name}': it is already stopping in phase {current.Status.StopPhase}");
             return;
@@ -74,11 +74,6 @@ public partial class GameServerProcessManager
             return;
         }
 
-        await BeginGracefulStopAsync(current, SqfShutdownCommandEnvelope);
-    }
-
-    private async Task BeginGracefulStopAsync(DomainGameServer current, string command)
-    {
         if (current.Status.StopPhase == StopPhase.None)
         {
             current.Status.StopPhase = StopPhase.Ending;
@@ -88,15 +83,18 @@ public partial class GameServerProcessManager
             await gameServersContext.Update(current.Id, GameServerUpdates.StopState(current.Status));
         }
 
-        await SendShutdownCommandAsync(current, command);
+        await SendOperatorStopAsync(current);
         await PushServerUpdateAsync(current);
     }
 
-    private static bool ShutdownUnacknowledged(GameServerStatus status) => status.StopPhase == StopPhase.Ending && status.StopPhaseEnteredAt is null;
+    private Task SendOperatorStopAsync(DomainGameServer server)
+    {
+        _shutdownRequests[server.Id] = (server.ServerProcess, DateTime.UtcNow);
+        return SendShutdownCommandAsync(server, SqfShutdownCommandEnvelope);
+    }
 
     private async Task SendShutdownCommandAsync(DomainGameServer server, string command)
     {
-        _shutdownRequests[server.Id] = (server.ServerProcess, command, DateTime.UtcNow);
         if (OwnedProcesses.Probe(server.ServerProcess) != OwnedProcessState.Matches)
         {
             logger.LogWarning($"Not sending shutdown for '{server.Name}': the server process this API launched is no longer running");

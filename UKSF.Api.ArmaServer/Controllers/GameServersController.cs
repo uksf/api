@@ -108,7 +108,7 @@ public class GameServersController(
             throw new BadRequestException("Server is not running. This shouldn't happen so please contact an admin");
         }
 
-        if (gameServer.Status.StopPhase != StopPhase.None)
+        if (StopPhaseWatchdog.ShutdownAcknowledged(gameServer.Status))
         {
             throw new BadRequestException("Server is already stopping. A second stop would interrupt the shutdown in progress");
         }

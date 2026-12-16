@@ -119,7 +119,7 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
         storedStalled.Status.StopPhase.Should().Be(StopPhase.Saving);
         var storedIdle = await Stored.Find(x => x.Id == idle.Id).SingleAsync();
         storedIdle.ProcessId.Should().Be(process.Id);
-        storedIdle.Status.StopPhase.Should().Be(StopPhase.Ending);
+        storedIdle.Status.StopPhase.Should().Be(StopPhase.None);
     }
 
     private IHttpClientFactory Http()

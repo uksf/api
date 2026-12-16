@@ -30,7 +30,7 @@ public partial class GameServerProcessManager(
 ) : IGameServerProcessManager
 {
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _serverLocks = new();
-    private readonly ConcurrentDictionary<string, (TrackedProcess Process, string Command, DateTime SentAt)> _shutdownRequests = new();
+    private readonly ConcurrentDictionary<string, (TrackedProcess Process, DateTime SentAt)> _shutdownRequests = new();
     private readonly ConcurrentDictionary<string, bool> _watchdogWarned = new();
     private readonly ConcurrentDictionary<string, bool> _orphanWarned = new();
     private readonly Lock _monitorLock = new();

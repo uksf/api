@@ -101,7 +101,7 @@ public sealed class GameServerNightlyPollDecisionMongoTests : GameServerMongoHar
         outcome.Posts[0].Body.Should().Be("[\"shutdown\",\"idle\"]");
         outcome.Killed.Should().BeFalse();
         outcome.Stored.ProcessId.Should().Be(outcome.ProcessId);
-        outcome.Stored.Status.StopPhase.Should().Be(StopPhase.Ending);
+        outcome.Stored.Status.StopPhase.Should().Be(StopPhase.None);
     }
 
     private async Task<Outcome> Decide(

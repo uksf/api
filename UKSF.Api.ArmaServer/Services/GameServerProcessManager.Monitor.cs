@@ -142,13 +142,13 @@ public partial class GameServerProcessManager
             logger.LogWarning($"'{server.Name}' has not finished stopping (phase {server.Status.StopPhase}). Kill it from the servers page if it is stuck");
         }
 
-        if (ShutdownUnacknowledged(server.Status) &&
+        if (StopPhaseWatchdog.ShutdownUnacknowledged(server.Status) &&
             _shutdownRequests.TryGetValue(server.Id, out var request) &&
             request.Process == server.ServerProcess &&
             now - request.SentAt > ShutdownResendInterval)
         {
             logger.LogWarning($"'{server.Name}' has not acknowledged shutdown, sending it again");
-            await SendShutdownCommandAsync(server, request.Command);
+            await SendOperatorStopAsync(server);
         }
     }
 
