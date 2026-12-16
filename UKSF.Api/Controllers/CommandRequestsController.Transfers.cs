@@ -12,8 +12,9 @@ public partial class CommandRequestsController
 {
     [HttpPost("Create/unitremoval")]
     [Permissions(Permissions.Command)]
-    public async Task CreateRequestUnitRemoval([FromBody] DomainCommandRequest request)
+    public async Task CreateRequestUnitRemoval([FromBody] CreateCommandRequest input)
     {
+        var request = input.ToRequest();
         var removeUnit = unitsContext.GetSingle(request.Value);
         if (removeUnit.Branch == UnitBranch.Combat)
         {
@@ -34,8 +35,9 @@ public partial class CommandRequestsController
 
     [HttpPost("Create/transfer")]
     [Permissions(Permissions.Command)]
-    public async Task CreateRequestTransfer([FromBody] DomainCommandRequest request)
+    public async Task CreateRequestTransfer([FromBody] CreateCommandRequest input)
     {
+        var request = input.ToRequest();
         var toUnit = unitsContext.GetSingle(request.Value);
         request.Requester = httpContextService.GetUserId();
         request.DisplayValue = toUnit.Name;
@@ -76,8 +78,9 @@ public partial class CommandRequestsController
 
     [HttpPost("Create/reinstate")]
     [Permissions(Permissions.Command, Permissions.Recruiter, Permissions.Nco)]
-    public async Task CreateRequestReinstateMember([FromBody] DomainCommandRequest request)
+    public async Task CreateRequestReinstateMember([FromBody] CreateCommandRequest input)
     {
+        var request = input.ToRequest();
         request.Requester = httpContextService.GetUserId();
         request.DisplayValue = "Member";
         request.DisplayFrom = "Discharged";
