@@ -12,6 +12,7 @@ public interface IBuildsContext : IMongoContext<DomainModpackBuild>, ICachedMong
 {
     Task<bool> Update(DomainModpackBuild build, ModpackBuildStep buildStep);
     Task Update(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition);
+    Task<bool> TryUpdateOpen(string id, UpdateDefinition<DomainModpackBuild> update);
     Task<bool> TryFinish(string id, ModpackBuildResult result, DateTime end);
 }
 
@@ -37,20 +38,41 @@ public class BuildsContext(IMongoCollectionFactory mongoCollectionFactory, IEven
         return true;
     }
 
-    public async Task<bool> TryFinish(string id, ModpackBuildResult result, DateTime end)
+    public Task<bool> TryUpdateOpen(string id, UpdateDefinition<DomainModpackBuild> update)
     {
-        var updated = await FindAndUpdate(
+        return CommitOpen(id, OpenFilter(id), update);
+    }
+
+    public Task<bool> TryFinish(string id, ModpackBuildResult result, DateTime end)
+    {
+        return CommitOpen(
+            id,
             FinishFilter(id),
             Builders<DomainModpackBuild>.Update.Set(x => x.Running, false).Set(x => x.Finished, true).Set(x => x.BuildResult, result).Set(x => x.EndTime, end)
         );
-        if (updated is null)
+    }
+
+    private async Task<bool> CommitOpen(string id, FilterDefinition<DomainModpackBuild> filter, UpdateDefinition<DomainModpackBuild> update)
+    {
+        if (await FindAndUpdate(filter, update) is null)
         {
             return false;
         }
 
         RefreshUpdated(id);
-        DataEvent(EventType.Update, new ModpackBuildEventData(Snapshot(GetSingle(id) ?? updated)));
+        var committed = GetSingle(id);
+        if (committed is null)
+        {
+            return true;
+        }
+
+        DataEvent(EventType.Update, new ModpackBuildEventData(Snapshot(committed)));
         return true;
+    }
+
+    private static FilterDefinition<DomainModpackBuild> OpenFilter(string id)
+    {
+        return Builders<DomainModpackBuild>.Filter.Eq(x => x.Id, id) & Builders<DomainModpackBuild>.Filter.Ne(x => x.Finished, true);
     }
 
     private static FilterDefinition<DomainModpackBuild> FinishFilter(string id)
@@ -74,10 +96,9 @@ public class BuildsContext(IMongoCollectionFactory mongoCollectionFactory, IEven
         return Builders<DomainModpackBuild>.Filter.Eq(x => x.Id, id) & matches & open;
     }
 
-    public async Task Update(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition)
+    public Task Update(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition)
     {
-        await base.Update(build.Id, updateDefinition);
-        DataEvent(EventType.Update, new ModpackBuildEventData(Snapshot(GetSingle(build.Id) ?? build)));
+        return TryUpdateOpen(build.Id, updateDefinition);
     }
 
     private static DomainModpackBuild Snapshot(DomainModpackBuild source) =>

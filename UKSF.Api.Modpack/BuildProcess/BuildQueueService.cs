@@ -114,7 +114,10 @@ public class BuildQueueService : IBuildQueueService
     {
         await foreach (var build in _channel.Reader.ReadAllAsync())
         {
-            _queuedBuilds.TryRemove(build.Id, out _);
+            if (!_queuedBuilds.TryRemove(build.Id, out _))
+            {
+                continue;
+            }
 
             CancellationTokenSource cancellationTokenSource = new();
             _cancellationTokenSources.TryAdd(build.Id, cancellationTokenSource);

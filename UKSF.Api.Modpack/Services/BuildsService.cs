@@ -166,27 +166,23 @@ public class BuildsService(
         return rebuild;
     }
 
-    public async Task SetBuildRunning(DomainModpackBuild build)
-    {
-        build.Running = true;
-        build.StartTime = DateTime.UtcNow;
-        await buildsContext.Update(build, Builders<DomainModpackBuild>.Update.Set(x => x.Running, true).Set(x => x.StartTime, DateTime.UtcNow));
-    }
+    public Task SetBuildRunning(DomainModpackBuild build) => BuildWrite.Start(buildsContext, build);
 
-    public async Task SucceedBuild(DomainModpackBuild build)
-    {
-        await FinishBuild(build, build.Steps.Any(x => x.BuildResult == ModpackBuildResult.Warning) ? ModpackBuildResult.Warning : ModpackBuildResult.Success);
-    }
+    public Task SucceedBuild(DomainModpackBuild build) =>
+        BuildWrite.Finish(
+            buildsContext,
+            build,
+            build.Steps.Any(x => x.BuildResult == ModpackBuildResult.Warning) ? ModpackBuildResult.Warning : ModpackBuildResult.Success
+        );
 
-    public async Task FailBuild(DomainModpackBuild build)
-    {
-        await FinishBuild(build, ModpackBuildResult.Failed);
-    }
+    public Task FailBuild(DomainModpackBuild build) => BuildWrite.Finish(buildsContext, build, ModpackBuildResult.Failed);
 
-    public async Task CancelBuild(DomainModpackBuild build)
-    {
-        await FinishBuild(build, build.Steps.Any(x => x.BuildResult == ModpackBuildResult.Warning) ? ModpackBuildResult.Warning : ModpackBuildResult.Cancelled);
-    }
+    public Task CancelBuild(DomainModpackBuild build) =>
+        BuildWrite.Finish(
+            buildsContext,
+            build,
+            build.Steps.Any(x => x.BuildResult == ModpackBuildResult.Warning) ? ModpackBuildResult.Warning : ModpackBuildResult.Cancelled
+        );
 
     public async Task<int> CancelInterruptedBuilds()
     {
@@ -245,20 +241,7 @@ public class BuildsService(
         }
     }
 
-    private async Task<bool> FinishBuild(DomainModpackBuild build, ModpackBuildResult result)
-    {
-        var end = DateTime.UtcNow;
-        if (!await buildsContext.TryFinish(build.Id, result, end))
-        {
-            return false;
-        }
-
-        build.Running = false;
-        build.Finished = true;
-        build.BuildResult = result;
-        build.EndTime = end;
-        return true;
-    }
+    private Task<bool> FinishBuild(DomainModpackBuild build, ModpackBuildResult result) => BuildWrite.TryFinish(buildsContext, build, result);
 
     private static void SetEnvironmentVariables(DomainModpackBuild build, DomainModpackBuild previousBuild, NewBuild newBuild = null)
     {

@@ -51,7 +51,11 @@ public sealed class StepCommitBoundaryRaceTests : IDisposable
         var build = await Seed(context, running: false);
         gate.BuildId = build.Id;
 
-        await Service(context, _logger.Object).SucceedBuild(build);
+        try
+        {
+            await Service(context, _logger.Object).SucceedBuild(build);
+        }
+        catch (BuildOwnershipLost error) when (error.BuildId == build.Id) { }
 
         var step = await StoredStep(build.Id);
         var running = Flag(step, "running", "Running");

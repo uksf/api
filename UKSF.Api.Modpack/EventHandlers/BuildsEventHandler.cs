@@ -14,6 +14,9 @@ public interface IBuildsEventHandler : IEventHandler;
 
 public class BuildsEventHandler(IEventBus eventBus, IHubContext<ModpackHub, IModpackClient> hub, IUksfLogger logger) : IBuildsEventHandler
 {
+    private readonly Dictionary<string, int> _phase = [];
+    private readonly Dictionary<string, long> _stepRevision = [];
+
     public void EarlyInit() { }
 
     public void Init()
@@ -29,7 +32,7 @@ public class BuildsEventHandler(IEventBus eventBus, IHubContext<ModpackHub, IMod
             return;
         }
 
-        if (eventModel.EventType == EventType.Update)
+        if (eventModel.EventType == EventType.Update && AcceptStep(data.BuildId, data.BuildStep))
         {
             await hub.Clients.Group(data.BuildId).ReceiveBuildStep(data.BuildStep);
         }
@@ -43,6 +46,11 @@ public class BuildsEventHandler(IEventBus eventBus, IHubContext<ModpackHub, IMod
         }
 
         var summary = ModpackBuildSummary.From(data.Build);
+        if (!AcceptBuild(summary))
+        {
+            return;
+        }
+
         if (data.Build.Environment == GameEnvironment.Development)
         {
             await hub.Clients.All.ReceiveBuild(summary);
@@ -50,6 +58,44 @@ public class BuildsEventHandler(IEventBus eventBus, IHubContext<ModpackHub, IMod
         else
         {
             await hub.Clients.All.ReceiveReleaseCandidateBuild(summary);
+        }
+    }
+
+    private bool AcceptStep(string buildId, ModpackBuildStep step)
+    {
+        lock (_stepRevision)
+        {
+            var key = $"{buildId}:{step.Index}";
+            _stepRevision.TryGetValue(key, out var known);
+            var incoming = step.Revision;
+            if (incoming <= 0 ? known > 0 : known > 0 && incoming < known)
+            {
+                return false;
+            }
+
+            if (incoming > known)
+            {
+                _stepRevision[key] = incoming;
+            }
+
+            return true;
+        }
+    }
+
+    private bool AcceptBuild(ModpackBuildSummary summary)
+    {
+        lock (_phase)
+        {
+            _phase.TryGetValue(summary.Id, out var known);
+            var incoming = summary.Finished ? 2 :
+                summary.Running             ? 1 : 0;
+            if (incoming < known)
+            {
+                return false;
+            }
+
+            _phase[summary.Id] = incoming;
+            return true;
         }
     }
 }
