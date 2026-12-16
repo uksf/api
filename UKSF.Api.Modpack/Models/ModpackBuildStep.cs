@@ -18,4 +18,17 @@ public class ModpackBuildStep
     public string Name { get; set; }
     public bool Running { get; set; }
     public DateTime StartTime { get; set; } = DateTime.ParseExact("20000101", "yyyyMMdd", CultureInfo.InvariantCulture);
+
+    public ModpackBuildStep Copy() =>
+        new(Name)
+        {
+            Index = Index,
+            Revision = Revision,
+            Running = Running,
+            Finished = Finished,
+            BuildResult = BuildResult,
+            StartTime = StartTime,
+            EndTime = EndTime,
+            Logs = Logs.Select(item => new ModpackBuildStepLogItem { Text = item.Text, Colour = item.Colour }).ToList()
+        };
 }

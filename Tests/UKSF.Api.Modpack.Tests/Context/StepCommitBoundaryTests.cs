@@ -16,6 +16,7 @@ using UKSF.Api.Core.Services;
 using UKSF.Api.Modpack.Context;
 using UKSF.Api.Modpack.EventHandlers;
 using UKSF.Api.Modpack.Models;
+using UKSF.Api.Modpack.Services;
 using UKSF.Api.Modpack.Signalr.Clients;
 using UKSF.Api.Modpack.Signalr.Hubs;
 using UKSF.Api.Tests.Common;
@@ -89,7 +90,7 @@ public sealed class StepCommitBoundaryTests : IDisposable
         await _database.GetCollection<BsonDocument>("modpackBuilds")
                        .UpdateOneAsync(
                            Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(stored.Id)),
-                           Builders<BsonDocument>.Update.Unset("steps.0.revision")
+                           Builders<BsonDocument>.Update.Unset("steps.0.revision").Unset("Steps.0.Revision")
                        );
         var step = Copy(stored.Steps[0]);
         step.Revision = 0;
@@ -97,6 +98,23 @@ public sealed class StepCommitBoundaryTests : IDisposable
         await _context.Update(Build(stored.Id, step), step);
         (await StoredText(stored.Id)).Should().Be("legacy accepted");
         (await StoredRevision(stored.Id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Interrupted_cleanup_cancels_the_step_that_won_the_revision()
+    {
+        var stored = await Seed(5, "base");
+        var winner = Copy(stored.Steps[0]);
+        winner.Logs = [new ModpackBuildStepLogItem { Text = "runner won" }];
+        await _context.Update(Build(stored.Id, winner), winner);
+        await InterruptedBuildCleanup.Cancel(_context, stored);
+        var storedStep = await StoredStep(stored.Id);
+        var logs = storedStep.TryGetValue("logs", out var camelLogs) ? camelLogs : storedStep["Logs"];
+        logs.AsBsonArray.Select(item => item.AsBsonDocument.TryGetValue("text", out var text) ? text.AsString : item.AsBsonDocument["Text"].AsString)
+            .Should()
+            .Contain("Build was interrupted");
+        var running = storedStep.TryGetValue("running", out var camelRunning) ? camelRunning : storedStep["Running"];
+        running.AsBoolean.Should().BeFalse();
     }
 
     private async Task<DomainModpackBuild> Seed(long revision, string text)
@@ -132,13 +150,16 @@ public sealed class StepCommitBoundaryTests : IDisposable
     private async Task<string> StoredText(string id)
     {
         var stored = await StoredStep(id);
-        return stored["logs"].AsBsonArray[0].AsBsonDocument["text"].AsString;
+        var logs = stored.TryGetValue("logs", out var camelLogs) ? camelLogs : stored["Logs"];
+        var item = logs.AsBsonArray[0].AsBsonDocument;
+        return item.TryGetValue("text", out var camelText) ? camelText.AsString : item["Text"].AsString;
     }
 
     private async Task<long> StoredRevision(string id)
     {
         var stored = await StoredStep(id);
-        return stored.TryGetValue("revision", out var revision) ? revision.ToInt64() : 0;
+        return stored.TryGetValue("revision", out var camel) ? camel.ToInt64() :
+            stored.TryGetValue("Revision", out var pascal)   ? pascal.ToInt64() : 0;
     }
 
     private async Task<BsonDocument> StoredStep(string id)
@@ -146,7 +167,8 @@ public sealed class StepCommitBoundaryTests : IDisposable
         var document = await _database.GetCollection<BsonDocument>("modpackBuilds")
                                       .Find(Builders<BsonDocument>.Filter.Eq("_id", ObjectId.Parse(id)))
                                       .FirstAsync();
-        return document["steps"].AsBsonArray[0].AsBsonDocument;
+        var steps = document.TryGetValue("steps", out var camelSteps) ? camelSteps : document["Steps"];
+        return steps.AsBsonArray[0].AsBsonDocument;
     }
 
     private sealed class HoldingBus : IEventBus
