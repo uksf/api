@@ -1,3 +1,4 @@
+using System.Threading;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MongoDB.Driver;
@@ -18,6 +19,8 @@ public class RanksController(
     IUksfLogger logger
 ) : ControllerBase
 {
+    private static readonly SemaphoreSlim OrderGate = new(1, 1);
+
     [HttpGet]
     [Authorize]
     public IEnumerable<DomainRank> GetRanks()
@@ -62,10 +65,19 @@ public class RanksController(
     [Permissions(Permissions.Admin)]
     public async Task AddRank([FromBody] DomainRank rank)
     {
-        EnsureUnique(rank);
-        rank.Order = ranksContext.Get().Count();
-        await ranksContext.Add(rank);
-        logger.LogAudit($"Rank added '{rank.Name}, {rank.Abbreviation}, {rank.TeamspeakGroup}'");
+        await OrderGate.WaitAsync();
+        try
+        {
+            EnsureUnique(rank);
+            var orders = ranksContext.Get().Select(x => x.Order).ToList();
+            rank.Order = orders.Count == 0 ? 0 : orders.Max() + 1;
+            await ranksContext.Add(rank);
+            logger.LogAudit($"Rank added '{rank.Name}, {rank.Abbreviation}, {rank.TeamspeakGroup}'");
+        }
+        finally
+        {
+            OrderGate.Release();
+        }
     }
 
     [HttpPatch]
@@ -97,25 +109,47 @@ public class RanksController(
     [Permissions(Permissions.Admin)]
     public async Task<IEnumerable<DomainRank>> DeleteRank([FromRoute] string id)
     {
-        var rank = ranksContext.GetSingle(x => x.Id == id);
-        logger.LogAudit($"Rank deleted '{rank.Name}'");
-        await ranksContext.Delete(id);
-        foreach (var account in accountContext.Get(x => x.Rank == rank.Name))
+        await OrderGate.WaitAsync();
+        try
         {
-            var notification = await assignmentService.UpdateUnitRankAndRole(
-                account.Id,
-                rankString: AssignmentService.RemoveFlag,
-                reason: $"the '{rank.Name}' rank was deleted"
-            );
-            notificationsService.Add(notification);
-        }
+            var rank = ranksContext.GetSingle(x => x.Id == id);
+            logger.LogAudit($"Rank deleted '{rank.Name}'");
+            await ranksContext.Delete(id);
+            await CompactOrders();
+            foreach (var account in accountContext.Get(x => x.Rank == rank.Name))
+            {
+                var notification = await assignmentService.UpdateUnitRankAndRole(
+                    account.Id,
+                    rankString: AssignmentService.RemoveFlag,
+                    reason: $"the '{rank.Name}' rank was deleted"
+                );
+                notificationsService.Add(notification);
+            }
 
-        return ranksContext.Get();
+            return ranksContext.Get();
+        }
+        finally
+        {
+            OrderGate.Release();
+        }
     }
 
     [HttpPost("order")]
     [Permissions(Permissions.Admin)]
     public async Task<IEnumerable<DomainRank>> UpdateOrder([FromBody] List<DomainRank> newRankOrder)
+    {
+        await OrderGate.WaitAsync();
+        try
+        {
+            return await WriteOrder(newRankOrder);
+        }
+        finally
+        {
+            OrderGate.Release();
+        }
+    }
+
+    private async Task<IEnumerable<DomainRank>> WriteOrder(List<DomainRank> newRankOrder)
     {
         var stored = ranksContext.Get().ToList();
         var ids = newRankOrder?.Select(x => x.Id).ToList() ?? [];
@@ -140,6 +174,18 @@ public class RanksController(
         }
 
         return ranksContext.Get();
+    }
+
+    private async Task CompactOrders()
+    {
+        var remaining = ranksContext.Get().OrderBy(x => x.Order).ThenBy(x => x.Name).ToList();
+        for (var index = 0; index < remaining.Count; index++)
+        {
+            if (remaining[index].Order != index)
+            {
+                await ranksContext.Update(remaining[index].Id, x => x.Order, index);
+            }
+        }
     }
 
     private void EnsureUnique(DomainRank rank)
