@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using UKSF.Api.Core.Configuration;
+using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.Extensions;
 
@@ -78,14 +79,21 @@ public static class AuthExtensions
                                     context.Response.StatusCode = 401;
                                     return Task.CompletedTask;
                                 },
-                                OnTicketReceived = context =>
+                                OnTicketReceived = async context =>
                                 {
-                                    var idParts = context.Principal?.Claims
-                                                         .First(claim => claim.Type == "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier")
-                                                         .Value.Split('/');
-                                    var id = idParts?[^1];
-                                    context.ReturnUri = $"{context.ReturnUri}?id={id}";
-                                    return Task.CompletedTask;
+                                    var id = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value.Split('/')[^1];
+                                    if (id == null || id.Length != 17 || id.Any(x => x < '0' || x > '9'))
+                                    {
+                                        context.Fail("Steam identity is invalid");
+                                        return;
+                                    }
+
+                                    var codes = context.HttpContext.RequestServices.GetRequiredService<IConfirmationCodeService>();
+                                    var code = await codes.CreateConfirmationCode(id);
+                                    context.ReturnUri = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+                                        context.ReturnUri,
+                                        new Dictionary<string, string> { ["validation"] = code, ["steamid"] = id }
+                                    );
                                 }
                             };
                         }

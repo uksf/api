@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
@@ -33,6 +34,12 @@ public class AccountDeploymentsController(IMongoDatabase database, IAccountConte
     [HttpGet]
     public async Task<DeploymentRecord> GetDeployments([FromRoute] string id)
     {
+        if (!ObjectId.TryParse(id, out var accountId))
+        {
+            throw new BadRequestException("Invalid account ID");
+        }
+
+        id = accountId.ToString();
         if (httpContextService.GetUserId() != id && !httpContextService.UserHasPermission(Permissions.Command))
         {
             throw new AccessDeniedException();

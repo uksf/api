@@ -6,6 +6,7 @@ using Moq;
 using UKSF.Api.Commands;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Services;
 using Xunit;
 
 namespace UKSF.Api.Tests.Http;
@@ -18,7 +19,12 @@ public sealed class AccountQualificationsReadTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _host = await ApiHost.Start(services => ApiHost.Replace(services, new Mock<IQualificationsUpdateCommand>().Object));
+        _host = await ApiHost.Start(services =>
+            {
+                ApiHost.Replace(services, new Mock<IQualificationsUpdateCommand>().Object);
+                ApiHost.Replace(services, new Mock<IDisplayNameService>().Object);
+            }
+        );
         await _host.Database.GetCollection<DomainAccount>("accounts")
                    .InsertManyAsync(
                        [
@@ -58,6 +64,20 @@ public sealed class AccountQualificationsReadTests : IAsyncLifetime
         var response = await _host.As(_unqualified, Permissions.Member).GetAsync($"/accounts/{_engineer}/qualifications");
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task Ids_are_canonicalized_and_malformed_ids_rejected()
+    {
+        var self = _host.As(_engineer, Permissions.Member);
+        var upper = await self.GetAsync($"/accounts/{_engineer.ToUpperInvariant()}/qualifications");
+        upper.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await upper.Content.ReadAsStringAsync()).Should().Be("""{"engineer":true,"medic":false}""");
+        (await self.GetAsync($"/accounts/{_unqualified.ToUpperInvariant()}/qualifications")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        _host.ClearCommands();
+        var command = _host.As(_engineer, Permissions.Member, Permissions.Command);
+        (await command.GetAsync("/accounts/invalid/qualifications")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        _host.CommandCount("find", "accounts").Should().Be(0);
     }
 
     [Fact]

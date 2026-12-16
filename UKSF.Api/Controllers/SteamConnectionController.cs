@@ -2,7 +2,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using UKSF.Api.Core.Configuration;
-using UKSF.Api.Core.Services;
+using MongoDB.Bson;
 using UKSF.Api.Services;
 
 namespace UKSF.Api.Controllers;
@@ -10,16 +10,13 @@ namespace UKSF.Api.Controllers;
 [Route("[controller]")]
 public class SteamConnectionController : ControllerBase
 {
-    private readonly IConfirmationCodeService _confirmationCodeService;
     private readonly string _url;
     private readonly string _urlReturn;
     private readonly AppSettings _settings;
     private readonly ConnectOriginStore _origins;
 
-    public SteamConnectionController(IConfirmationCodeService confirmationCodeService, IOptions<AppSettings> options, ConnectOriginStore origins)
+    public SteamConnectionController(IOptions<AppSettings> options, ConnectOriginStore origins)
     {
-        _confirmationCodeService = confirmationCodeService;
-
         var appSettings = options.Value;
         _settings = appSettings;
         _origins = origins;
@@ -40,15 +37,15 @@ public class SteamConnectionController : ControllerBase
     }
 
     [HttpGet("success/{transaction?}")]
-    public async Task<IActionResult> Success([FromQuery] string id, string transaction = null)
+    public IActionResult Success([FromQuery] string validation, [FromQuery] string steamid, string transaction = null)
     {
-        return Redirect($"{ReturnOrigin(transaction)}/profile?{await GetUrlParameters(id)}");
+        return Redirect($"{ReturnOrigin(transaction)}/profile?{GetUrlParameters(validation, steamid)}");
     }
 
     [HttpGet("success/application/{transaction?}")]
-    public async Task<IActionResult> SuccessFromApplication([FromQuery] string id, string transaction = null)
+    public IActionResult SuccessFromApplication([FromQuery] string validation, [FromQuery] string steamid, string transaction = null)
     {
-        return Redirect($"{ReturnOrigin(transaction)}/application?{await GetUrlParameters(id)}");
+        return Redirect($"{ReturnOrigin(transaction)}/application?{GetUrlParameters(validation, steamid)}");
     }
 
     private IActionResult Start(string path)
@@ -61,14 +58,13 @@ public class SteamConnectionController : ControllerBase
 
     private string ReturnOrigin(string transaction) => transaction == null ? _urlReturn : _origins.Take(HttpContext, _settings, "steam", transaction);
 
-    private async Task<string> GetUrlParameters(string id)
+    private static string GetUrlParameters(string validation, string steamid)
     {
-        if (string.IsNullOrEmpty(id))
+        if (steamid == null || steamid.Length != 17 || steamid.Any(x => x < '0' || x > '9') || !ObjectId.TryParse(validation, out _))
         {
             return "steamid=fail";
         }
 
-        var code = await _confirmationCodeService.CreateConfirmationCode(id);
-        return $"validation={code}&steamid={id}";
+        return $"validation={validation}&steamid={steamid}";
     }
 }

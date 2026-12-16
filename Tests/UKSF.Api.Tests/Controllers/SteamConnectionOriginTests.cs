@@ -1,13 +1,10 @@
 using System;
-using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
-using Moq;
 using UKSF.Api.Controllers;
 using UKSF.Api.Core.Configuration;
-using UKSF.Api.Core.Services;
 using UKSF.Api.Services;
 using Xunit;
 
@@ -20,7 +17,7 @@ public class SteamConnectionOriginTests
     [InlineData("https://evil.uk-sf.co.uk", false, "https://uk-sf.co.uk/profile?steamid=fail")]
     [InlineData("", false, "https://uk-sf.co.uk/profile?steamid=fail")]
     [InlineData("https://new.uk-sf.co.uk", true, "https://uk-sf.co.uk/profile?steamid=fail")]
-    public async Task CallbackUsesOnlyItsValidatedTransaction(string requestedOrigin, bool tamper, string expected)
+    public void CallbackUsesOnlyItsValidatedTransaction(string requestedOrigin, bool tamper, string expected)
     {
         var settings = new AppSettings
         {
@@ -30,7 +27,7 @@ public class SteamConnectionOriginTests
             Web = new AppSettings.WebConfig { AllowedOrigins = ["https://new.uk-sf.co.uk"] }
         };
         var controller =
-            new SteamConnectionController(Mock.Of<IConfirmationCodeService>(), Options.Create(settings), new ConnectOriginStore(TimeProvider.System))
+            new SteamConnectionController(Options.Create(settings), new ConnectOriginStore(TimeProvider.System))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
@@ -40,13 +37,13 @@ public class SteamConnectionOriginTests
         controller.Request.Headers.Cookie = controller.Response.Headers.SetCookie.ToString().Split(';')[0];
         controller.Request.QueryString = QueryString.Create("returnOrigin", "https://evil.uk-sf.co.uk");
 
-        var redirect = (RedirectResult)await controller.Success(null, tamper ? token + "x" : token);
+        var redirect = (RedirectResult)controller.Success(null, null, tamper ? token + "x" : token);
 
         redirect.Url.Should().Be(expected);
     }
 
     [Fact]
-    public async Task ApplicationFlowReturnsToSelectedOrigin()
+    public void ApplicationFlowReturnsToSelectedOrigin()
     {
         var settings = new AppSettings
         {
@@ -55,7 +52,7 @@ public class SteamConnectionOriginTests
             Web = new AppSettings.WebConfig { AllowedOrigins = ["https://new.uk-sf.co.uk"] }
         };
         var controller =
-            new SteamConnectionController(Mock.Of<IConfirmationCodeService>(), Options.Create(settings), new ConnectOriginStore(TimeProvider.System))
+            new SteamConnectionController(Options.Create(settings), new ConnectOriginStore(TimeProvider.System))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
@@ -64,11 +61,11 @@ public class SteamConnectionOriginTests
         var token = challenge.Properties.RedirectUri.Split('/')[^1];
         controller.Request.Headers.Cookie = controller.Response.Headers.SetCookie.ToString().Split(';')[0];
 
-        ((RedirectResult)await controller.SuccessFromApplication(null, token)).Url.Should().Be("https://new.uk-sf.co.uk/application?steamid=fail");
+        ((RedirectResult)controller.SuccessFromApplication(null, null, token)).Url.Should().Be("https://new.uk-sf.co.uk/application?steamid=fail");
     }
 
     [Fact]
-    public async Task LegacyFlowKeepsItsConfiguredRedirect()
+    public void LegacyFlowKeepsItsConfiguredRedirect()
     {
         var settings = new AppSettings
         {
@@ -77,11 +74,11 @@ public class SteamConnectionOriginTests
             RedirectApiUrl = "https://api.uk-sf.co.uk"
         };
         var controller =
-            new SteamConnectionController(Mock.Of<IConfirmationCodeService>(), Options.Create(settings), new ConnectOriginStore(TimeProvider.System))
+            new SteamConnectionController(Options.Create(settings), new ConnectOriginStore(TimeProvider.System))
             {
                 ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
             };
         ((ChallengeResult)controller.Get()).Properties.RedirectUri.Should().Be("https://api.uk-sf.co.uk/steamconnection/success");
-        ((RedirectResult)await controller.Success(null)).Url.Should().Be("https://legacy.uk-sf.co.uk/profile?steamid=fail");
+        ((RedirectResult)controller.Success(null, null)).Url.Should().Be("https://legacy.uk-sf.co.uk/profile?steamid=fail");
     }
 }

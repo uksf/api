@@ -6,7 +6,7 @@ public record InFieldStats(int? AccuracyPercent, double OnFootMetres, double? Fl
 
 public record DeploymentRecord(
     int Operations,
-    double FieldHours,
+    double? FieldHours,
     DateTime? LastDeployed,
     string MostPlayedMap,
     string MostPlayedCampaign,

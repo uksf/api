@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Bson;
 using UKSF.Api.Commands;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
@@ -20,6 +21,12 @@ public class QualificationsController(
     [HttpGet]
     public Qualifications GetQualifications([FromRoute] string id)
     {
+        if (!ObjectId.TryParse(id, out var accountId))
+        {
+            throw new BadRequestException("Invalid account ID");
+        }
+
+        id = accountId.ToString();
         if (httpContextService.GetUserId() != id && !httpContextService.UserHasPermission(Permissions.Command))
         {
             throw new AccessDeniedException();

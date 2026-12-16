@@ -11,6 +11,7 @@ using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Services;
 using Xunit;
 
 namespace UKSF.Api.Tests.Http;
@@ -30,7 +31,7 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _host = await ApiHost.Start();
+        _host = await ApiHost.Start(services => ApiHost.Replace(services, new Mock<IDisplayNameService>().Object));
         await _host.Database.GetCollection<DomainAccount>("accounts")
                    .InsertManyAsync(
                        [
@@ -164,7 +165,7 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
         status.Should().Be(HttpStatusCode.OK);
         body.Should()
             .Be(
-                """{"operations":4,"fieldHours":5,"lastDeployed":"2026-03-12T19:00:00Z","mostPlayedMap":"Altis","mostPlayedCampaign":null,"campaigns":null,"attendance":[{"week":"2026-03-02","nights":2},{"week":"2026-03-09","nights":1}],"inField":{"accuracyPercent":33,"onFootMetres":4000.5,"flownMetres":null,"timesWounded":3,"timesUnconscious":2,"explosivesPlaced":3}}"""
+                """{"operations":4,"fieldHours":null,"lastDeployed":"2026-03-12T19:00:00Z","mostPlayedMap":"Altis","mostPlayedCampaign":null,"campaigns":null,"attendance":[{"week":"2026-03-02","nights":2},{"week":"2026-03-09","nights":1}],"inField":{"accuracyPercent":null,"onFootMetres":4000.5,"flownMetres":null,"timesWounded":3,"timesUnconscious":2,"explosivesPlaced":3}}"""
             );
     }
 
@@ -207,6 +208,21 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Ids_are_canonicalized_and_malformed_ids_rejected()
+    {
+        var (status, body) = await Read(_deployed.ToUpperInvariant(), _deployed, Permissions.Member);
+        var (normalStatus, normalBody) = await Read(_deployed, _deployed, Permissions.Member);
+        status.Should().Be(HttpStatusCode.OK);
+        normalStatus.Should().Be(HttpStatusCode.OK);
+        body.Should().Be(normalBody);
+        (await Read(_deployed.ToUpperInvariant(), _neverDeployed, Permissions.Member)).Status.Should().Be(HttpStatusCode.Forbidden);
+        _host.ClearCommands();
+        (await Read("invalid", _deployed, Permissions.Member, Permissions.Command)).Status.Should().Be(HttpStatusCode.BadRequest);
+        _host.CommandCount("find", "accounts").Should().Be(0);
+        _host.CommandCount("find", "playerMissionStats").Should().Be(0);
+    }
+
+    [Fact]
     public async Task An_unknown_account_is_not_found()
     {
         var (status, _) = await Read(ObjectId.GenerateNewId().ToString(), ObjectId.GenerateNewId().ToString(), Permissions.Member, Permissions.Command);
@@ -224,10 +240,31 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
 
         var find = _host.LastCommand("find", "playerMissionStats");
         find["filter"].Should().Be(new BsonDocument("playerUid", PlayerUid));
-        var explain = await _host.Database.RunCommandAsync<BsonDocument>(
-            new BsonDocument { ["explain"] = new BsonDocument { ["find"] = "playerMissionStats", ["filter"] = find["filter"] } }
+        var sessionFind = _host.LastCommand("find", "missionSessions");
+        var statsExplain = await _host.Database.RunCommandAsync<BsonDocument>(
+            new BsonDocument
+            {
+                ["explain"] = new BsonDocument
+                {
+                    ["find"] = "playerMissionStats",
+                    ["filter"] = find["filter"],
+                    ["projection"] = find["projection"]
+                }
+            }
         );
-        explain.ToJson().Should().Contain("\"indexName\" : \"ix_playerUid\"");
+        var sessionsExplain = await _host.Database.RunCommandAsync<BsonDocument>(
+            new BsonDocument
+            {
+                ["explain"] = new BsonDocument
+                {
+                    ["find"] = "missionSessions",
+                    ["filter"] = sessionFind["filter"],
+                    ["projection"] = sessionFind["projection"]
+                }
+            }
+        );
+        statsExplain["queryPlanner"]["winningPlan"].ToJson().Should().Contain("\"indexName\" : \"ix_playerUid\"");
+        sessionsExplain["queryPlanner"]["winningPlan"].ToJson().Should().Contain("\"indexName\" : \"ix_sessionId\"");
         _host.CommandCount("find", "playerMissionStats").Should().Be(1);
         _host.CommandCount("find", "missionSessions").Should().Be(1);
     }
