@@ -19,6 +19,7 @@ using MongoDB.Driver;
 using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Services;
 using Xunit;
 
 namespace UKSF.Api.Tests.Http;
@@ -45,12 +46,22 @@ public sealed class SteamBrowserBindingHttpTests
 
         var token = await starter.Start(host, owner, application);
         var stolen = await other.Finish(token, SteamId);
-        var stored = await StoredSteam(host, owner);
         var consume = await host.As(owner).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = token });
         var consumeBody = await consume.Content.ReadAsStringAsync();
 
-        stored.Should().BeNull($"wrong session verified {returnPath}: {stolen} provider={provider.Transcript}");
+        stolen.Should().NotContain(Provider, stolen);
+        stolen.Should().NotContain("validation=", stolen);
+        stolen.Should().NotContain("steamcommunity.com", stolen);
         consume.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{stolen} {consumeBody}");
+        (await StoredSteam(host, owner)).Should().BeNull(stolen);
+        provider.Calls.Should().BeEmpty(stolen);
+
+        var stripped = await starter.Copy().FinishWithoutBinding(token, SteamId);
+        var afterStrip = await host.As(owner).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = token });
+        provider.Calls.Should().Contain(x => x.Contains("check_authentication"), stripped);
+        stripped.Should().NotContain($"validation={token}", stripped);
+        afterStrip.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{stripped} {await afterStrip.Content.ReadAsStringAsync()}");
+        (await StoredSteam(host, owner)).Should().BeNull(stripped);
         provider.Hosts.Should().NotContain(x => x.Contains("steamcommunity.com") || x.Contains("steampowered.com"), provider.Transcript);
 
         var completed = await starter.Finish(token, SteamId);
@@ -105,11 +116,14 @@ public sealed class SteamBrowserBindingHttpTests
     private sealed class Browser
     {
         private readonly Dictionary<string, string> _cookies = new();
+        private readonly Dictionary<string, string> _setCookies = new();
         private readonly HttpClient _client;
 
-        public Browser(ApiHost host)
+        public Browser(ApiHost host) : this(host.Anonymous()) { }
+
+        private Browser(HttpClient client)
         {
-            _client = host.Anonymous();
+            _client = client;
         }
 
         public async Task<string> Start(ApiHost host, string accountId, bool application)
@@ -123,9 +137,41 @@ public sealed class SteamBrowserBindingHttpTests
             var body = await response.Content.ReadAsStringAsync();
             response.StatusCode.Should().Be(HttpStatusCode.OK, body);
             var url = (await response.Content.ReadFromJsonAsync<ChallengeUrl>()).Url;
-            url.Should().StartWith($"{ApiUrl}/steamconnection/challenge/");
+            var token = url.Split('/')[^1];
+            url.Should().Be($"{ApiUrl}/steamconnection/challenge/{token}");
             url.Should().NotContain(accountId);
-            return url.Split('/')[^1];
+            var secret = Cookie(SteamLinkService.BrowserCookieName(token));
+            secret.Should().NotBeNullOrEmpty(body);
+            secret.Should().NotBe(token);
+            body.Should().NotContain(secret);
+            url.Should().NotContain(secret);
+            SetCookie(SteamLinkService.BrowserCookieName(token)).ToLowerInvariant().Should().Contain("httponly").And.Contain("samesite=lax");
+            return token;
+        }
+
+        public Browser Copy()
+        {
+            var copy = new Browser(_client);
+            foreach (var (name, value) in _cookies)
+            {
+                copy._cookies[name] = value;
+            }
+
+            return copy;
+        }
+
+        public async Task<string> FinishWithoutBinding(string token, string steamId)
+        {
+            var challenge = await Send(new HttpRequestMessage(HttpMethod.Get, $"/steamconnection/challenge/{token}"));
+            var location = challenge.Headers.Location?.ToString() ?? "";
+            if (challenge.StatusCode != HttpStatusCode.Redirect || !location.StartsWith(Provider, StringComparison.Ordinal))
+            {
+                return $"challenge {(int)challenge.StatusCode} {location} {await challenge.Content.ReadAsStringAsync()}";
+            }
+
+            _cookies.Remove(SteamLinkService.BrowserCookieName(token));
+            var callback = await Send(new HttpRequestMessage(HttpMethod.Get, Callback(location, steamId)));
+            return $"callback {(int)callback.StatusCode} {callback.Headers.Location} {await callback.Content.ReadAsStringAsync()}";
         }
 
         public async Task<string> Finish(string token, string steamId)
@@ -164,6 +210,7 @@ public sealed class SteamBrowserBindingHttpTests
                     }
 
                     var name = pair[..eq].Trim();
+                    _setCookies[name] = value;
                     var cookie = pair[(eq + 1)..].Trim();
                     if (cookie.Length == 0)
                     {
@@ -178,6 +225,10 @@ public sealed class SteamBrowserBindingHttpTests
 
             return response;
         }
+
+        private string Cookie(string name) => _cookies.TryGetValue(name, out var value) ? value : null;
+
+        private string SetCookie(string name) => _setCookies.TryGetValue(name, out var value) ? value : "";
 
         private static string Callback(string redirect, string steamId)
         {

@@ -86,7 +86,7 @@ public class SteamLinkTrustTests
     {
         var codes = new Mock<IConfirmationCodeService>();
         var links = new Mock<ISteamLinkService>();
-        links.Setup(x => x.Verify(It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false);
+        links.Setup(x => x.Verify(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>())).ReturnsAsync(false);
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(
                                                           new Dictionary<string, string>
                                                           {

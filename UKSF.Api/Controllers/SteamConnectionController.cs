@@ -32,13 +32,19 @@ public class SteamConnectionController(IOptions<AppSettings> options, ISteamLink
         }
 
         var accountId = User.FindFirstValue(ClaimTypes.Sid);
-        var token = await links.Start(accountId, origin, request.Application);
-        return Ok(new { url = $"{ApiUrl()}/steamconnection/challenge/{token}" });
+        var started = await links.Start(accountId, origin, request.Application);
+        SteamLinkService.IssueBrowserCookie(Response, started.Token, started.BrowserSecret);
+        return Ok(new { url = $"{ApiUrl()}/steamconnection/challenge/{started.Token}" });
     }
 
     [HttpGet("challenge/{transaction}")]
     public async Task<IActionResult> Challenge(string transaction)
     {
+        if (!await links.BoundToBrowser(transaction, SteamLinkService.ReadBrowserSecret(Request, transaction)))
+        {
+            return BadRequest();
+        }
+
         var link = await links.FindActive(transaction);
         if (link is null)
         {

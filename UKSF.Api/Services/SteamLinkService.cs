@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.WebUtilities;
 using MongoDB.Bson.Serialization.Attributes;
 using MongoDB.Driver;
@@ -10,11 +11,14 @@ namespace UKSF.Api.Services;
 public interface ISteamLinkService
 {
     string CanonicalOrigin(AppSettings settings, string requestedOrigin);
-    Task<string> Start(string accountId, string origin, bool application);
+    Task<SteamStart> Start(string accountId, string origin, bool application);
+    Task<bool> BoundToBrowser(string token, string browserSecret);
     Task<SteamLink> FindActive(string token);
-    Task<bool> Verify(string token, string steamId);
+    Task<bool> Verify(string token, string steamId, string browserSecret);
     Task<bool> Consume(string token, string accountId, string steamId);
 }
+
+public sealed record SteamStart(string Token, string BrowserSecret);
 
 public sealed record SteamLink(string ReturnOrigin, bool Application, string SteamId);
 
@@ -30,9 +34,10 @@ public class SteamLinkService(IMongoDatabase database, IClock clock) : ISteamLin
         return WebOrigin.TryCanonicalise(requestedOrigin, out var origin) && allowed.Contains(origin) ? origin : null;
     }
 
-    public async Task<string> Start(string accountId, string origin, bool application)
+    public async Task<SteamStart> Start(string accountId, string origin, bool application)
     {
         var token = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var secret = RandomNumberGenerator.GetBytes(32);
         await Links.InsertOneAsync(
             new SteamLinkTransaction
             {
@@ -40,10 +45,41 @@ public class SteamLinkService(IMongoDatabase database, IClock clock) : ISteamLin
                 AccountId = accountId,
                 ReturnOrigin = origin,
                 Application = application,
+                BrowserHash = Hash(secret),
                 ExpiresAt = Expires()
             }
         );
-        return token;
+        return new SteamStart(token, WebEncoders.Base64UrlEncode(secret));
+    }
+
+    public Task<bool> BoundToBrowser(string token, string browserSecret)
+    {
+        return MatchesBrowser(token, browserSecret);
+    }
+
+    public static string BrowserCookieName(string token) => "steam-browser-" + token;
+
+    public static void IssueBrowserCookie(HttpResponse response, string token, string secret)
+    {
+        response.Cookies.Append(
+            BrowserCookieName(token),
+            secret,
+            new CookieOptions
+            {
+                HttpOnly = true,
+                Secure = response.HttpContext.Request.IsHttps,
+                SameSite = SameSiteMode.Lax,
+                Path = "/",
+                MaxAge = TimeSpan.FromMinutes(LifetimeMinutes),
+                IsEssential = true
+            }
+        );
+    }
+
+    public static string ReadBrowserSecret(HttpRequest request, string token)
+    {
+        request.Cookies.TryGetValue(BrowserCookieName(token), out var secret);
+        return secret;
     }
 
     public async Task<SteamLink> FindActive(string token)
@@ -52,9 +88,9 @@ public class SteamLinkService(IMongoDatabase database, IClock clock) : ISteamLin
         return link is null ? null : new SteamLink(link.ReturnOrigin, link.Application, link.SteamId);
     }
 
-    public async Task<bool> Verify(string token, string steamId)
+    public async Task<bool> Verify(string token, string steamId, string browserSecret)
     {
-        if (!Opaque(token))
+        if (!Opaque(token) || !TryHash(browserSecret, out var hash))
         {
             return false;
         }
@@ -62,6 +98,7 @@ public class SteamLinkService(IMongoDatabase database, IClock clock) : ISteamLin
         var updated = await Links.FindOneAndUpdateAsync(
             Builders<SteamLinkTransaction>.Filter.And(
                 Builders<SteamLinkTransaction>.Filter.Eq(x => x.Id, token),
+                Builders<SteamLinkTransaction>.Filter.Eq(x => x.BrowserHash, hash),
                 Builders<SteamLinkTransaction>.Filter.Gt(x => x.ExpiresAt, Now()),
                 Builders<SteamLinkTransaction>.Filter.Or(
                     Builders<SteamLinkTransaction>.Filter.Eq(x => x.SteamId, null),
@@ -116,6 +153,24 @@ public class SteamLinkService(IMongoDatabase database, IClock clock) : ISteamLin
         return false;
     }
 
+    private async Task<bool> MatchesBrowser(string token, string browserSecret)
+    {
+        if (!Opaque(token) || !TryHash(browserSecret, out var hash))
+        {
+            return false;
+        }
+
+        var link = await Links.Find(
+                                  Builders<SteamLinkTransaction>.Filter.And(
+                                      Builders<SteamLinkTransaction>.Filter.Eq(x => x.Id, token),
+                                      Builders<SteamLinkTransaction>.Filter.Eq(x => x.BrowserHash, hash),
+                                      Builders<SteamLinkTransaction>.Filter.Gt(x => x.ExpiresAt, Now())
+                                  )
+                              )
+                              .FirstOrDefaultAsync();
+        return link is not null;
+    }
+
     private async Task<SteamLinkTransaction> Active(string token)
     {
         if (!Opaque(token))
@@ -133,6 +188,33 @@ public class SteamLinkService(IMongoDatabase database, IClock clock) : ISteamLin
 
     private static bool Opaque(string token) => !string.IsNullOrEmpty(token) && token.Length <= 100;
 
+    private static bool TryHash(string secret, out string hash)
+    {
+        hash = null;
+        if (string.IsNullOrEmpty(secret))
+        {
+            return false;
+        }
+
+        try
+        {
+            var bytes = WebEncoders.Base64UrlDecode(secret);
+            if (bytes.Length != 32)
+            {
+                return false;
+            }
+
+            hash = Hash(bytes);
+            return true;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+
+    private static string Hash(byte[] secret) => WebEncoders.Base64UrlEncode(SHA256.HashData(secret));
+
     private sealed class SteamLinkTransaction
     {
         [BsonId]
@@ -141,6 +223,7 @@ public class SteamLinkService(IMongoDatabase database, IClock clock) : ISteamLin
         public string AccountId { get; set; }
         public string ReturnOrigin { get; set; }
         public bool Application { get; set; }
+        public string BrowserHash { get; set; }
         public string SteamId { get; set; }
         public DateTime ExpiresAt { get; set; }
     }

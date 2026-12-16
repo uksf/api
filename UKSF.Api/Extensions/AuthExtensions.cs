@@ -94,7 +94,8 @@ public static class AuthExtensions
                                     }
 
                                     var links = context.HttpContext.RequestServices.GetRequiredService<ISteamLinkService>();
-                                    if (!await links.Verify(token, id))
+                                    var secret = SteamLinkService.ReadBrowserSecret(context.Request, token);
+                                    if (!await links.Verify(token, id, secret))
                                     {
                                         context.Fail("Steam link transaction is invalid");
                                         return;
