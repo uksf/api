@@ -4,6 +4,20 @@ namespace UKSF.Api.Services;
 
 public partial class BoardService
 {
+    public async Task DeleteCard(string boardId, string cardId)
+    {
+        var board = boardContext.GetSingle(boardId);
+        var (card, column) = FindCard(board, cardId);
+        if (!string.IsNullOrEmpty(card.CommentThreadId))
+        {
+            await EnsureCommentThread(boardId, cardId);
+        }
+
+        column.Cards.Remove(card);
+        RecalculateOrder(column.Cards);
+        await boardContext.Replace(board);
+    }
+
     public async Task<string> EnsureCommentThread(string boardId, string cardId)
     {
         var board = boardContext.GetSingle(boardId);
