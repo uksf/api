@@ -18,8 +18,11 @@ public sealed class GameServersAvailabilityHttpTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _servers.Setup(x => x.CheckServer("Training", null)).Returns((DomainGameServer)null);
-        _servers.Setup(x => x.CheckServer("Main", null)).Returns(new DomainGameServer { Id = "s1", Name = "Main" });
+        var main = new DomainGameServer { Id = "s1", Name = "Main" };
+        _servers.Setup(x => x.CheckServer("Training", It.IsAny<string>())).Returns((DomainGameServer)null);
+        _servers.Setup(x => x.CheckServer("Training", (string)null)).Returns((DomainGameServer)null);
+        _servers.Setup(x => x.CheckServer("Main", It.IsAny<string>())).Returns(main);
+        _servers.Setup(x => x.CheckServer("Main", (string)null)).Returns(main);
         _servers.Setup(x => x.GetDisabledState()).Returns(true);
         _host = await ApiHost.Start(services =>
             {
@@ -61,7 +64,8 @@ public sealed class GameServersAvailabilityHttpTests : IAsyncLifetime
     {
         (await (await Operator().GetAsync("/gameservers/available?name=Main")).Content.ReadAsStringAsync()).Should().Be("true");
         (await (await Operator().GetAsync("/gameservers/available?name=Training")).Content.ReadAsStringAsync()).Should().Be("false");
-        (await Operator().PostAsJsonAsync("/gameservers/Training", new { id = "s2" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Operator().PostAsJsonAsync("/gameservers/Training", new { })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await Operator().PostAsJsonAsync("/gameservers/Main", new { })).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]

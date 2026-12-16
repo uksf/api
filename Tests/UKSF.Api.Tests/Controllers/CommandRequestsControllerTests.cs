@@ -76,8 +76,8 @@ public class CommandRequestsControllerTests
             Reviews = existingReviews
         };
         _mockCommandRequestContext.Setup(x => x.GetSingle("req1")).Returns(request);
-        var actorAccount = new DomainAccount { Id = "actor1" };
-        _mockAccountService.Setup(x => x.GetUserAccount()).Returns(actorAccount);
+        _mockAccountService.Setup(x => x.GetUserAccount()).Returns(new DomainAccount { Id = "actor1" });
+        _mockHttpContextService.Setup(x => x.UserHasPermission(Permissions.Superadmin)).Returns(true);
 
         await _subject.UpdateRequestReview("req1", new UpdateCommandReviewRequest { ReviewState = ReviewState.Approved, Overriden = true });
 
@@ -97,8 +97,8 @@ public class CommandRequestsControllerTests
         };
         _mockCommandRequestContext.Setup(x => x.GetSingle("req1")).Returns(request);
         _mockAccountService.Setup(x => x.GetUserAccount()).Returns(new DomainAccount { Id = "actor1" });
+        _mockHttpContextService.Setup(x => x.UserHasPermission(Permissions.Superadmin)).Returns(true);
         _mockCommandRequestCompletionService.Setup(x => x.Resolve("req1")).ThrowsAsync(new Exception("boom"));
-
         var act = async () => await _subject.UpdateRequestReview(
             "req1",
             new UpdateCommandReviewRequest { ReviewState = ReviewState.Approved, Overriden = true }
@@ -545,11 +545,21 @@ public class CommandRequestsControllerTests
     {
         var recipientId = ObjectId.GenerateNewId().ToString();
         var sfmUnitId = "sfm";
-        var sfmUnit = new DomainUnit { Id = sfmUnitId, Name = "SFM", Members = new List<string>() };
+        var sfmUnit = new DomainUnit
+        {
+            Id = sfmUnitId,
+            Name = "SFM",
+            Members = new List<string>()
+        };
         _mockVariablesContext.Setup(x => x.GetSingle("UNIT_ID_SFM")).Returns(new DomainVariableItem { Item = sfmUnitId });
         _mockUnitsContext.Setup(x => x.GetSingle(sfmUnitId)).Returns(sfmUnit);
 
-        var request = new CreateMedicAttachmentRequest { Recipient = recipientId, TroopId = _unitId, Reason = "Test" };
+        var request = new CreateMedicAttachmentRequest
+        {
+            Recipient = recipientId,
+            TroopId = _unitId,
+            Reason = "Test"
+        };
 
         var act = async () => await _subject.CreateRequestMedicAttachment(request);
         var exception = await act.Should().ThrowAsync<BadRequestException>();
@@ -562,7 +572,12 @@ public class CommandRequestsControllerTests
         var recipientId = ObjectId.GenerateNewId().ToString();
         var troopId = ObjectId.GenerateNewId().ToString();
         var sfmUnitId = "sfm";
-        var sfmUnit = new DomainUnit { Id = sfmUnitId, Name = "SFM", Members = new List<string> { recipientId } };
+        var sfmUnit = new DomainUnit
+        {
+            Id = sfmUnitId,
+            Name = "SFM",
+            Members = new List<string> { recipientId }
+        };
         var recipient = new DomainAccount { Id = recipientId, AttachedTroop = null };
         var troop = new DomainUnit { Id = troopId, Name = "Troop Alpha" };
         var reviewers = new HashSet<string> { ObjectId.GenerateNewId().ToString() };
@@ -574,14 +589,16 @@ public class CommandRequestsControllerTests
         _mockCommandRequestService.Setup(x => x.DoesEquivalentRequestExist(It.IsAny<DomainCommandRequest>())).Returns(false);
         _mockMedicAttachmentService.Setup(x => x.ResolveAttachmentReviewers(recipient, troopId, null)).Returns(reviewers);
 
-        var request = new CreateMedicAttachmentRequest { Recipient = recipientId, TroopId = troopId, Reason = "Attach medic" };
+        var request = new CreateMedicAttachmentRequest
+        {
+            Recipient = recipientId,
+            TroopId = troopId,
+            Reason = "Attach medic"
+        };
 
         await _subject.CreateRequestMedicAttachment(request);
 
-        _mockCommandRequestService.Verify(
-            x => x.Add(It.IsAny<DomainCommandRequest>(), It.IsAny<HashSet<string>>()),
-            Times.Once
-        );
+        _mockCommandRequestService.Verify(x => x.Add(It.IsAny<DomainCommandRequest>(), It.IsAny<HashSet<string>>()), Times.Once);
     }
 
     private DomainCommandRequest CreateTransferRequest()

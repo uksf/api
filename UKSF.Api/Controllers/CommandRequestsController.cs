@@ -78,8 +78,9 @@ public partial class CommandRequestsController(
         var state = updateCommandReviewRequest.ReviewState;
         if (updateCommandReviewRequest.Overriden)
         {
-            var personnelId = variablesContext.GetSingle("UNIT_ID_PERSONNEL").AsString();
-            var personnelMember = unitsContext.GetSingle(personnelId).Members.Any(x => x == sessionDomainAccount.Id);
+            var personnel = variablesContext.GetSingle("UNIT_ID_PERSONNEL");
+            var personnelUnit = personnel is null ? null : unitsContext.GetSingle(personnel.AsString());
+            var personnelMember = personnelUnit?.Members.Any(x => x == sessionDomainAccount.Id) == true;
             var isReviewer = request.Reviews.ContainsKey(sessionDomainAccount.Id);
             if (!CommandRequestOverride.MayOverride(
                     request,

@@ -97,10 +97,17 @@ public class RolesController(
 
     private void EnsureUnique(DomainRole role)
     {
-        var taken = rolesContext.GetSingle(x => x.Id != role.Id && x.Name == role.Name);
-        if (taken is not null)
+        var name = role.Name?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new BadRequestException("A role needs a name");
+        }
+
+        if (rolesContext.Get().Any(x => x.Id != role.Id && string.Equals(x.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase)))
         {
             throw new BadRequestException("That role name is already in use");
         }
+
+        role.Name = name;
     }
 }

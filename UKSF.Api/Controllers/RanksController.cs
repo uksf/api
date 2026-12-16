@@ -144,10 +144,20 @@ public class RanksController(
 
     private void EnsureUnique(DomainRank rank)
     {
-        var taken = ranksContext.GetSingle(x => x.Id != rank.Id && (x.Name == rank.Name || x.TeamspeakGroup == rank.TeamspeakGroup));
-        if (taken is not null)
+        var name = rank.Name?.Trim();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            throw new BadRequestException("A rank needs a name");
+        }
+
+        if (ranksContext.Get()
+                        .Any(x => x.Id != rank.Id &&
+                                  (string.Equals(x.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase) || x.TeamspeakGroup == rank.TeamspeakGroup)
+                        ))
         {
             throw new BadRequestException("That rank name or TeamSpeak group is already in use");
         }
+
+        rank.Name = name;
     }
 }
