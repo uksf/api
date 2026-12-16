@@ -37,7 +37,7 @@ public class CommentThreadEventHandlerTests
         var connections = new LiveConnections();
         connections.Join(LiveDelivery.Comment, "c1", "member", "thread");
         var access = new Mock<ICommentThreadAccess>();
-        access.Setup(x => x.CanReadFor(It.IsAny<string>(), "member")).Returns(true);
+        access.Setup(x => x.ReadersFor(It.IsAny<string>())).Returns((string userId) => userId == "member");
         var delivery = new LiveDelivery(
             connections,
             new Mock<IBoardService>().Object,
