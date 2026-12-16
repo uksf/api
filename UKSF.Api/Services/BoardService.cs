@@ -37,19 +37,13 @@ public partial class BoardService(
     IUnitsContext unitsContext,
     IDisplayNameService displayNameService,
     ICommentThreadContext commentThreadContext,
-    IAccountContext accountContext
+    IAccountContext accountContext,
+    BoardAccess boardAccess
 ) : IBoardService
 {
     public IEnumerable<DomainBoard> GetAccessibleBoards()
     {
-        var boards = boardContext.Get().Where(b => !b.IsDeleted);
-
-        if (httpContextService.UserHasPermission(Permissions.Admin))
-        {
-            return boards;
-        }
-
-        return boards.Where(HasAccess);
+        return boardContext.Get().Where(board => !board.IsDeleted && HasAccess(board));
     }
 
     public DomainBoard GetBoard(string boardId)
@@ -57,25 +51,7 @@ public partial class BoardService(
         return boardContext.GetSingle(boardId);
     }
 
-    public bool HasAccess(DomainBoard board)
-    {
-        if (httpContextService.UserHasPermission(Permissions.Admin))
-        {
-            return true;
-        }
-
-        var userId = httpContextService.GetUserId();
-
-        if (board.Permissions.Members.Contains(userId))
-        {
-            return true;
-        }
-
-        return board.Permissions.Units.Any(unitId => board.Permissions.ExpandToSubUnits
-                                               ? unitsService.AnyChildHasMember(unitId, userId)
-                                               : unitsService.HasMember(unitId, userId)
-        );
-    }
+    public bool HasAccess(DomainBoard board) => boardAccess.CanRead(board, httpContextService.GetUserId());
 
     public List<BasicAccount> ResolveAccessMembers(BoardPermissions permissions)
     {

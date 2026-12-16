@@ -198,11 +198,11 @@ public sealed class StaleAclAccessHost : IAsyncDisposable
         await _host.Database.GetCollection<DomainAccount>("accounts")
                    .InsertManyAsync(
                        [
-                           Account(DischargedExplicitId, MembershipState.Discharged),
-                           Account(DischargedUnitId, MembershipState.Discharged),
-                           Account(CurrentMemberId, MembershipState.Member),
-                           Account(DischargedRecruiterId, MembershipState.Discharged),
-                           Account(CurrentRecruiterId, MembershipState.Member),
+                           StaleAclAccessData.Account(DischargedExplicitId, MembershipState.Discharged),
+                           StaleAclAccessData.Account(DischargedUnitId, MembershipState.Discharged),
+                           StaleAclAccessData.Account(CurrentMemberId, MembershipState.Member),
+                           StaleAclAccessData.Account(DischargedRecruiterId, MembershipState.Discharged),
+                           StaleAclAccessData.Account(CurrentRecruiterId, MembershipState.Member),
                            new DomainAccount
                            {
                                Id = ApplicantId,
@@ -239,60 +239,32 @@ public sealed class StaleAclAccessHost : IAsyncDisposable
         await _host.Database.GetCollection<DomainBoard>("boards")
                    .InsertManyAsync(
                        [
-                           Board(
+                           StaleAclAccessData.Board(
                                ExplicitBoardId,
                                "zx-explicit-board",
                                new BoardPermissions { Members = [DischargedExplicitId, CurrentMemberId, DeletedId] },
                                BoardThreadId,
                                ExplicitCard
                            ),
-                           Board(UnitBoardId, "zx-unit-board", new BoardPermissions { Units = [_aclUnitId], ExpandToSubUnits = false }, UnitThreadId, UnitCard)
+                           StaleAclAccessData.Board(
+                               UnitBoardId,
+                               "zx-unit-board",
+                               new BoardPermissions { Units = [_aclUnitId], ExpandToSubUnits = false },
+                               UnitThreadId,
+                               UnitCard
+                           )
                        ]
                    );
         await _host.Database.GetCollection<DomainCommentThread>("commentThreads")
                    .InsertManyAsync(
                        [
-                           Thread(BoardThreadId, BoardThreadSecret, ExplicitBoardId),
-                           Thread(UnitThreadId, UnitThreadSecret, UnitBoardId),
-                           Thread(PublicThreadId, PublicSecret, null),
-                           Thread(InternalThreadId, InternalSecret, null)
+                           StaleAclAccessData.Thread(BoardThreadId, BoardThreadSecret, ExplicitBoardId),
+                           StaleAclAccessData.Thread(UnitThreadId, UnitThreadSecret, UnitBoardId),
+                           StaleAclAccessData.Thread(PublicThreadId, PublicSecret, null),
+                           StaleAclAccessData.Thread(InternalThreadId, InternalSecret, null)
                        ]
                    );
     }
-
-    private static DomainAccount Account(string id, MembershipState state) =>
-        new()
-        {
-            Id = id,
-            MembershipState = state,
-            Firstname = "Pat",
-            Lastname = "Member"
-        };
-
-    private static DomainBoard Board(string id, string name, BoardPermissions permissions, string threadId, string card) =>
-        new()
-        {
-            Id = id,
-            Name = name,
-            Permissions = permissions,
-            Columns = [new BoardColumn { Cards = [new BoardCard { Title = card, CommentThreadId = threadId }] }]
-        };
-
-    private static DomainCommentThread Thread(string id, string secret, string boardId) =>
-        new()
-        {
-            Id = id,
-            BoardId = boardId,
-            Comments =
-            [
-                new DomainComment
-                {
-                    Id = ObjectId.GenerateNewId().ToString(),
-                    Author = ObjectId.GenerateNewId().ToString(),
-                    Content = secret
-                }
-            ]
-        };
 
     private sealed class HttpContextFeature : IHttpContextFeature
     {

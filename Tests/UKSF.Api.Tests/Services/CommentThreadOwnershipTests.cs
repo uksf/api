@@ -4,7 +4,9 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using FluentAssertions;
 using Moq;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Services;
@@ -58,17 +60,18 @@ public class CommentThreadOwnershipTests
         var threads = new Mock<ICommentThreadContext>();
         threads.Setup(x => x.GetSingle("thread")).Returns(new DomainCommentThread { Id = "thread", BoardId = "board" });
         var accounts = new Mock<IAccountContext>();
+        accounts.Setup(x => x.GetSingle(It.IsAny<string>())).Returns<string>(id => new DomainAccount { Id = id, MembershipState = MembershipState.Member });
+        var permissions = new Mock<IPermissionsService>();
+        permissions.Setup(x => x.GrantPermissions(It.IsAny<DomainAccount>())).Returns([Permissions.Member]);
         var access = new CommentThreadAccess(
             threads.Object,
             boards.Object,
-            Mock.Of<IBoardService>(),
-            new BoardAccess(accounts.Object, Mock.Of<IUnitsService>(), Mock.Of<IPermissionsService>()),
+            new BoardAccess(accounts.Object, Mock.Of<IUnitsService>(), permissions.Object),
             accounts.Object,
             Mock.Of<IAccountService>(),
             Mock.Of<IRanksService>(),
-            Mock.Of<IRecruitmentService>(),
             Mock.Of<IHttpContextService>(),
-            Mock.Of<IPermissionsService>()
+            permissions.Object
         );
         var connections = new LiveConnections();
         foreach (var user in users) connections.Join(LiveDelivery.Comment, user, user, "thread");
@@ -97,12 +100,10 @@ public class CommentThreadOwnershipTests
         return new CommentThreadAccess(
             threads.Object,
             Mock.Of<IBoardContext>(),
-            Mock.Of<IBoardService>(),
             new BoardAccess(accounts.Object, Mock.Of<IUnitsService>(), Mock.Of<IPermissionsService>()),
             accounts.Object,
             Mock.Of<IAccountService>(),
             Mock.Of<IRanksService>(),
-            Mock.Of<IRecruitmentService>(),
             Mock.Of<IHttpContextService>(),
             Mock.Of<IPermissionsService>()
         );

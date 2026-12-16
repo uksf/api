@@ -83,12 +83,10 @@ public class CurrentAccessLiveTests
         var comments = new CommentThreadAccess(
             threads.Object,
             boards.Object,
-            Mock.Of<IBoardService>(),
             access,
             accounts.Object,
             Mock.Of<IAccountService>(),
             Mock.Of<IRanksService>(),
-            Mock.Of<IRecruitmentService>(),
             Mock.Of<IHttpContextService>(),
             permissions
         );

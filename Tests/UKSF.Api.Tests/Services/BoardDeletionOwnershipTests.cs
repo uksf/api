@@ -34,7 +34,8 @@ public class BoardDeletionOwnershipTests
             Mock.Of<IUnitsContext>(),
             Mock.Of<IDisplayNameService>(),
             threads.Object,
-            Mock.Of<IAccountContext>()
+            Mock.Of<IAccountContext>(),
+            new BoardAccess(Mock.Of<IAccountContext>(), Mock.Of<IUnitsService>(), Mock.Of<IPermissionsService>())
         );
 
         await service.DeleteCard("board", "card");
