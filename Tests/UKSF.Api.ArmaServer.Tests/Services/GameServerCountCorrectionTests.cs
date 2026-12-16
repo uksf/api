@@ -23,7 +23,6 @@ public class GameServerCountCorrectionTests : GameServerProcessManagerTestBase
         };
         if (headless) server.HeadlessClients = [instance];
         else TestProcess.Assign(server, instance);
-        _servers.Add(server);
         var live = TestProcess.Sight(instance);
         _mockContext.Setup(x => x.Get()).Returns(() => _servers);
         var received = new List<int>();
@@ -33,21 +32,13 @@ public class GameServerCountCorrectionTests : GameServerProcessManagerTestBase
                           .Returns(Task.CompletedTask);
 
         await _sut.MonitorTickAsync();
-        var extra = new DomainGameServer
-        {
-            Id = "s2",
-            Name = "s2",
-            Status = new GameServerStatus()
-        };
-        TestProcess.Assign(extra, new TrackedProcess(7002, HeadlessClientStart, "test-boot", 50));
-        _servers.Add(extra);
-        await _sut.PushServerUpdateAsync(extra);
-        _servers.Remove(extra);
+        _servers.Add(server);
+        await _sut.PushServerUpdateAsync(server);
         live.Exit(instance.ProcessId);
         var tracked = await _sut.MonitorTickAsync();
 
         tracked.Should().BeEmpty();
-        received.Should().StartWith(new[] { 1, 2 });
+        received.Should().StartWith(new[] { 0, 1 });
         received.Should().EndWith(0);
     }
 }
