@@ -19,6 +19,18 @@ public sealed class CurrentAccessHttpTests : IAsyncLifetime
 
     public async Task DisposeAsync() => await _host.DisposeAsync();
 
+    [Theory]
+    [InlineData("0123456789abcdef01234567")]
+    [InlineData("")]
+    public async Task An_admin_token_without_a_current_account_is_unauthenticated(string accountId)
+    {
+        using var client = _host.Stale(accountId);
+        using var response = await client.GetAsync("/gameservers/s1");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await SecretFree(response, CurrentAccessHost.ServerPassword, CurrentAccessHost.AdminPassword);
+    }
+
     [Fact]
     public async Task A_demoted_member_keeping_the_admin_token_cannot_read_a_private_board()
     {
