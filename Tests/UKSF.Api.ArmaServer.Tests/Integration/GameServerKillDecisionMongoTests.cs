@@ -42,7 +42,7 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
         processes.Setup(x => x.FindProcessById(process.Id)).Returns(process);
         var manager = CreateManager(context, processes.Object, Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
 
-        await manager.StopServerAsync(new DomainGameServer { Id = server.Id, Name = "stale" });
+        await manager.StopServerAsync(server);
 
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.Status.StopPhase.Should().Be(StopPhase.Ending);
@@ -123,7 +123,7 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
         await context.Add(server);
         var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
 
-        await manager.StopServerAsync(new DomainGameServer { Id = server.Id, Name = "stale" });
+        await manager.StopServerAsync(server);
 
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.Name.Should().Be("Renamed");
@@ -146,7 +146,7 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
         TestProcess.Sight();
         var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
 
-        await manager.KillServerAsync(new DomainGameServer { Id = server.Id, Name = "stale" });
+        await manager.KillServerAsync(server);
 
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.Name.Should().Be("Renamed");

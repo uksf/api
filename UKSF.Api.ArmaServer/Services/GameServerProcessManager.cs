@@ -41,6 +41,22 @@ public partial class GameServerProcessManager(
         return _serverLocks.GetOrAdd(serverId, _ => new SemaphoreSlim(1, 1));
     }
 
+    private Task WithRequestedProcessesAsync(DomainGameServer requested, Func<DomainGameServer, Task> action) =>
+        WithCurrentServerAsync(
+            requested.Id,
+            current =>
+            {
+                if (requested.ProcessId != current.ProcessId ||
+                    requested.ServerProcess != current.ServerProcess ||
+                    !requested.HeadlessClients.ToHashSet().SetEquals(current.HeadlessClients))
+                {
+                    throw new BadRequestException($"The processes for '{current.Name}' changed. Reload the page and try again");
+                }
+
+                return action(current);
+            }
+        );
+
     private async Task<bool> WithCurrentServerAsync(string serverId, Func<DomainGameServer, Task> action, bool waitForLock = true)
     {
         var serverLock = GetServerLock(serverId);

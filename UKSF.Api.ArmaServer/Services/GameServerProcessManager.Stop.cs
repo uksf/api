@@ -10,7 +10,7 @@ public partial class GameServerProcessManager
 
     public async Task StopServerAsync(DomainGameServer requested)
     {
-        await WithCurrentServerAsync(requested.Id, StopCurrentServerAsync);
+        await WithRequestedProcessesAsync(requested, StopCurrentServerAsync);
         EnsureMonitorRunning();
     }
 

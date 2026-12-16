@@ -11,8 +11,8 @@ public partial class GameServerProcessManager
 
     public async Task KillServerAsync(DomainGameServer requested, bool confirmDataLoss = false)
     {
-        await WithCurrentServerAsync(
-            requested.Id,
+        await WithRequestedProcessesAsync(
+            requested,
             async server =>
             {
                 if (StopPhaseWatchdog.SaveNotYetStored(server.Status) && !confirmDataLoss)
