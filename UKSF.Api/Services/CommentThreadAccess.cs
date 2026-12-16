@@ -9,6 +9,7 @@ namespace UKSF.Api.Services;
 public interface ICommentThreadAccess
 {
     bool CanRead(string threadId);
+    bool CanReadFor(string threadId, string userId);
     bool CanPost(string threadId);
     void RequireRead(string threadId);
     void RequirePost(string threadId);
@@ -19,6 +20,7 @@ public class CommentThreadAccess(
     ICommentThreadContext commentThreadContext,
     IBoardContext boardContext,
     IBoardService boardService,
+    BoardAccess boardAccess,
     IAccountContext accountContext,
     IAccountService accountService,
     IRanksService ranksService,
@@ -39,10 +41,10 @@ public class CommentThreadAccess(
             return false;
         }
 
-        var board = BoardFor(threadId);
-        if (board is not null)
+        var board = BoardFor(thread);
+        if (board is not null || !string.IsNullOrEmpty(thread.BoardId))
         {
-            return !board.IsDeleted && boardService.HasAccess(board);
+            return board is not null && !board.IsDeleted && boardService.HasAccess(board);
         }
 
         return thread.Mode switch
@@ -50,6 +52,37 @@ public class CommentThreadAccess(
             ThreadMode.Recruiter                                                              => IsRecruiterParticipant(thread),
             ThreadMode.Ranksuperior or ThreadMode.Rankequal or ThreadMode.Ranksuperiororequal => CanPost(thread),
             _                                                                                 => true
+        };
+    }
+
+    public bool CanReadFor(string threadId, string userId)
+    {
+        if (string.IsNullOrEmpty(threadId) || string.IsNullOrEmpty(userId))
+        {
+            return false;
+        }
+
+        var thread = commentThreadContext.GetSingle(threadId);
+        if (thread is null)
+        {
+            return false;
+        }
+
+        var account = accountContext.GetSingle(userId);
+        var admin = account?.Admin == true || account?.SuperAdmin == true;
+        var board = BoardFor(thread);
+        if (board is not null || !string.IsNullOrEmpty(thread.BoardId))
+        {
+            return boardAccess.CanRead(board, userId);
+        }
+
+        return thread.Mode switch
+        {
+            ThreadMode.Recruiter => admin || thread.Authors?.Contains(userId) == true || (account is not null && recruitmentService.IsRecruiter(account)),
+            ThreadMode.Ranksuperior => RankFor(thread, account, admin, ranksService.IsSuperior),
+            ThreadMode.Rankequal => RankFor(thread, account, admin, ranksService.IsEqual),
+            ThreadMode.Ranksuperiororequal => RankFor(thread, account, admin, ranksService.IsSuperiorOrEqual),
+            _ => true
         };
     }
 
@@ -124,9 +157,30 @@ public class CommentThreadAccess(
                true;
     }
 
-    private DomainBoard BoardFor(string threadId)
+    private bool RankFor(DomainCommentThread thread, DomainAccount account, bool admin, Func<string, string, bool> match)
     {
+        if (account is null)
+        {
+            return admin;
+        }
+
+        return thread.Authors?.Any(authorId =>
+                   {
+                       var author = accountContext.GetSingle(authorId);
+                       return admin || author is not null && match(account.Rank, author.Rank);
+                   }
+               ) ==
+               true;
+    }
+
+    private DomainBoard BoardFor(DomainCommentThread thread)
+    {
+        if (!string.IsNullOrEmpty(thread.BoardId))
+        {
+            return boardContext.GetSingle(thread.BoardId);
+        }
+
         return boardContext.Get()
-                           .FirstOrDefault(board => board.Columns?.Any(column => column.Cards?.Any(card => card.CommentThreadId == threadId) == true) == true);
+                           .FirstOrDefault(board => board.Columns?.Any(column => column.Cards?.Any(card => card.CommentThreadId == thread.Id) == true) == true);
     }
 }

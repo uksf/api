@@ -1,4 +1,4 @@
-using System.Threading;
+using System.Security.Claims;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.SignalR;
 using Moq;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Services;
+using UKSF.Api.Signalr;
 using UKSF.Api.Signalr.Hubs;
 using Xunit;
 
@@ -18,7 +19,7 @@ public class HubJoinAccessTests
     private const string ConnectionId = "connection-1";
     private const string ResourceId = "resource-1";
     private readonly Mock<HubCallerContext> _context = new();
-    private readonly Mock<IGroupManager> _groups = new();
+    private readonly LiveConnections _connections = new();
 
     private void Connect(Hub hub, string queryKey)
     {
@@ -28,30 +29,30 @@ public class HubJoinAccessTests
         features.Set<IHttpContextFeature>(new HttpContextFeature { HttpContext = http });
         _context.Setup(x => x.Features).Returns(features);
         _context.Setup(x => x.ConnectionId).Returns(ConnectionId);
+        _context.Setup(x => x.User).Returns(new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.Sid, "user-1")])));
         hub.Context = _context.Object;
-        hub.Groups = _groups.Object;
     }
 
-    private void VerifyJoined(bool joined)
+    private void VerifyJoined(bool joined, string kind)
     {
-        _groups.Verify(x => x.AddToGroupAsync(ConnectionId, ResourceId, It.IsAny<CancellationToken>()), joined ? Times.Once() : Times.Never());
         _context.Verify(x => x.Abort(), joined ? Times.Never() : Times.Once());
+        _connections.For(kind, ResourceId).Should().HaveCount(joined ? 1 : 0);
     }
 
-    private static BoardHub Board(bool access)
+    private BoardHub Board(bool access)
     {
         Mock<IBoardService> boards = new();
         var board = new DomainBoard { Id = ResourceId };
         boards.Setup(x => x.GetBoard(ResourceId)).Returns(board);
         boards.Setup(x => x.HasAccess(board)).Returns(access);
-        return new BoardHub(boards.Object);
+        return new BoardHub(boards.Object, _connections);
     }
 
-    private static CommentThreadHub Thread(bool access)
+    private CommentThreadHub Thread(bool access)
     {
         Mock<ICommentThreadAccess> threads = new();
         threads.Setup(x => x.CanRead(ResourceId)).Returns(access);
-        return new CommentThreadHub(threads.Object);
+        return new CommentThreadHub(threads.Object, _connections);
     }
 
     [Theory]
@@ -64,20 +65,20 @@ public class HubJoinAccessTests
 
         await hub.OnConnectedAsync();
 
-        VerifyJoined(access);
+        VerifyJoined(access, LiveDelivery.Board);
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_comment_thread_join_is_added_to_the_group_only_with_access(bool access)
+    public async Task A_comment_thread_join_is_recorded_only_with_access(bool access)
     {
         var hub = Thread(access);
         Connect(hub, "threadId");
 
         await hub.OnConnectedAsync();
 
-        VerifyJoined(access);
+        VerifyJoined(access, LiveDelivery.Comment);
     }
 
     private sealed class HttpContextFeature : IHttpContextFeature
