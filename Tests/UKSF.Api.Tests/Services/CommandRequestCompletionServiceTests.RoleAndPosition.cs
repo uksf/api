@@ -52,7 +52,7 @@ public partial class CommandRequestCompletionServiceTests
                                          AssignmentService.RemoveFlag,
                                          AssignmentService.RemoveFlag,
                                          AssignmentService.RemoveFlag,
-                                         "Inactive",
+                                         "",
                                          "",
                                          AssignmentService.RemoveFlag
                                      )
