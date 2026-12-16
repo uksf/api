@@ -190,7 +190,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
     }
 
     [Fact]
-    public async Task Monitor_WhenShutdownIsUnacknowledged_SendsItAgain()
+    public async Task Monitor_WhenShutdownIntentIsUnknown_DoesNotRetry()
     {
         var server = Server(
             new GameServerStatus
@@ -206,8 +206,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
 
         await _sut.CheckServer(server);
 
-        handler.RequestCount.Should().Be(1);
-        handler.LastRequestUri.Should().Be("http://127.0.0.1:2303/command");
+        handler.RequestCount.Should().Be(0);
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 
