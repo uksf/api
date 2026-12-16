@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using AspNet.Security.OpenId;
+using AspNet.Security.OpenId.Steam;
+using FluentAssertions;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Protocols;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using UKSF.Api.Core.Configuration;
+using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Services;
+using Xunit;
+
+namespace UKSF.Api.Tests.Http;
+
+public sealed class SteamBrowserBindingHttpTests
+{
+    private const string SteamId = "76561198000000001";
+    private const string ApiUrl = "https://api.uk-sf.co.uk";
+    private const string WebUrl = "https://uk-sf.co.uk";
+    private const string AllowedOrigin = "https://new.uk-sf.co.uk";
+    private const string Provider = "http://127.0.0.1/steam-fake/login";
+
+    [Theory]
+    [InlineData(false, "success", "profile")]
+    [InlineData(true, "success/application", "application")]
+    public async Task Wrong_session_does_not_verify_and_the_starting_session_completes_once(bool application, string returnPath, string page)
+    {
+        var owner = ObjectId.GenerateNewId().ToString();
+        var provider = new LocalSteamProvider();
+        await using var host = await Start(provider);
+        await host.Database.GetCollection<DomainAccount>("accounts").InsertOneAsync(new DomainAccount { Id = owner, Email = "owner@uksf.test" });
+        var starter = new Browser(host);
+        var other = new Browser(host);
+
+        var token = await starter.Start(host, owner, application);
+        var stolen = await other.Finish(token, SteamId);
+        var stored = await StoredSteam(host, owner);
+        var consume = await host.As(owner).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = token });
+        var consumeBody = await consume.Content.ReadAsStringAsync();
+
+        stored.Should().BeNull($"wrong session verified {returnPath}: {stolen} provider={provider.Transcript}");
+        consume.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{stolen} {consumeBody}");
+        provider.Hosts.Should().NotContain(x => x.Contains("steamcommunity.com") || x.Contains("steampowered.com"), provider.Transcript);
+
+        var completed = await starter.Finish(token, SteamId);
+        completed.Should().Contain($"validation={token}", completed);
+        completed.Should().Contain($"steamid={SteamId}", completed);
+        provider.Calls.Should().Contain(x => x.Contains("check_authentication"), provider.Transcript);
+
+        var success = await starter.Get($"/steamconnection/{returnPath}/{token}?validation={token}&steamid={SteamId}");
+        success.Headers.Location.Should().Be(new Uri($"{AllowedOrigin}/{page}?validation={token}&steamid={SteamId}"));
+
+        var linked = await host.As(owner).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = token });
+        linked.StatusCode.Should().Be(HttpStatusCode.OK, await linked.Content.ReadAsStringAsync());
+        (await StoredSteam(host, owner)).Should().Be(SteamId);
+        var again = await host.As(owner).PostAsJsonAsync($"/steamcode/{SteamId}", new { code = token });
+        again.StatusCode.Should().Be(HttpStatusCode.BadRequest, await again.Content.ReadAsStringAsync());
+        (await StoredSteam(host, owner)).Should().Be(SteamId);
+    }
+
+    private static async Task<ApiHost> Start(LocalSteamProvider provider)
+    {
+        var host = await ApiHost.Start(services =>
+            {
+                ApiHost.Replace(
+                    services,
+                    Options.Create(
+                        new AppSettings
+                        {
+                            WebUrl = WebUrl,
+                            RedirectUrl = WebUrl,
+                            RedirectApiUrl = ApiUrl,
+                            Web = new AppSettings.WebConfig
+                            {
+                                AllowedOrigins = [AllowedOrigin]
+                            }
+                        }
+                    )
+                );
+            }
+        );
+        var options = host.Services.GetRequiredService<IOptionsMonitor<SteamAuthenticationOptions>>().Get(SteamAuthenticationDefaults.AuthenticationScheme);
+        options.Configuration = new OpenIdAuthenticationConfiguration { AuthenticationEndpoint = Provider };
+        options.ConfigurationManager = new StaticConfigurationManager<OpenIdAuthenticationConfiguration>(options.Configuration);
+        options.Backchannel = new HttpClient(provider);
+        options.ApplicationKey = null;
+        options.UserInformationEndpoint = "";
+        return host;
+    }
+
+    private static async Task<string> StoredSteam(ApiHost host, string id) =>
+        (await host.Database.GetCollection<DomainAccount>("accounts").Find(x => x.Id == id).SingleAsync()).Steamname;
+
+    private sealed class Browser
+    {
+        private readonly Dictionary<string, string> _cookies = new();
+        private readonly HttpClient _client;
+
+        public Browser(ApiHost host)
+        {
+            _client = host.Anonymous();
+        }
+
+        public async Task<string> Start(ApiHost host, string accountId, bool application)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, "/steamconnection/start")
+            {
+                Content = JsonContent.Create(new { returnOrigin = AllowedOrigin, application })
+            };
+            request.Headers.Authorization = host.As(accountId).DefaultRequestHeaders.Authorization;
+            var response = await Send(request);
+            var body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            var url = (await response.Content.ReadFromJsonAsync<ChallengeUrl>()).Url;
+            url.Should().StartWith($"{ApiUrl}/steamconnection/challenge/");
+            url.Should().NotContain(accountId);
+            return url.Split('/')[^1];
+        }
+
+        public async Task<string> Finish(string token, string steamId)
+        {
+            var challenge = await Send(new HttpRequestMessage(HttpMethod.Get, $"/steamconnection/challenge/{token}"));
+            var location = challenge.Headers.Location?.ToString() ?? "";
+            if (challenge.StatusCode != HttpStatusCode.Redirect || !location.StartsWith(Provider, StringComparison.Ordinal))
+            {
+                return $"challenge {(int)challenge.StatusCode} {location} {await challenge.Content.ReadAsStringAsync()}";
+            }
+
+            var callback = await Send(new HttpRequestMessage(HttpMethod.Get, Callback(location, steamId)));
+            var callbackLocation = callback.Headers.Location?.ToString() ?? "";
+            return $"callback {(int)callback.StatusCode} {callbackLocation} {await callback.Content.ReadAsStringAsync()}";
+        }
+
+        public Task<HttpResponseMessage> Get(string path) => Send(new HttpRequestMessage(HttpMethod.Get, path));
+
+        private async Task<HttpResponseMessage> Send(HttpRequestMessage request)
+        {
+            if (_cookies.Count > 0)
+            {
+                request.Headers.TryAddWithoutValidation("Cookie", string.Join("; ", _cookies.Select(x => $"{x.Key}={x.Value}")));
+            }
+
+            var response = await _client.SendAsync(request);
+            if (response.Headers.TryGetValues("Set-Cookie", out var values))
+            {
+                foreach (var value in values)
+                {
+                    var pair = value.Split(';', 2)[0];
+                    var eq = pair.IndexOf('=');
+                    if (eq <= 0)
+                    {
+                        continue;
+                    }
+
+                    var name = pair[..eq].Trim();
+                    var cookie = pair[(eq + 1)..].Trim();
+                    if (cookie.Length == 0)
+                    {
+                        _cookies.Remove(name);
+                    }
+                    else
+                    {
+                        _cookies[name] = cookie;
+                    }
+                }
+            }
+
+            return response;
+        }
+
+        private static string Callback(string redirect, string steamId)
+        {
+            var query = QueryHelpers.ParseQuery(new Uri(redirect).Query);
+            var returnTo = query["openid.return_to"].ToString();
+            var state = QueryHelpers.ParseQuery(new Uri(returnTo).Query)["state"].ToString();
+            var claimed = $"https://steamcommunity.com/openid/id/{steamId}";
+            return QueryHelpers.AddQueryString(
+                "/signin-steam",
+                new Dictionary<string, string>
+                {
+                    ["state"] = state,
+                    ["openid.ns"] = "http://specs.openid.net/auth/2.0",
+                    ["openid.mode"] = "id_res",
+                    ["openid.claimed_id"] = claimed,
+                    ["openid.identity"] = claimed,
+                    ["openid.return_to"] = returnTo
+                }
+            );
+        }
+    }
+
+    private sealed class ChallengeUrl
+    {
+        public string Url { get; set; }
+    }
+
+    private sealed class LocalSteamProvider : HttpMessageHandler
+    {
+        public List<string> Calls { get; } = [];
+        public List<string> Hosts { get; } = [];
+        public string Transcript => string.Join(" | ", Calls);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var address = request.RequestUri?.ToString() ?? "";
+            Hosts.Add(request.RequestUri?.Host ?? "");
+            var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
+            Calls.Add($"{request.Method} {address} {body}");
+            if (address.Contains("steamcommunity.com", StringComparison.OrdinalIgnoreCase) ||
+                address.Contains("steampowered.com", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException($"external provider request {address}");
+            }
+
+            if (!body.Contains("check_authentication", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException($"unexpected provider request {address} {body}");
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("is_valid:true\n") };
+        }
+    }
+}
