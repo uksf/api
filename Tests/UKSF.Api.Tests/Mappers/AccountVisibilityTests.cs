@@ -38,6 +38,21 @@ public class AccountVisibilityTests
         visible.ServiceRecord[0].Notes.Should().Be("medical");
     }
 
+    [Fact]
+    public void Restricted_read_does_not_remove_notes_from_later_privileged_read()
+    {
+        var source = Full("member");
+        var restricted = Full("member");
+        restricted.ServiceRecord = source.ServiceRecord.ToList();
+
+        var visible = AccountVisibility.ForViewer(restricted, "other", _ => false);
+        var privileged = AccountVisibility.ForViewer(source, "member", _ => false);
+
+        visible.ServiceRecord[0].Notes.Should().BeNull();
+        privileged.ServiceRecord[0].Notes.Should().Be("medical");
+        source.ServiceRecord[0].Notes.Should().Be("medical");
+    }
+
     private static Account Full(string id)
     {
         return new Account
