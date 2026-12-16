@@ -43,7 +43,7 @@ public class DevRunController(IDevRunService service, IDevRunsContext context) :
     [Permissions(Permissions.Admin)]
     public IActionResult Get(string runId)
     {
-        var record = context.GetSingle(x => x.RunId == runId);
+        var record = context.FindFirst(x => x.RunId == runId);
         if (record is null) return NotFound();
         if (!string.IsNullOrEmpty(record.ResultFilePath) && System.IO.File.Exists(record.ResultFilePath))
         {

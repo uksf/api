@@ -40,18 +40,26 @@ public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLau
             Unit: unit
         );
 
-        var launch = syntheticLauncher.Launch(spec);
-
         var expectedDir = Path.Combine(serverRoot, "uksf_exports");
         var versionSegment = (modpackVersion ?? "").Replace('.', '-');
-        return new GameDataExportLaunchResult(
-            launch.ProcessId,
-            expectedDir,
-            ConfigGlob: $"config_*_uksf-{versionSegment}.cpp",
-            CbaSettingsGlob: $"cba_settings_*_uksf-{versionSegment}.sqf",
-            CbaSettingsReferenceGlob: $"cba_settings_reference_*_uksf-{versionSegment}.json",
-            Tracked: launch.Server.Tracked
-        );
+        string[] globs =
+        [
+            $"config_*_uksf-{versionSegment}.cpp", $"cba_settings_*_uksf-{versionSegment}.sqf", $"cba_settings_reference_*_uksf-{versionSegment}.json"
+        ];
+        RemoveEarlierOutput(expectedDir, globs);
+
+        var launch = syntheticLauncher.Launch(spec);
+
+        return new GameDataExportLaunchResult(launch.ProcessId, expectedDir, globs[0], globs[1], globs[2], launch.Server.Tracked);
+    }
+
+    private static void RemoveEarlierOutput(string directory, IEnumerable<string> globs)
+    {
+        if (!Directory.Exists(directory)) return;
+        foreach (var file in globs.SelectMany(glob => Directory.EnumerateFiles(directory, glob)).ToList())
+        {
+            File.Delete(file);
+        }
     }
 
     private IReadOnlyList<string> ResolveMods(string modPath)

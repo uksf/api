@@ -11,6 +11,7 @@ public class DomainDevRun : MongoObject
     public DateTime? CompletedAt { get; set; }
     public DevRunStatus Status { get; set; }
     public List<DevRunLogEntry> Logs { get; set; } = [];
+    public long LogBytes { get; set; }
     public bool LogsTruncated { get; set; }
     public string Result { get; set; }
     public string ResultFilePath { get; set; }

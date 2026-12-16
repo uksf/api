@@ -24,7 +24,7 @@ public sealed class SyntheticRunOwnerTests : SyntheticSlotFixture
         Sight(10, ProcessSight.Present, dedicated.Tracked);
         var pending = new List<ProcessLaunch>();
         for (var index = 0; index < arguments.Length; index++) pending.Add(new ProcessLaunch("exe", arguments[index], $"hc-{index}"));
-        LaunchDevRun(new SyntheticLaunchResult(dedicated, "profile", "mission", TelemetryLaunch.Without("s", "exe"), pending));
+        LaunchDevRun(new SyntheticLaunchResult(dedicated, "profile", "mission", TelemetryLaunch.Without("s"), pending));
         return DevRuns();
     }
 
@@ -88,7 +88,7 @@ public sealed class SyntheticRunOwnerTests : SyntheticSlotFixture
         var runId = sut.Trigger(Sqf, [], 1, null, 1).RunId;
         var (spawning, resume) = await PauseHeadlessClientSpawn(sut, runId);
 
-        await WaitUntilAsync(() => _devRuns.Invocations.ToArray().Any(x => x.Arguments.Contains(DevRunStatus.FailedTimeout)));
+        await WaitUntilAsync(() => DevRunStatusWrites(DevRunStatus.FailedTimeout) > 0);
         Sight(10, ProcessSight.Absent);
         await TeardownWaitsOnTheSpawn(sut, runId);
         resume.Release();

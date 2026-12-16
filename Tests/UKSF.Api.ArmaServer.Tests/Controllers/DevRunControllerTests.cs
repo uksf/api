@@ -108,7 +108,7 @@ public class DevRunControllerTests : IDisposable
     [Fact]
     public void Get_returns_404_when_record_missing()
     {
-        _context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns((DomainDevRun)null);
+        _context.Setup(x => x.FindFirst(It.IsAny<System.Linq.Expressions.Expression<Func<DomainDevRun, bool>>>(), null)).Returns((DomainDevRun)null);
         var sut = new DevRunController(_service.Object, _context.Object);
 
         var result = sut.Get("unknown-run");
@@ -122,7 +122,7 @@ public class DevRunControllerTests : IDisposable
         _tempFile = Path.GetTempFileName();
         File.WriteAllText(_tempFile, "result output");
         var record = new DomainDevRun { RunId = "run-abc", ResultFilePath = _tempFile };
-        _context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(record);
+        _context.Setup(x => x.FindFirst(It.IsAny<System.Linq.Expressions.Expression<Func<DomainDevRun, bool>>>(), null)).Returns(record);
         var sut = new DevRunController(_service.Object, _context.Object);
 
         var result = sut.Get("run-abc") as PhysicalFileResult;
@@ -142,7 +142,7 @@ public class DevRunControllerTests : IDisposable
             ResultFilePath = null,
             Result = "some inline result"
         };
-        _context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(record);
+        _context.Setup(x => x.FindFirst(It.IsAny<System.Linq.Expressions.Expression<Func<DomainDevRun, bool>>>(), null)).Returns(record);
         var sut = new DevRunController(_service.Object, _context.Object);
 
         var result = sut.Get("run-abc") as OkObjectResult;
@@ -187,15 +187,39 @@ public class DevRunInternalControllerTests
         _service.Verify(x => x.AppendResultAsync("run-abc", payload), Times.Once);
     }
 
-    [Fact]
-    public async Task Finish_returns_NoContent_after_calling_service()
+    private DevRunInternalController FinishWithBody(string body)
     {
-        _service.Setup(x => x.FinishAsync("run-abc")).Returns(Task.CompletedTask);
-        var sut = new DevRunInternalController(_service.Object);
+        var sut = new DevRunInternalController(_service.Object) { ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() } };
+        sut.Request.Body = new MemoryStream(Encoding.UTF8.GetBytes(body));
+        return sut;
+    }
 
-        var result = await sut.Finish("run-abc");
+    [Theory]
+    [InlineData("")]
+    [InlineData("{}")]
+    [InlineData("{\"status\":\"success\"}")]
+    public async Task Finish_without_a_failed_status_finishes_as_success(string body)
+    {
+        var result = await FinishWithBody(body).Finish("run-abc");
 
         result.Should().BeOfType<NoContentResult>();
-        _service.Verify(x => x.FinishAsync("run-abc"), Times.Once);
+        _service.Verify(x => x.FinishAsync("run-abc", null), Times.Once);
+    }
+
+    [Fact]
+    public async Task Finish_with_a_failed_status_passes_the_reason_as_the_failure()
+    {
+        var result = await FinishWithBody("{\"status\":\"failed\",\"reason\":\"result delivery failed: status code 500\"}").Finish("run-abc");
+
+        result.Should().BeOfType<NoContentResult>();
+        _service.Verify(x => x.FinishAsync("run-abc", "result delivery failed: status code 500"), Times.Once);
+    }
+
+    [Fact]
+    public async Task Finish_with_a_failed_status_and_no_reason_still_records_a_failure()
+    {
+        await FinishWithBody("{\"status\":\"failed\"}").Finish("run-abc");
+
+        _service.Verify(x => x.FinishAsync("run-abc", "Extension reported a failed finish without a reason."), Times.Once);
     }
 }

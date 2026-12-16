@@ -53,18 +53,30 @@ internal static class TelemetryCleanup
 
 internal sealed class TelemetryDailyGate
 {
-    private readonly Dictionary<string, DateOnly> _delivered = [];
+    private readonly Dictionary<string, HashSet<string>> _delivered = [];
+    private DateOnly _day;
 
     public void Deliver(string key, DateOnly today, IReadOnlyList<string> found, bool finished, Action<string> warn)
     {
-        var prefix = key + "\n";
         lock (_delivered)
         {
-            foreach (var stale in _delivered.Where(x => x.Value != today || (finished && x.Key.StartsWith(prefix, StringComparison.Ordinal)))
-                                            .Select(x => x.Key)
-                                            .ToList()) _delivered.Remove(stale);
+            if (today != _day)
+            {
+                _delivered.Clear();
+                _day = today;
+            }
+
+            if (finished)
+            {
+                _delivered.Remove(key);
+                foreach (var message in found) warn(message);
+                return;
+            }
+
+            if (found.Count == 0) return;
+            if (!_delivered.TryGetValue(key, out var seen)) _delivered[key] = seen = [];
             foreach (var message in found)
-                if (finished || _delivered.TryAdd(prefix + message, today))
+                if (seen.Add(message))
                     warn(message);
         }
     }
