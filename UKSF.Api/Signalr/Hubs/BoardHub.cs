@@ -7,7 +7,7 @@ using UKSF.Api.Signalr.Clients;
 namespace UKSF.Api.Signalr.Hubs;
 
 [Authorize]
-public class BoardHub(IBoardService boardService, LiveConnections connections) : Hub<IBoardClient>
+public class BoardHub(IBoardService boardService, BoardAccess boardAccess, LiveConnections connections) : Hub<IBoardClient>
 {
     public const string EndPoint = "board";
 
@@ -15,7 +15,8 @@ public class BoardHub(IBoardService boardService, LiveConnections connections) :
     {
         var boardId = Context.GetHttpContext()?.Request.Query["boardId"].ToString();
         var board = string.IsNullOrEmpty(boardId) ? null : boardService.GetBoard(boardId);
-        if (board is null || board.IsDeleted || !boardService.HasAccess(board))
+        var userId = Context.User?.FindFirst(ClaimTypes.Sid)?.Value;
+        if (!boardAccess.CanRead(board, userId))
         {
             Context.Abort();
             return;

@@ -2,7 +2,9 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
 using Moq;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Services;
@@ -38,19 +40,19 @@ public class CommentThreadBoardAccessTests
             }
         );
         var accounts = new Mock<IAccountContext>();
-        accounts.Setup(x => x.GetSingle("member")).Returns(new DomainAccount { Id = "member" });
-        accounts.Setup(x => x.GetSingle("outsider")).Returns(new DomainAccount { Id = "outsider" });
+        accounts.Setup(x => x.GetSingle("member")).Returns(new DomainAccount { Id = "member", MembershipState = MembershipState.Member });
+        accounts.Setup(x => x.GetSingle("outsider")).Returns(new DomainAccount { Id = "outsider", MembershipState = MembershipState.Member });
+        var permissions = new Mock<IPermissionsService>();
+        permissions.Setup(x => x.GrantPermissions(It.IsAny<DomainAccount>())).Returns([Permissions.Member]);
         var access = new CommentThreadAccess(
             threads.Object,
             boards.Object,
-            new Mock<IBoardService>().Object,
-            new BoardAccess(accounts.Object, new Mock<IUnitsService>().Object, Mock.Of<IPermissionsService>()),
+            new BoardAccess(accounts.Object, new Mock<IUnitsService>().Object, permissions.Object),
             accounts.Object,
             new Mock<IAccountService>().Object,
             new Mock<IRanksService>().Object,
-            new Mock<IRecruitmentService>().Object,
             new Mock<IHttpContextService>().Object,
-            Mock.Of<IPermissionsService>()
+            permissions.Object
         );
 
         access.CanReadFor("thread", "member").Should().BeTrue();
@@ -71,18 +73,14 @@ public class CommentThreadBoardAccessTests
             }
         );
         var accounts = new Mock<IAccountContext>();
-        accounts.Setup(x => x.GetSingle("former")).Returns(new DomainAccount { Id = "former" });
-        var recruitment = new Mock<IRecruitmentService>();
-        recruitment.Setup(x => x.IsRecruiter(It.IsAny<DomainAccount>())).Returns(false);
+        accounts.Setup(x => x.GetSingle("former")).Returns(new DomainAccount { Id = "former", MembershipState = MembershipState.Discharged });
         var access = new CommentThreadAccess(
             threads.Object,
             new Mock<IBoardContext>().Object,
-            new Mock<IBoardService>().Object,
             new BoardAccess(accounts.Object, new Mock<IUnitsService>().Object, Mock.Of<IPermissionsService>()),
             accounts.Object,
             new Mock<IAccountService>().Object,
             new Mock<IRanksService>().Object,
-            recruitment.Object,
             new Mock<IHttpContextService>().Object,
             Mock.Of<IPermissionsService>()
         );

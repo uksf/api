@@ -6,7 +6,11 @@ using Microsoft.AspNetCore.Http.Connections.Features;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.SignalR;
 using Moq;
+using UKSF.Api.Core;
+using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Services;
 using UKSF.Api.Services;
 using UKSF.Api.Signalr;
 using UKSF.Api.Signalr.Hubs;
@@ -42,10 +46,12 @@ public class HubJoinAccessTests
     private BoardHub Board(bool access)
     {
         Mock<IBoardService> boards = new();
-        var board = new DomainBoard { Id = ResourceId };
-        boards.Setup(x => x.GetBoard(ResourceId)).Returns(board);
-        boards.Setup(x => x.HasAccess(board)).Returns(access);
-        return new BoardHub(boards.Object, _connections);
+        boards.Setup(x => x.GetBoard(ResourceId)).Returns(new DomainBoard { Id = ResourceId, Permissions = new BoardPermissions { Members = ["user-1"] } });
+        var accounts = new Mock<IAccountContext>();
+        accounts.Setup(x => x.GetSingle("user-1")).Returns(access ? new DomainAccount { Id = "user-1", MembershipState = MembershipState.Member } : null);
+        var permissions = new Mock<IPermissionsService>();
+        permissions.Setup(x => x.GrantPermissions(It.IsAny<DomainAccount>())).Returns([Permissions.Member]);
+        return new BoardHub(boards.Object, new BoardAccess(accounts.Object, Mock.Of<IUnitsService>(), permissions.Object), _connections);
     }
 
     private CommentThreadHub Thread(bool access)

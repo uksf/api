@@ -15,9 +15,15 @@ public class BoardAccess(IAccountContext accountContext, IUnitsService unitsServ
         }
 
         var account = accountContext.GetSingle(userId);
-        if (account is not null && permissionsService.GrantPermissions(account)?.Contains(Permissions.Admin) == true)
+        var roles = account is null ? null : permissionsService.GrantPermissions(account);
+        if (roles?.Contains(Permissions.Admin) == true)
         {
             return true;
+        }
+
+        if (roles?.Contains(Permissions.Member) != true)
+        {
+            return false;
         }
 
         if (board.Permissions?.Members?.Contains(userId) == true)

@@ -20,12 +20,10 @@ public interface ICommentThreadAccess
 public class CommentThreadAccess(
     ICommentThreadContext commentThreadContext,
     IBoardContext boardContext,
-    IBoardService boardService,
     BoardAccess boardAccess,
     IAccountContext accountContext,
     IAccountService accountService,
     IRanksService ranksService,
-    IRecruitmentService recruitmentService,
     IHttpContextService httpContextService,
     IPermissionsService permissionsService
 ) : ICommentThreadAccess
@@ -60,12 +58,7 @@ public class CommentThreadAccess(
     public bool CanRead(string threadId)
     {
         var owner = Resolve(threadId);
-        if (owner is null) return false;
-        if (owner.BoardThread) return owner.Board is not null && !owner.Board.IsDeleted && boardService.HasAccess(owner.Board);
-        var admin = httpContextService.UserHasPermission(Permissions.Admin);
-        if (admin) return true;
-        if (owner.ApplicantId is null && !owner.Internal) return false;
-        return owner.ApplicantId == httpContextService.GetUserId() || recruitmentService.IsRecruiter(accountService.GetUserAccount());
+        return CanReadFor(owner, httpContextService.GetUserId());
     }
 
     public bool CanReadFor(string threadId, string userId) => ReadersFor(threadId)(userId);
@@ -80,10 +73,10 @@ public class CommentThreadAccess(
     {
         if (owner is null || string.IsNullOrEmpty(userId)) return false;
         if (owner.BoardThread) return boardAccess.CanRead(owner.Board, userId);
-        var account = accountContext.GetSingle(userId);
-        if (account is not null && permissionsService.GrantPermissions(account)?.Contains(Permissions.Admin) == true) return true;
+        var roles = accountContext.GetSingle(userId) is { } account ? permissionsService.GrantPermissions(account) : null;
+        if (roles?.Contains(Permissions.Admin) == true) return true;
         if (owner.ApplicantId is null && !owner.Internal) return false;
-        return owner.ApplicantId == userId || account is not null && recruitmentService.IsRecruiter(account);
+        return owner.ApplicantId == userId || roles?.Contains(Permissions.Recruiter) == true;
     }
 
     public bool CanPost(string threadId)
