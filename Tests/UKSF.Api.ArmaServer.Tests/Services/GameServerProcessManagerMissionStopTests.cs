@@ -39,8 +39,11 @@ public class GameServerProcessManagerMissionStopTests : GameServerProcessManager
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 
-    [Fact]
-    public async Task StopServerAsync_WhenNoMissionHasBeenReported_SendsShutdownAndDoesNotKill()
+    [Theory]
+    [InlineData(null, StopPhase.None)]
+    [InlineData("", StopPhase.None)]
+    [InlineData("", StopPhase.Ending)]
+    public async Task StopServerAsync_WithNoMissionName_SendsShutdownAndDoesNotKill(string mission, StopPhase phase)
     {
         var process = Process.GetCurrentProcess();
         var handler = new MockHttpMessageHandler(HttpStatusCode.OK);
@@ -51,7 +54,12 @@ public class GameServerProcessManagerMissionStopTests : GameServerProcessManager
             ApiPort = 2303,
             ProcessId = process.Id,
             ProcessStartedAt = TestProcess.StartedAt(process),
-            Status = new GameServerStatus { Running = true }
+            Status = new GameServerStatus
+            {
+                Running = true,
+                Mission = mission,
+                StopPhase = phase
+            }
         };
         _servers.Add(server);
         TestProcess.Sight(server.ServerProcess);
@@ -67,7 +75,7 @@ public class GameServerProcessManagerMissionStopTests : GameServerProcessManager
     }
 
     [Fact]
-    public async Task StopServerAsync_WhenTheServerReportsNoMission_KillsIt()
+    public async Task StopServerAsync_WithNoRecordedIdentityAndEmptyMission_ClearsTheRow()
     {
         var server = new DomainGameServer
         {
