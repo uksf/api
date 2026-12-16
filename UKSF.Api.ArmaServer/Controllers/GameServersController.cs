@@ -68,7 +68,8 @@ public class GameServersController(
     public async Task<bool> EditGameServer([FromBody] DomainGameServer gameServer)
     {
         var environmentChanged = await gameServersService.EditServerAsync(gameServer);
-        await processManager.PushServerUpdateAsync(gameServersService.GetServer(gameServer.Id));
+        var updatedServer = gameServersService.GetServer(gameServer.Id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
+        await processManager.PushServerUpdateAsync(updatedServer);
         return environmentChanged;
     }
 

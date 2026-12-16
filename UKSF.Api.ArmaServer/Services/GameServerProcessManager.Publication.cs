@@ -8,7 +8,6 @@ public partial class GameServerProcessManager
     private long _countReadsStarted;
     private long _countReadRecorded;
     private int _knownInstanceCount;
-    private int? _announcedInstanceCount;
 
     public int GetInstanceCount() => ReadInstanceCount().Count;
 
@@ -35,11 +34,7 @@ public partial class GameServerProcessManager
     private async Task<List<DomainGameServer>> PublishTickInstanceCountAsync()
     {
         var (servers, count) = ReadInstanceCount();
-        if (count != _announcedInstanceCount)
-        {
-            await serversHub.Clients.All.ReceiveInstanceCount(count);
-            _announcedInstanceCount = count;
-        }
+        await serversHub.Clients.All.ReceiveInstanceCount(count);
 
         return servers;
     }
