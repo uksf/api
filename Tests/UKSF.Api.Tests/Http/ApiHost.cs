@@ -51,6 +51,8 @@ public sealed class ApiHost : IAsyncDisposable
 
     public IMongoDatabase Database { get; }
 
+    public IServiceProvider Services => _app.Services;
+
     public static async Task<ApiHost> Start(Action<IServiceCollection> configure = null, bool memoryCache = false)
     {
         var runner = TestMongo.Start();
