@@ -34,7 +34,9 @@ public sealed class CommentThreadAccessHttpTests : IAsyncLifetime
     {
         _host = await ApiHost.Start(services =>
             {
-                services.AddMock<IBoardService>().Setup(x => x.HasAccess(It.IsAny<DomainBoard>())).Returns<DomainBoard>(board => board.Id != _hiddenBoardId);
+                services.AddMock<IPermissionsService>()
+                        .Setup(x => x.GrantPermissions(It.Is<DomainAccount>(account => account.Id == _callerId)))
+                        .Returns([Permissions.Member]);
                 services.AddMock<IRanksService>();
                 services.AddMock<IRecruitmentService>();
                 services.AddMock<INotificationsService>();
@@ -65,11 +67,13 @@ public sealed class CommentThreadAccessHttpTests : IAsyncLifetime
         await _host.DisposeAsync();
     }
 
-    private static DomainBoard Board(string id, string threadId)
+    private DomainBoard Board(string id, string threadId)
     {
         return new DomainBoard
         {
-            Id = id, Columns = [new BoardColumn { Cards = [new BoardCard { Id = ObjectId.GenerateNewId().ToString(), CommentThreadId = threadId }] }]
+            Id = id,
+            Permissions = new BoardPermissions { Members = id == _hiddenBoardId ? [] : [_callerId] },
+            Columns = [new BoardColumn { Cards = [new BoardCard { Id = ObjectId.GenerateNewId().ToString(), CommentThreadId = threadId }] }]
         };
     }
 
