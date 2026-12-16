@@ -100,12 +100,14 @@ public class UnitsController(
 
     [HttpPost]
     [Permissions(Permissions.Command, Permissions.Admin)]
-    public async Task AddUnit([FromBody] DomainUnit unit)
-    {
-        UnitTreeRules.RejectAssignedParent(unit.Id, unit.Parent, unitsContext.Get());
-        await unitsContext.Add(unit);
-        logger.LogAudit($"New unit added: '{unit}'");
-    }
+    public Task AddUnit([FromBody] DomainUnit unit) =>
+        UnitTopologyGate.Run(async () =>
+            {
+                UnitTreeRules.RejectAssignedParent(unit.Id, unit.Parent, unitsContext.Get());
+                await unitsContext.Add(unit);
+                logger.LogAudit($"New unit added: '{unit}'");
+            }
+        );
 
     [HttpPut("{id}")]
     [Permissions(Permissions.Command, Permissions.Admin)]
@@ -116,72 +118,78 @@ public class UnitsController(
 
     [HttpDelete("{id}")]
     [Permissions(Permissions.Command, Permissions.Admin)]
-    public async Task DeleteUnit([FromRoute] string id)
-    {
-        var unit = unitsContext.GetSingle(id);
-        UnitTreeRules.RejectDeletion(unit, unitsContext.Get());
-        logger.LogAudit($"Unit deleted '{unit.Name}'");
-        foreach (var attached in accountContext.Get(x => x.AttachedTroop == unit.Id))
-        {
-            await medicAttachmentService.SeverAttachment(attached.Id, "troop deleted");
-        }
+    public Task DeleteUnit([FromRoute] string id) =>
+        UnitTopologyGate.Run(async () =>
+            {
+                var unit = unitsContext.GetSingle(id);
+                UnitTreeRules.RejectDeletion(unit, unitsContext.Get());
+                logger.LogAudit($"Unit deleted '{unit.Name}'");
+                foreach (var attached in accountContext.Get(x => x.AttachedTroop == unit.Id))
+                {
+                    await medicAttachmentService.SeverAttachment(attached.Id, "troop deleted");
+                }
 
-        foreach (var account in accountContext.Get(x => x.UnitAssignment == unit.Name))
-        {
-            var notification = await assignmentService.UpdateUnitRankAndRole(account.Id, "Reserves", reason: $"{unit.Name} was deleted");
-            notificationsService.Add(notification);
-        }
+                foreach (var account in accountContext.Get(x => x.UnitAssignment == unit.Name))
+                {
+                    var notification = await assignmentService.UpdateUnitRankAndRole(account.Id, "Reserves", reason: $"{unit.Name} was deleted");
+                    notificationsService.Add(notification);
+                }
 
-        await unitsContext.Delete(id);
-    }
+                await unitsContext.Delete(id);
+            }
+        );
 
     [HttpPatch("{id}/parent")]
     [Permissions(Permissions.Admin)]
-    public async Task UpdateParent([FromRoute] string id, [FromBody] UnitUpdateParentRequest unitUpdate)
-    {
-        var unit = unitsContext.GetSingle(id);
-        var parentUnit = unitsContext.GetSingle(unitUpdate.ParentId) ?? throw new BadRequestException("Unit not found");
-        UnitTreeRules.RejectParentChange(unit, parentUnit.Id, unitsContext.Get());
-        if (unit.Parent == parentUnit.Id)
-        {
-            return;
-        }
+    public Task UpdateParent([FromRoute] string id, [FromBody] UnitUpdateParentRequest unitUpdate) =>
+        UnitTopologyGate.Run(async () =>
+            {
+                var unit = unitsContext.GetSingle(id);
+                var parentUnit = unitsContext.GetSingle(unitUpdate.ParentId) ?? throw new BadRequestException("Unit not found");
+                UnitTreeRules.RejectParentChange(unit, parentUnit.Id, unitsContext.Get());
+                if (unit.Parent == parentUnit.Id)
+                {
+                    return;
+                }
 
-        await unitsContext.Update(id, x => x.Parent, parentUnit.Id);
-        if (unit.Branch != parentUnit.Branch)
-        {
-            await unitsContext.Update(id, x => x.Branch, parentUnit.Branch);
-        }
+                await unitsContext.Update(id, x => x.Parent, parentUnit.Id);
+                if (unit.Branch != parentUnit.Branch)
+                {
+                    await unitsContext.Update(id, x => x.Branch, parentUnit.Branch);
+                }
 
-        var parentChildren = unitsContext.Get(x => x.Parent == parentUnit.Id).ToList();
-        parentChildren.Remove(parentChildren.FirstOrDefault(x => x.Id == unit.Id));
-        parentChildren.Insert(unitUpdate.Index, unit);
-        foreach (var child in parentChildren)
-        {
-            await unitsContext.Update(child.Id, x => x.Order, parentChildren.IndexOf(child));
-        }
+                var parentChildren = unitsContext.Get(x => x.Parent == parentUnit.Id).ToList();
+                parentChildren.Remove(parentChildren.FirstOrDefault(x => x.Id == unit.Id));
+                parentChildren.Insert(unitUpdate.Index, unit);
+                foreach (var child in parentChildren)
+                {
+                    await unitsContext.Update(child.Id, x => x.Order, parentChildren.IndexOf(child));
+                }
 
-        unit = unitsContext.GetSingle(unit.Id);
-        foreach (var accountId in unitsService.GetAllChildren(unit, true).SelectMany(x => x.Members))
-        {
-            assignmentService.UpdateGroupsAndRoles(accountId);
-        }
-    }
+                unit = unitsContext.GetSingle(unit.Id);
+                foreach (var accountId in unitsService.GetAllChildren(unit, true).SelectMany(x => x.Members))
+                {
+                    assignmentService.UpdateGroupsAndRoles(accountId);
+                }
+            }
+        );
 
     [HttpPatch("{id}/order")]
     [Permissions(Permissions.Admin)]
-    public async Task UpdateSortOrder([FromRoute] string id, [FromBody] UnitUpdateOrderRequest unitUpdate)
-    {
-        var unit = unitsContext.GetSingle(id);
-        var parentUnit = unitsContext.GetSingle(x => x.Id == unit.Parent);
-        var parentChildren = unitsContext.Get(x => x.Parent == parentUnit.Id).ToList();
-        parentChildren.Remove(parentChildren.FirstOrDefault(x => x.Id == unit.Id));
-        parentChildren.Insert(unitUpdate.Index, unit);
-        foreach (var child in parentChildren)
-        {
-            await unitsContext.Update(child.Id, x => x.Order, parentChildren.IndexOf(child));
-        }
-    }
+    public Task UpdateSortOrder([FromRoute] string id, [FromBody] UnitUpdateOrderRequest unitUpdate) =>
+        UnitTopologyGate.Run(async () =>
+            {
+                var unit = unitsContext.GetSingle(id);
+                var parentUnit = unitsContext.GetSingle(x => x.Id == unit.Parent);
+                var parentChildren = unitsContext.Get(x => x.Parent == parentUnit.Id).ToList();
+                parentChildren.Remove(parentChildren.FirstOrDefault(x => x.Id == unit.Id));
+                parentChildren.Insert(unitUpdate.Index, unit);
+                foreach (var child in parentChildren)
+                {
+                    await unitsContext.Update(child.Id, x => x.Order, parentChildren.IndexOf(child));
+                }
+            }
+        );
 
     [HttpGet("chart/{type}")]
     [Authorize]
