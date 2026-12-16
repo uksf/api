@@ -84,25 +84,37 @@ public class RanksController(
     [Permissions(Permissions.Admin)]
     public async Task<IEnumerable<DomainRank>> EditRank([FromBody] DomainRank rank)
     {
-        EnsureUnique(rank);
-        var oldRank = ranksContext.GetSingle(x => x.Id == rank.Id);
-        logger.LogAudit(
-            $"Rank updated from '{oldRank.Name}, {oldRank.Abbreviation}, {oldRank.TeamspeakGroup}, {oldRank.DiscordRoleId}' to '{rank.Name}, {rank.Abbreviation}, {rank.TeamspeakGroup}, {rank.DiscordRoleId}'"
-        );
-        await ranksContext.Update(
-            rank.Id,
-            Builders<DomainRank>.Update.Set(x => x.Name, rank.Name)
-                                .Set(x => x.Abbreviation, rank.Abbreviation)
-                                .Set(x => x.TeamspeakGroup, rank.TeamspeakGroup)
-                                .Set(x => x.DiscordRoleId, rank.DiscordRoleId)
-        );
-        foreach (var account in accountContext.Get(x => x.Rank == oldRank.Name))
+        await OrderGate.WaitAsync();
+        try
         {
-            var notification = await assignmentService.UpdateUnitRankAndRole(account.Id, rankString: rank.Name, reason: $"the '{rank.Name}' rank was updated");
-            notificationsService.Add(notification);
-        }
+            EnsureUnique(rank);
+            var oldRank = ranksContext.GetSingle(x => x.Id == rank.Id);
+            logger.LogAudit(
+                $"Rank updated from '{oldRank.Name}, {oldRank.Abbreviation}, {oldRank.TeamspeakGroup}, {oldRank.DiscordRoleId}' to '{rank.Name}, {rank.Abbreviation}, {rank.TeamspeakGroup}, {rank.DiscordRoleId}'"
+            );
+            await ranksContext.Update(
+                rank.Id,
+                Builders<DomainRank>.Update.Set(x => x.Name, rank.Name)
+                                    .Set(x => x.Abbreviation, rank.Abbreviation)
+                                    .Set(x => x.TeamspeakGroup, rank.TeamspeakGroup)
+                                    .Set(x => x.DiscordRoleId, rank.DiscordRoleId)
+            );
+            foreach (var account in accountContext.Get(x => x.Rank == oldRank.Name))
+            {
+                var notification = await assignmentService.UpdateUnitRankAndRole(
+                    account.Id,
+                    rankString: rank.Name,
+                    reason: $"the '{rank.Name}' rank was updated"
+                );
+                notificationsService.Add(notification);
+            }
 
-        return ranksContext.Get();
+            return ranksContext.Get();
+        }
+        finally
+        {
+            OrderGate.Release();
+        }
     }
 
     [HttpDelete("{id}")]

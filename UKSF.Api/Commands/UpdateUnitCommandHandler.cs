@@ -34,12 +34,19 @@ public class UpdateUnitCommandHandler(IUnitsContext unitsContext, IUksfLogger lo
                     throw new BadRequestException("A root unit cannot change parent or branch");
                 }
 
+                var units = unitsContext.Get()?.ToList() ?? [];
                 if (command.Unit.Parent != oldUnit.Parent)
                 {
-                    UnitTreeRules.RejectAssignedParent(oldUnit.Id, command.Unit.Parent, unitsContext.Get());
+                    UnitTreeRules.RejectAssignedParent(oldUnit.Id, command.Unit.Parent, units);
                 }
 
-                command.Unit.Name = UniqueNames.Require("unit", command.Unit.Name, unitsContext.Get().Where(x => x.Id != command.UnitId).Select(x => x.Name));
+                if (!UnitTreeRules.IsRoot(oldUnit) && (command.Unit.Parent != oldUnit.Parent || command.Unit.Branch != oldUnit.Branch))
+                {
+                    UnitTopology.RejectBranch(command.Unit.Branch, units.FirstOrDefault(x => x.Id == command.Unit.Parent));
+                }
+
+                command.Unit.Name = UniqueNames.Require("unit", command.Unit.Name, units.Where(x => x.Id != command.UnitId).Select(x => x.Name));
+                var branchChanged = command.Unit.Branch != oldUnit.Branch;
                 await unitsContext.Update(
                     command.UnitId,
                     Builders<DomainUnit>.Update.Set(x => x.Name, command.Unit.Name)
@@ -52,6 +59,11 @@ public class UpdateUnitCommandHandler(IUnitsContext unitsContext, IUksfLogger lo
                                         .Set(x => x.Icon, command.Unit.Icon)
                                         .Set(x => x.PreferShortname, command.Unit.PreferShortname)
                 );
+                if (branchChanged)
+                {
+                    await UnitTopology.WriteBranch(unitsContext, UnitTopology.Descendants(units, command.UnitId), command.Unit.Branch);
+                }
+
                 var updatedUnit = unitsContext.GetSingle(command.UnitId);
                 logger.LogAudit($"Unit '{command.Unit.Shortname}' updated: {oldUnit.Changes(updatedUnit)}");
 
