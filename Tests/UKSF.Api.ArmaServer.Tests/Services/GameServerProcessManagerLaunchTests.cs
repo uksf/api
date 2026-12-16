@@ -95,6 +95,7 @@ public class GameServerProcessManagerLaunchTests : GameServerProcessManagerTestB
 
         server.ProcessId.Should().Be(1234);
         server.Status.Launching.Should().BeTrue();
+        server.Status.MaxPlayers.Should().Be("40");
         server.Status.Mission.Should().Be("mission");
         server.Status.Map.Should().Be("Altis");
         server.LaunchedBy.Should().Be("user1");

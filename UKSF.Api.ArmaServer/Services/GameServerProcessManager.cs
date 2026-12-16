@@ -138,7 +138,7 @@ public partial class GameServerProcessManager(
             gameServerHelpers.FormatGameServerConfig(server, playerCount, missionName)
         );
 
-        server.Status = new GameServerStatus { Launching = true };
+        server.Status = new GameServerStatus { Launching = true, MaxPlayers = playerCount.ToString() };
         server.HeadlessClients = [];
 
         if (missionName is not null)

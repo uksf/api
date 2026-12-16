@@ -20,7 +20,6 @@ public interface IGameServerHelpers
     string FormatGameServerConfig(DomainGameServer gameServer, int playerCount, string missionSelection);
     string FormatGameServerLaunchArguments(DomainGameServer gameServer);
     string FormatHeadlessClientLaunchArguments(DomainGameServer gameServer, int index);
-    string GetMaxPlayerCountFromConfig(DomainGameServer gameServer);
     int GetMaxCuratorCountFromSettings();
     TimeSpan StripMilliseconds(TimeSpan time);
 
@@ -175,18 +174,6 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
                $" {(string.IsNullOrEmpty(FormatGameServerMods(gameServer)) ? "" : $"\"-mod={FormatGameServerMods(gameServer)}\"")}" +
                $" -password={gameServer.Password}" +
                " -localhost=127.0.0.1 -connect=localhost -client -hugepages -filePatching -limitFPS=200";
-    }
-
-    public string GetMaxPlayerCountFromConfig(DomainGameServer gameServer)
-    {
-        var maxPlayersLine = File.ReadAllLines(GetGameServerConfigPath(gameServer)).FirstOrDefault(x => x.Contains("maxPlayers"));
-        if (maxPlayersLine == null)
-        {
-            return "0";
-        }
-
-        var maxPlayers = maxPlayersLine.RemoveSpaces().Replace(";", "");
-        return maxPlayers.Split("=")[1];
     }
 
     public int GetMaxCuratorCountFromSettings()

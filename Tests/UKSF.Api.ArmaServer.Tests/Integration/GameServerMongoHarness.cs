@@ -83,7 +83,6 @@ public abstract class GameServerMongoHarness : IDisposable
         var hub = new Mock<IHubContext<ServersHub, IServersClient>>();
         hub.Setup(x => x.Clients).Returns(clients.Object);
         var helpers = new Mock<IGameServerHelpers>();
-        helpers.Setup(x => x.GetMaxPlayerCountFromConfig(It.IsAny<DomainGameServer>())).Returns("40");
         helpers.Setup(x => x.StripMilliseconds(It.IsAny<TimeSpan>())).Returns<TimeSpan>(span => span);
         configureHelpers?.Invoke(helpers);
         var logs = new Mock<IRptLogService>();

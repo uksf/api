@@ -34,11 +34,10 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
             Id = "s1",
             ApiPort = 2303,
             ProcessId = 1,
-            Status = new GameServerStatus()
+            Status = new GameServerStatus { MaxPlayers = "40" }
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetMaxPlayerCountFromConfig(server)).Returns("40");
         _mockHelpers.Setup(x => x.StripMilliseconds(It.IsAny<TimeSpan>())).Returns(TimeSpan.Zero);
 
         var data = new Dictionary<string, object>
@@ -154,11 +153,10 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
             Id = "s1",
             ApiPort = 2303,
             ProcessId = 1,
-            Status = new GameServerStatus()
+            Status = new GameServerStatus { MaxPlayers = "40" }
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetMaxPlayerCountFromConfig(server)).Returns("40");
         _mockHelpers.Setup(x => x.StripMilliseconds(It.IsAny<TimeSpan>())).Returns(TimeSpan.FromSeconds(120));
 
         var data = new Dictionary<string, object>
