@@ -10,6 +10,7 @@ public interface IBuildQueueService
     void QueueBuild(DomainModpackBuild build);
     bool CancelQueued(string buildId);
     void CancelRunning(string buildId);
+    bool CancelLiveRunner(string buildId);
     Task CancelAll();
 }
 
@@ -51,10 +52,8 @@ public class BuildQueueService : IBuildQueueService
     {
         _logger.LogInfo($"Cancelling running build {buildId}");
 
-        if (_cancellationTokenSources.TryGetValue(buildId, out var source))
+        if (CancelLiveRunner(buildId))
         {
-            source.Cancel();
-            _cancellationTokenSources.TryRemove(buildId, out _);
             _logger.LogInfo($"Sent cancellation signal to build {buildId}");
         }
         else
@@ -81,11 +80,9 @@ public class BuildQueueService : IBuildQueueService
                                 $"Build {buildId} was cancelled but has not completed within {_cleanupDelaySeconds} seconds of cancelling. Task status: {task.Status}"
                             );
 
-                            // More aggressive cleanup - force remove the task
                             _buildTasks.TryRemove(buildId, out _);
                             _logger.LogWarning($"Forcibly removed build task {buildId} from tracking");
 
-                            // Log additional debug information
                             _logger.LogInfo($"Current build tasks count: {_buildTasks.Count}, Cancellation tokens count: {_cancellationTokenSources.Count}");
                         }
                     }
@@ -96,6 +93,17 @@ public class BuildQueueService : IBuildQueueService
         {
             _logger.LogInfo($"No build task found for build {buildId} (may have already completed)");
         }
+    }
+
+    public bool CancelLiveRunner(string buildId)
+    {
+        if (!_cancellationTokenSources.TryGetValue(buildId, out var source))
+        {
+            return false;
+        }
+
+        source.Cancel();
+        return true;
     }
 
     public async Task CancelAll()
@@ -114,20 +122,26 @@ public class BuildQueueService : IBuildQueueService
     {
         await foreach (var build in _channel.Reader.ReadAllAsync())
         {
+            CancellationTokenSource cancellationTokenSource = new();
+            _cancellationTokenSources[build.Id] = cancellationTokenSource;
+            _logger.LogInfo($"Handing off queued build {build.Id}");
             if (!_queuedBuilds.TryRemove(build.Id, out _))
             {
+                _cancellationTokenSources.TryRemove(build.Id, out _);
                 continue;
             }
-
-            CancellationTokenSource cancellationTokenSource = new();
-            _cancellationTokenSources.TryAdd(build.Id, cancellationTokenSource);
 
             var buildTask = _buildProcessorService.ProcessBuildWithErrorHandling(build, cancellationTokenSource);
             _buildTasks.TryAdd(build.Id, buildTask);
 
-            await buildTask;
-
-            _cancellationTokenSources.TryRemove(build.Id, out _);
+            try
+            {
+                await buildTask;
+            }
+            finally
+            {
+                _cancellationTokenSources.TryRemove(build.Id, out _);
+            }
         }
     }
 }

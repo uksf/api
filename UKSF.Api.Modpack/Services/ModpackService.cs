@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
 using Octokit;
 using UKSF.Api.ArmaServer.Models;
@@ -111,16 +112,21 @@ public class ModpackService(
 
     public async Task CancelBuild(DomainModpackBuild build)
     {
-        logger.LogAudit($"Build {GetBuildName(build)} cancelled");
-
-        if (buildQueueService.CancelQueued(build.Id))
+        if (!buildQueueService.CancelQueued(build.Id))
         {
-            await buildsService.CancelBuild(build);
-        }
-        else
-        {
+            logger.LogAudit($"Build {GetBuildName(build)} cancelled");
             buildQueueService.CancelRunning(build.Id);
+            return;
         }
+
+        if (!await buildsService.CancelBuild(build))
+        {
+            var reason = $"Build {GetBuildName(build)} could not be cancelled because it has already finished, has a running step, or no longer exists";
+            logger.LogAudit(reason);
+            throw new UksfException(reason, StatusCodes.Status409Conflict);
+        }
+
+        logger.LogAudit($"Build {GetBuildName(build)} cancelled");
     }
 
     public async Task UpdateReleaseDraft(DomainModpackRelease release)
@@ -229,7 +235,7 @@ public class ModpackService(
 
     public Task<EmergencyCleanupResult> EmergencyCleanupStuckBuilds()
     {
-        return buildsService.EmergencyCleanupStuckBuilds();
+        return buildsService.EmergencyCleanupStuckBuilds(buildQueueService.CancelLiveRunner);
     }
 
     public void RunQueuedBuilds()

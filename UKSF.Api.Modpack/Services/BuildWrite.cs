@@ -1,5 +1,4 @@
 using MongoDB.Driver;
-using UKSF.Api.Modpack.BuildProcess;
 using UKSF.Api.Modpack.Context;
 using UKSF.Api.Modpack.Models;
 
@@ -11,7 +10,7 @@ internal static class BuildWrite
     {
         if (!await builds.TryUpdateOpen(build.Id, update))
         {
-            throw new BuildOwnershipLost(build.Id);
+            throw Rejected(build.Id);
         }
     }
 
@@ -20,19 +19,11 @@ internal static class BuildWrite
         var start = DateTime.UtcNow;
         if (!await builds.TryUpdateOpen(build.Id, Builders<DomainModpackBuild>.Update.Set(x => x.Running, true).Set(x => x.StartTime, start)))
         {
-            throw new BuildOwnershipLost(build.Id);
+            throw Rejected(build.Id);
         }
 
         build.Running = true;
         build.StartTime = start;
-    }
-
-    public static async Task Finish(IBuildsContext builds, DomainModpackBuild build, ModpackBuildResult result)
-    {
-        if (!await TryFinish(builds, build, result))
-        {
-            throw new BuildOwnershipLost(build.Id);
-        }
     }
 
     public static async Task<bool> TryFinish(IBuildsContext builds, DomainModpackBuild build, ModpackBuildResult result)
@@ -49,4 +40,6 @@ internal static class BuildWrite
         build.EndTime = end;
         return true;
     }
+
+    private static InvalidOperationException Rejected(string id) => new($"Build {id} write was rejected because the build is finished or no longer exists");
 }

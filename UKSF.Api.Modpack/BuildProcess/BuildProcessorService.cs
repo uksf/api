@@ -22,18 +22,10 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
         {
             await ProcessBuild(build, cancellationTokenSource);
         }
-        catch (BuildOwnershipLost)
-        {
-            return;
-        }
         catch (Exception exception)
         {
             logger.LogError(exception);
-            try
-            {
-                await buildsService.FailBuild(build);
-            }
-            catch (BuildOwnershipLost) { }
+            await buildsService.FailBuild(build);
         }
     }
 
@@ -43,6 +35,7 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
 
         foreach (var buildStep in build.Steps)
         {
+            var stepCommitted = true;
             var step = buildStepService.ResolveBuildStep(buildStep.Name);
             step.Init(
                 serviceProvider,
@@ -50,7 +43,7 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
                 build,
                 buildStep,
                 updateDefinition => buildsService.UpdateBuild(build, updateDefinition),
-                () => CommitStep(build, buildStep),
+                () => CommitStep(build, buildStep, committed => stepCommitted = committed),
                 cancellationTokenSource
             );
 
@@ -65,19 +58,27 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
             try
             {
                 await step.Start();
+                if (!stepCommitted)
+                {
+                    await buildsService.FailBuild(build);
+                    return;
+                }
+
                 if (!step.CheckGuards())
                 {
                     await step.Skip();
+                    if (!stepCommitted)
+                    {
+                        await buildsService.FailBuild(build);
+                        return;
+                    }
+
                     continue;
                 }
 
                 await step.Setup();
                 await step.Process();
                 await step.Succeed();
-            }
-            catch (BuildOwnershipLost)
-            {
-                throw;
             }
             catch (OperationCanceledException) when (cancellationTokenSource.IsCancellationRequested)
             {
@@ -94,20 +95,27 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
                 await buildsService.FailBuild(build);
                 return;
             }
+
+            if (!stepCommitted)
+            {
+                await buildsService.FailBuild(build);
+                return;
+            }
         }
 
         await buildsService.SucceedBuild(build);
     }
 
-    private async Task CommitStep(DomainModpackBuild build, ModpackBuildStep buildStep)
+    private async Task CommitStep(DomainModpackBuild build, ModpackBuildStep buildStep, Action<bool> committed = null)
     {
-        if (await buildsService.UpdateBuildStep(build, buildStep))
+        var stored = await buildsService.UpdateBuildStep(build, buildStep);
+        committed?.Invoke(stored);
+        if (stored)
         {
             return;
         }
 
         logger.LogError($"Build step {buildStep.Name} revision {buildStep.Revision} did not commit");
-        throw new BuildOwnershipLost(build.Id);
     }
 
     private async Task ProcessRestore(IBuildStep runningStep, DomainModpackBuild build)
@@ -161,10 +169,6 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
                 await step.Process();
                 await step.Succeed();
             }
-        }
-        catch (BuildOwnershipLost)
-        {
-            throw;
         }
         catch (Exception exception)
         {

@@ -113,7 +113,7 @@ public class BuildsServiceCancellationTests
         };
         CommitStepUpdates([runningBuild]);
 
-        var result = await _subject.EmergencyCleanupStuckBuilds();
+        var result = await _subject.EmergencyCleanupStuckBuilds(_ => false);
 
         result.ProcessesKilled.Should().Be(2);
         result.BuildsCancelled.Should().Be(1);
@@ -131,7 +131,7 @@ public class BuildsServiceCancellationTests
         _processes.Setup(x => x.KillTrackedProcesses(null)).Returns(0);
         _builds.Setup(x => x.Get(It.IsAny<Func<DomainModpackBuild, bool>>())).Returns(new List<DomainModpackBuild>());
 
-        var result = await _subject.EmergencyCleanupStuckBuilds();
+        var result = await _subject.EmergencyCleanupStuckBuilds(_ => false);
 
         result.ProcessesKilled.Should().Be(0);
         result.BuildsCancelled.Should().Be(0);
@@ -150,7 +150,7 @@ public class BuildsServiceCancellationTests
         };
         CommitStepUpdates([runningBuild]);
 
-        var result = await _subject.EmergencyCleanupStuckBuilds();
+        var result = await _subject.EmergencyCleanupStuckBuilds(_ => false);
 
         result.ProcessesKilled.Should().Be(3);
         result.BuildsCancelled.Should().Be(1);

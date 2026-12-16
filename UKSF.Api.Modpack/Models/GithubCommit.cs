@@ -8,4 +8,6 @@ public class GithubCommit
     public string Before { get; set; }
     public string Branch { get; set; }
     public string Message { get; set; }
+
+    public GithubCommit Copy() => (GithubCommit)MemberwiseClone();
 }

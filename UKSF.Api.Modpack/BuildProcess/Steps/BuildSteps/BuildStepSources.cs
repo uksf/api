@@ -71,8 +71,8 @@ public class BuildStepSources : GitBuildStep
             updated = !string.Equals(released, head);
         }
 
-        SetEnvironmentVariable($"{modName}_updated", updated);
-        SetEnvironmentVariable($"{modName}_commit", head);
+        await SetEnvironmentVariable($"{modName}_updated", updated);
+        await SetEnvironmentVariable($"{modName}_commit", head);
         StepLogger.LogSurround($"Checked out latest {displayName}{(updated ? "" : " (No Changes)")}");
     }
 

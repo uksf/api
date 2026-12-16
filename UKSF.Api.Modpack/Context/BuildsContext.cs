@@ -108,7 +108,7 @@ public class BuildsContext(IMongoCollectionFactory mongoCollectionFactory, IEven
             BuilderId = source.BuilderId,
             BuildNumber = source.BuildNumber,
             BuildResult = source.BuildResult,
-            Commit = source.Commit,
+            Commit = source.Commit?.Copy(),
             Environment = source.Environment,
             EnvironmentVariables = source.EnvironmentVariables is null ? null : new Dictionary<string, object>(source.EnvironmentVariables),
             Finished = source.Finished,

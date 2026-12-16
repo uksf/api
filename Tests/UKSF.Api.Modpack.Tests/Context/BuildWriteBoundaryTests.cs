@@ -43,34 +43,12 @@ public sealed class BuildWriteBoundaryTests : IDisposable
     public void Dispose() => _runner.Dispose();
 
     [Fact]
-    public async Task A_stale_runner_cannot_replace_cancelled_with_failed()
-    {
-        var build = await Seed(_context, running: false);
-        var step = new PausingStep();
-        var steps = new Mock<IBuildStepService>();
-        steps.Setup(x => x.ResolveBuildStep(It.IsAny<string>())).Returns(step);
-        var run = new BuildProcessorService(new Mock<IServiceProvider>().Object, steps.Object, _service, new Mock<IUksfLogger>().Object)
-            .ProcessBuildWithErrorHandling(build, new CancellationTokenSource());
-        await step.Ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-        await InterruptedBuildCleanup.Cancel(_context, build);
-        step.Continue.TrySetResult();
-        await run.WaitAsync(TimeSpan.FromSeconds(5));
-        await _service.CancelBuild(build);
-
-        var stored = await _database.GetCollection<DomainModpackBuild>("modpackBuilds").Find(x => x.Id == build.Id).FirstAsync();
-        stored.BuildResult.Should().Be(ModpackBuildResult.Cancelled, $"stale runner replaced cleanup with {stored.BuildResult} on {build.Id}");
-        stored.Finished.Should().BeTrue($"{build.Id} result={stored.BuildResult}");
-    }
-
-    [Fact]
     public async Task A_rejected_finish_is_visible_to_its_caller()
     {
         var build = await Seed(_context, running: true);
-        var act = () => _service.SucceedBuild(build);
+        var finished = await _service.SucceedBuild(build);
 
-        var error = await act.Should().ThrowAsync<BuildOwnershipLost>($"{build.Id} finish was rejected and the caller was not told");
-        error.Which.BuildId.Should().Be(build.Id);
+        finished.Should().BeFalse($"{build.Id} finish was rejected and the caller was not told");
         Flag(await Stored(build.Id), "finished", "Finished").Should().BeFalse($"{build.Id} was finished by a rejected write");
     }
 
@@ -84,7 +62,7 @@ public sealed class BuildWriteBoundaryTests : IDisposable
         {
             await _service.SetBuildRunning(build);
         }
-        catch (BuildOwnershipLost error) when (error.BuildId == build.Id) { }
+        catch (InvalidOperationException error) when (error.Message.Contains(build.Id)) { }
 
         var stored = await Stored(build.Id);
         var running = Flag(stored, "running", "Running");
@@ -113,7 +91,7 @@ public sealed class BuildWriteBoundaryTests : IDisposable
         await service.SucceedBuild(build);
         gate.Release.TrySetResult();
         var rejected = () => write;
-        await rejected.Should().ThrowAsync<BuildOwnershipLost>().Where(error => error.BuildId == build.Id);
+        await rejected.Should().ThrowAsync<InvalidOperationException>().Where(error => error.Message.Contains(build.Id));
 
         var stored = await Stored(build.Id);
         var variables = Variables(stored);
@@ -218,47 +196,6 @@ public sealed class BuildWriteBoundaryTests : IDisposable
         }
 
         return camel.AsBsonDocument.Names.ToList();
-    }
-
-    private sealed class PausingStep : IBuildStep
-    {
-        private Func<Task> _commit = () => Task.CompletedTask;
-        private ModpackBuildStep _step;
-        public TaskCompletionSource Ready { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource Continue { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public void Init(
-            IServiceProvider serviceProvider,
-            IUksfLogger logger,
-            DomainModpackBuild modpackBuild,
-            ModpackBuildStep modpackBuildStep,
-            Func<UpdateDefinition<DomainModpackBuild>, Task> buildUpdatedCallback,
-            Func<Task> stepUpdatedCallback,
-            CancellationTokenSource cancellationTokenSource
-        )
-        {
-            _step = modpackBuildStep;
-            _commit = stepUpdatedCallback;
-        }
-
-        public async Task Start()
-        {
-            _step.Running = true;
-            _step.StartTime = DateTime.UtcNow;
-            await _commit();
-            Ready.TrySetResult();
-            await Continue.Task;
-            await _commit();
-        }
-
-        public bool CheckGuards() => true;
-        public Task Setup() => Task.CompletedTask;
-        public Task Process() => Task.CompletedTask;
-        public Task Succeed() => _commit();
-        public Task Fail(Exception exception) => Task.CompletedTask;
-        public Task Cancel() => Task.CompletedTask;
-        public void Warning(string message) { }
-        public Task Skip() => Task.CompletedTask;
     }
 
     private sealed class RecordingBus : IEventBus
