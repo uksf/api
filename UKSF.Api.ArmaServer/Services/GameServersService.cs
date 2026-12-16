@@ -7,6 +7,7 @@ using UKSF.Api.ArmaServer.Signalr.Clients;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Models.Request;
 using UKSF.Api.Core.Services;
@@ -68,7 +69,7 @@ public class GameServersService(
 
     public async Task<bool> EditServerAsync(DomainGameServer server)
     {
-        var oldGameServer = gameServersContext.GetSingle(server.Id);
+        var oldGameServer = gameServersContext.GetSingle(server.Id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.Changes(server)}");
         var environmentChanged = false;
         if (oldGameServer.Environment != server.Environment)

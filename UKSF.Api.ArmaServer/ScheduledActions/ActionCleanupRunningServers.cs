@@ -30,13 +30,13 @@ public class ActionCleanupRunningServers(
 
     public override async Task Run(params object[] parameters)
     {
-        if (processManager.GetInstanceCount() == 0)
+        var now = clock.UtcNow();
+        var current = gameServersContext.Get().ToList();
+        if (GameServerProcessManager.CountInstances(current) == 0)
         {
             return;
         }
 
-        var now = clock.UtcNow();
-        var current = gameServersContext.Get().ToList();
         foreach (var stuck in current)
         {
             if (StuckState(stuck, now) is { } state)
@@ -45,19 +45,8 @@ public class ActionCleanupRunningServers(
             }
         }
 
-        if (current.Any(server => server.Status.StopPhase != StopPhase.None && !StuckStopping(server, now)))
-        {
-            logger.LogInfo("Skipping running server cleanup while a server is stopping");
-            return;
-        }
-
         foreach (var runningServer in current.Where(server => server.Status.Running && server.Status.StopPhase == StopPhase.None))
         {
-            if (gameServersContext.GetSingle(runningServer.Id) is null)
-            {
-                continue;
-            }
-
             try
             {
                 await processManager.StopIfIdleAsync(runningServer.Id);

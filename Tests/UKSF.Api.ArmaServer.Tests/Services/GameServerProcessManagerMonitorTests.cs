@@ -41,17 +41,8 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
 
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns((Process)null);
         TestProcess.Sight();
-        var callCount = 0;
-        _mockContext.Setup(x => x.Get())
-                    .Returns(() =>
-                        {
-                            callCount++;
-                            return callCount == 1 ? new List<DomainGameServer> { server } : new List<DomainGameServer>();
-                        }
-                    );
 
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(1000);
+        await _sut.CheckServer(server);
 
         server.ProcessId.Should().BeNull();
         server.Status.Running.Should().BeFalse();
@@ -61,11 +52,100 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
     [Fact]
     public async Task Monitor_WhenNoServersAndNoOrphanedProcesses_ExitsAndPushesZeroCount()
     {
-        _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer>());
+        _mockContext.Setup(x => x.Get()).Returns(() => new List<DomainGameServer>());
 
         _sut.EnsureMonitorRunning();
-        await Task.Delay(500);
+        await _sut.MonitorTask.WaitAsync(TimeSpan.FromSeconds(5));
 
+        _mockContext.Verify(x => x.Get(), Times.Exactly(3));
+        _mockServersClient.Verify(x => x.ReceiveInstanceCount(It.IsAny<int>()), Times.Once);
         _mockServersClient.Verify(x => x.ReceiveInstanceCount(0), Times.Once);
+    }
+
+    [Fact]
+    public async Task MonitorTick_WhenEveryServerIsRunning_ReadsTwiceAndPublishesTheCountOnce()
+    {
+        var live = Running("s1", 7001);
+        TestProcess.Sight(live.ServerProcess);
+        _servers.Add(live);
+        _mockContext.Setup(x => x.Get()).Returns(() => _servers);
+
+        var tracked = await _sut.MonitorTickAsync();
+
+        tracked.Should().ContainSingle().Which.Id.Should().Be("s1");
+        _mockContext.Verify(x => x.Get(), Times.Exactly(2));
+        _mockServersClient.Verify(x => x.ReceiveInstanceCount(It.IsAny<int>()), Times.Once);
+        _mockServersClient.Verify(x => x.ReceiveInstanceCount(1), Times.Once);
+        _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task MonitorTick_WhenSeveralServersExit_CountsOnceAfterTheTick()
+    {
+        _servers.AddRange([Running("s1", 7001), Running("s2", 7002), Running("s3", 7003)]);
+        TestProcess.Sight();
+        _mockContext.Setup(x => x.Get()).Returns(() => _servers);
+
+        var tracked = await _sut.MonitorTickAsync();
+
+        tracked.Should().BeEmpty();
+        _servers.Should().OnlyContain(server => server.ProcessId == null);
+        _mockContext.Verify(x => x.Get(), Times.Exactly(2));
+        _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Exactly(3));
+        _mockServersClient.Verify(x => x.ReceiveInstanceCount(It.IsAny<int>()), Times.Once);
+        _mockServersClient.Verify(x => x.ReceiveInstanceCount(0), Times.Once);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MonitorTick_WhenAReaderRecordsZeroBeforeTheFinalRead_StillAnnouncesZero(bool orphanedHeadlessClient)
+    {
+        var instance = new TrackedProcess(7001, HeadlessClientStart, "test-boot", 50);
+        var server = orphanedHeadlessClient
+            ? new DomainGameServer
+            {
+                Id = "s1",
+                Name = "s1",
+                HeadlessClients = [instance],
+                Status = new GameServerStatus()
+            }
+            : Running("s1", instance.ProcessId);
+        _servers.Add(server);
+        var live = TestProcess.Sight(instance);
+        var reads = 0;
+        _mockContext.Setup(x => x.Get())
+                    .Returns(() =>
+                        {
+                            if (++reads == 4)
+                            {
+                                _sut.GetInstanceCount().Should().Be(0);
+                            }
+
+                            return _servers;
+                        }
+                    );
+        var announced = new List<int>();
+        _mockServersClient.Setup(x => x.ReceiveInstanceCount(It.IsAny<int>())).Callback<int>(announced.Add).Returns(Task.CompletedTask);
+
+        (await _sut.MonitorTickAsync()).Should().ContainSingle();
+        live.Exit(instance.ProcessId);
+        var tracked = await _sut.MonitorTickAsync();
+
+        tracked.Should().BeEmpty();
+        announced.Should().Equal(1, 0);
+    }
+
+    private static DomainGameServer Running(string id, int processId)
+    {
+        var server = new DomainGameServer
+        {
+            Id = id,
+            Name = id,
+            HeadlessClients = [],
+            Status = new GameServerStatus { Running = true }
+        };
+        TestProcess.Assign(server, new TrackedProcess(processId, HeadlessClientStart, "test-boot", 50));
+        return server;
     }
 }

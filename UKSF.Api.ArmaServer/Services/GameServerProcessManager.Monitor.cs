@@ -25,6 +25,8 @@ public partial class GameServerProcessManager
         }
     }
 
+    internal Task MonitorTask { get; private set; } = Task.CompletedTask;
+
     public void EnsureMonitorRunning()
     {
         lock (_monitorLock)
@@ -33,7 +35,7 @@ public partial class GameServerProcessManager
             _monitorRunning = true;
         }
 
-        _ = Task.Run(MonitorLoop);
+        MonitorTask = Task.Run(MonitorLoop);
     }
 
     private static readonly TimeSpan MonitorRestartDelay = TimeSpan.FromSeconds(2);
@@ -41,36 +43,18 @@ public partial class GameServerProcessManager
 
     private async Task MonitorLoop()
     {
-        var lastInstanceCount = -1;
         try
         {
             while (true)
             {
-                List<DomainGameServer> serversWithProcess;
-                try
+                var tracked = await MonitorTickAsync();
+                if (tracked is null)
                 {
-                    serversWithProcess = gameServersContext.Get().Where(Tracked).ToList();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError("Process monitor failed to read server state, will retry next tick", ex);
                     await Task.Delay(TimeSpan.FromSeconds(5));
                     continue;
                 }
 
-                foreach (var server in serversWithProcess)
-                {
-                    await CheckServer(server);
-                }
-
-                var instanceCount = GetInstanceCount();
-                if (instanceCount != lastInstanceCount)
-                {
-                    await serversHub.Clients.All.ReceiveInstanceCount(instanceCount);
-                    lastInstanceCount = instanceCount;
-                }
-
-                if (!MonitorNeeded())
+                if (tracked.Count == 0)
                 {
                     lock (_monitorLock)
                     {
@@ -84,7 +68,7 @@ public partial class GameServerProcessManager
                     continue;
                 }
 
-                await Task.Delay(serversWithProcess.Count == 0 ? TimeSpan.FromSeconds(30) : CalculateTickInterval(serversWithProcess));
+                await Task.Delay(CalculateTickInterval(tracked));
             }
         }
         catch (Exception ex)
@@ -98,6 +82,28 @@ public partial class GameServerProcessManager
 
             EnsureMonitorRunning();
         }
+    }
+
+    internal async Task<List<DomainGameServer>> MonitorTickAsync()
+    {
+        List<DomainGameServer> serversWithProcess;
+        try
+        {
+            serversWithProcess = gameServersContext.Get().Where(Tracked).ToList();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("Process monitor failed to read server state, will retry next tick", ex);
+            return null;
+        }
+
+        foreach (var server in serversWithProcess)
+        {
+            await CheckServer(server);
+        }
+
+        var snapshot = await PublishTickInstanceCountAsync();
+        return snapshot.Where(Tracked).ToList();
     }
 
     internal async Task CheckServer(DomainGameServer snapshot)
@@ -172,7 +178,7 @@ public partial class GameServerProcessManager
         await gameServersContext.Update(gameServer.Id, GameServerUpdates.HeadlessClients(alive));
     }
 
-    private async Task ResetServerToDeadAsync(DomainGameServer server, bool push)
+    private async Task ResetServerToDeadAsync(DomainGameServer server)
     {
         var activeSessionId = server.Status.CurrentMissionSessionId;
         if (!string.IsNullOrEmpty(activeSessionId))
@@ -185,20 +191,17 @@ public partial class GameServerProcessManager
         server.LaunchedBy = null;
         server.Status = new GameServerStatus();
         _shutdownSentAt.TryRemove(server.Id, out _);
+        _shutdownCommand.TryRemove(server.Id, out _);
         _watchdogWarned.TryRemove(server.Id, out _);
         _orphanWarned.TryRemove(server.Id, out _);
 
         await gameServersContext.Update(server.Id, GameServerUpdates.ProcessState(server));
-
-        if (push)
-        {
-            await PushServerUpdateAsync(server);
-        }
     }
 
     private async Task HandleProcessGone(DomainGameServer server)
     {
-        await ResetServerToDeadAsync(server, push: true);
+        await ResetServerToDeadAsync(server);
+        await PublishWithKnownCountAsync(server);
         logger.LogInfo($"Process monitor detected server '{server.Name}' is offline");
     }
 

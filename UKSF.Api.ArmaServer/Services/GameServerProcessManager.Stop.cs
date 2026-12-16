@@ -6,6 +6,7 @@ public partial class GameServerProcessManager
 {
     private static readonly TimeSpan CommandTimeoutUnderServerLock = TimeSpan.FromSeconds(5);
     private const string SqfShutdownCommandEnvelope = "[\"shutdown\"]";
+    private const string SqfIdleShutdownCommandEnvelope = "[\"shutdown\",\"idle\"]";
 
     public async Task StopServerAsync(DomainGameServer requested)
     {
@@ -56,7 +57,7 @@ public partial class GameServerProcessManager
         }
 
         logger.LogInfo($"Requested shutdown for idle server '{server.Name}'");
-        await BeginGracefulStopAsync(server);
+        await BeginGracefulStopAsync(server, SqfIdleShutdownCommandEnvelope);
     }
 
     private async Task StopCurrentServerAsync(DomainGameServer current)
@@ -67,17 +68,17 @@ public partial class GameServerProcessManager
             return;
         }
 
-        if (current.Status.Running && StopPhaseWatchdog.MissionLoaded(current.Status))
+        if (current.Status.Mission is "" && !StopPhaseWatchdog.MissionLoaded(current.Status))
         {
-            await BeginGracefulStopAsync(current);
+            await KillServerCoreAsync(current);
+            await PushServerUpdateAsync(current);
             return;
         }
 
-        await KillServerCoreAsync(current);
-        await PushServerUpdateAsync(current);
+        await BeginGracefulStopAsync(current, SqfShutdownCommandEnvelope);
     }
 
-    private async Task BeginGracefulStopAsync(DomainGameServer current)
+    private async Task BeginGracefulStopAsync(DomainGameServer current, string command)
     {
         if (current.Status.StopPhase == StopPhase.None)
         {
@@ -88,14 +89,16 @@ public partial class GameServerProcessManager
             await gameServersContext.Update(current.Id, GameServerUpdates.StopState(current.Status));
         }
 
-        await SendShutdownCommandAsync(current);
+        await SendShutdownCommandAsync(current, command);
         await PushServerUpdateAsync(current);
     }
 
     private static bool ShutdownUnacknowledged(GameServerStatus status) => status.StopPhase == StopPhase.Ending && status.StopPhaseEnteredAt is null;
 
-    private async Task SendShutdownCommandAsync(DomainGameServer server)
+    private async Task SendShutdownCommandAsync(DomainGameServer server, string command = null)
     {
+        command ??= _shutdownCommand.GetValueOrDefault(server.Id, SqfShutdownCommandEnvelope);
+        _shutdownCommand[server.Id] = command;
         _shutdownSentAt[server.Id] = DateTime.UtcNow;
         if (OwnedProcesses.Probe(server.ServerProcess) != OwnedProcessState.Matches)
         {
@@ -103,17 +106,22 @@ public partial class GameServerProcessManager
             return;
         }
 
-        await SendShutdownAsync(server.ApiPort, $"game server '{server.Name}'");
+        await SendShutdownAsync(server.ApiPort, server.Name, command);
     }
 
-    private async Task SendShutdownAsync(int port, string context)
+    private async Task SendShutdownAsync(int port, string serverName, string command)
     {
+        var context = $"game server '{serverName}'";
         try
         {
             using var client = httpClientFactory.CreateClient();
             client.Timeout = CommandTimeoutUnderServerLock;
-            var content = new StringContent(SqfShutdownCommandEnvelope, System.Text.Encoding.UTF8, "text/plain");
-            await client.PostAsync($"http://127.0.0.1:{port}/command", content);
+            using var content = new StringContent(command, System.Text.Encoding.UTF8, "text/plain");
+            using var response = await client.PostAsync($"http://127.0.0.1:{port}/command", content);
+            if (!response.IsSuccessStatusCode)
+            {
+                logger.LogWarning($"'{serverName}' refused {command} with status {(int)response.StatusCode}");
+            }
         }
         catch (HttpRequestException ex)
         {

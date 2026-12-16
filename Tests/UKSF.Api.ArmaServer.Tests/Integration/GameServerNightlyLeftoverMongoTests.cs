@@ -113,7 +113,7 @@ public sealed class GameServerNightlyLeftoverMongoTests : GameServerMongoHarness
         logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("Stalled") && message.Contains("Saving"))), Times.Once);
         processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         var shutdown = _requests.Single(request => request.Url == "http://127.0.0.1:2309/command");
-        shutdown.Body.Should().Be("[\"shutdown\"]");
+        shutdown.Body.Should().Be("[\"shutdown\",\"idle\"]");
         var storedStalled = await Stored.Find(x => x.Id == stalled.Id).SingleAsync();
         storedStalled.ProcessId.Should().Be(9090);
         storedStalled.Status.StopPhase.Should().Be(StopPhase.Saving);

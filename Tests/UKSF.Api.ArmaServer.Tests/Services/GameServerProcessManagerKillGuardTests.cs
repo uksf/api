@@ -206,6 +206,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     public async Task Stop_WhenTheMissionNeverStarted_KillsInsteadOfWaitingForTheGame()
     {
         var server = Server(StopPhase.None, missionSessionId: null);
+        server.Status.Mission = "";
         _servers.Add(server);
 
         await _sut.StopServerAsync(server);
@@ -220,6 +221,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     public async Task Stop_WhenAnUnloadedServerIsStuckWaitingForShutdown_KillsIt()
     {
         var server = Server(StopPhase.Ending, missionSessionId: null);
+        server.Status.Mission = "";
         server.Status.StopRequestedAt = DateTime.UtcNow.AddMinutes(-30);
         _servers.Add(server);
 

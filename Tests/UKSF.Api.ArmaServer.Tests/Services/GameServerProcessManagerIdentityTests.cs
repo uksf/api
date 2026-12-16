@@ -53,11 +53,8 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
         TestProcess.Assign(server, TestProcess.Reused(TestProcess.Current()));
         _servers.Add(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
-        var calls = 0;
-        _mockContext.Setup(x => x.Get()).Returns(() => ++calls == 1 ? new List<DomainGameServer> { server } : new List<DomainGameServer>());
 
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(1000);
+        await _sut.CheckServer(server);
 
         server.ProcessId.Should().BeNull();
         server.ProcessStartTicks.Should().BeNull();
@@ -83,11 +80,8 @@ public class GameServerProcessManagerIdentityTests : GameServerProcessManagerTes
         TestProcess.Assign(server, TestProcess.Current());
         _servers.Add(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(_process.Id)).Returns(_process);
-        var calls = 0;
-        _mockContext.Setup(x => x.Get()).Returns(() => ++calls <= 2 ? new List<DomainGameServer> { server } : new List<DomainGameServer>());
 
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(1000);
+        await _sut.CheckServer(server);
 
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         server.ProcessId.Should().Be(_process.Id);

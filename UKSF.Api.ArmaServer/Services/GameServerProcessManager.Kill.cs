@@ -87,7 +87,7 @@ public partial class GameServerProcessManager
                 $"'{server.Name}' PID {processId} has no recorded identity, so it was not signalled and may still be running; its row is cleared"
             );
             server.HeadlessClients = WithoutGone(server.HeadlessClients);
-            await ResetServerToDeadAsync(server, push: false);
+            await ResetServerToDeadAsync(server);
             return;
         }
 
@@ -100,7 +100,7 @@ public partial class GameServerProcessManager
 
         await KillAndWaitAsync(server.HeadlessClients);
         server.HeadlessClients = WithoutGone(server.HeadlessClients);
-        await ResetServerToDeadAsync(server, push: false);
+        await ResetServerToDeadAsync(server);
     }
 
     private async Task ReleaseSelectedAsync(DomainGameServer server, IReadOnlySet<TrackedProcess> selected)
@@ -114,7 +114,7 @@ public partial class GameServerProcessManager
         server.HeadlessClients = server.HeadlessClients.Where(headlessClient => !released.Contains(headlessClient)).ToList();
         if (server.ServerProcess is { } dedicated && released.Contains(dedicated))
         {
-            await ResetServerToDeadAsync(server, push: false);
+            await ResetServerToDeadAsync(server);
             return;
         }
 
