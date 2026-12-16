@@ -32,7 +32,6 @@ public partial class GameServerProcessManager(
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _serverLocks = new();
     private readonly ConcurrentDictionary<string, DateTime> _shutdownSentAt = new();
     private readonly ConcurrentDictionary<string, string> _shutdownCommand = new();
-    private int _knownInstanceCount;
     private readonly ConcurrentDictionary<string, bool> _watchdogWarned = new();
     private readonly ConcurrentDictionary<string, bool> _orphanWarned = new();
     private readonly Lock _monitorLock = new();
@@ -82,47 +81,6 @@ public partial class GameServerProcessManager(
         }
 
         return WithCurrentServerAsync(serverId, action);
-    }
-
-    public int GetInstanceCount() => _knownInstanceCount = CountInstances(gameServersContext.Get());
-
-    internal static int CountInstances(IEnumerable<DomainGameServer> servers) =>
-        servers.Sum(server => (server.ProcessId is null ? 0 : 1) + server.HeadlessClients.Count);
-
-    public Task PushServerUpdateAsync(DomainGameServer server) => PublishServerAsync(server, GetInstanceCount());
-
-    private Task PublishObservedAsync(DomainGameServer server) => PublishServerAsync(server, _knownInstanceCount);
-
-    private async Task PublishServerAsync(DomainGameServer server, int instanceCount)
-    {
-        server.LogSources = rptLogService.GetLogSources(server);
-        if (server.Status is not null)
-        {
-            server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
-        }
-
-        await serversHub.Clients.All.ReceiveServerUpdate(new GameServerUpdate { Server = server, InstanceCount = instanceCount });
-    }
-
-    public async Task PushAllServersUpdateAsync()
-    {
-        var servers = gameServersContext.Get().ToList();
-        foreach (var server in servers)
-        {
-            server.LogSources = rptLogService.GetLogSources(server);
-            if (server.Status is not null)
-            {
-                server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
-            }
-        }
-
-        var update = new GameServersUpdate
-        {
-            Servers = servers,
-            Missions = missionsService.GetActiveMissions(),
-            InstanceCount = GetInstanceCount()
-        };
-        await serversHub.Clients.All.ReceiveServersUpdate(update);
     }
 
     public async Task LaunchServerAsync(DomainGameServer requested, string missionName, string launchedBy, int playerCount)

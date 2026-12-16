@@ -38,13 +38,12 @@ public partial class GameServerProcessManager
         MonitorTask = Task.Run(MonitorLoop);
     }
 
-    private int _publishedInstanceCount = -1;
     private static readonly TimeSpan MonitorRestartDelay = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan ShutdownResendInterval = TimeSpan.FromSeconds(15);
 
     private async Task MonitorLoop()
     {
-        _publishedInstanceCount = -1;
+        _instanceCountAnnounced = false;
         try
         {
             while (true)
@@ -104,15 +103,7 @@ public partial class GameServerProcessManager
             await CheckServer(server);
         }
 
-        var snapshot = gameServersContext.Get().ToList();
-        var instanceCount = CountInstances(snapshot);
-        _knownInstanceCount = instanceCount;
-        if (instanceCount != _publishedInstanceCount)
-        {
-            await serversHub.Clients.All.ReceiveInstanceCount(instanceCount);
-            _publishedInstanceCount = instanceCount;
-        }
-
+        var snapshot = await PublishTickInstanceCountAsync();
         return snapshot.Where(Tracked).ToList();
     }
 
@@ -188,7 +179,7 @@ public partial class GameServerProcessManager
         await gameServersContext.Update(gameServer.Id, GameServerUpdates.HeadlessClients(alive));
     }
 
-    private async Task ResetServerToDeadAsync(DomainGameServer server, bool push)
+    private async Task ResetServerToDeadAsync(DomainGameServer server)
     {
         var activeSessionId = server.Status.CurrentMissionSessionId;
         if (!string.IsNullOrEmpty(activeSessionId))
@@ -206,16 +197,12 @@ public partial class GameServerProcessManager
         _orphanWarned.TryRemove(server.Id, out _);
 
         await gameServersContext.Update(server.Id, GameServerUpdates.ProcessState(server));
-
-        if (push)
-        {
-            await PushServerUpdateAsync(server);
-        }
     }
 
     private async Task HandleProcessGone(DomainGameServer server)
     {
-        await ResetServerToDeadAsync(server, push: true);
+        await ResetServerToDeadAsync(server);
+        await PublishWithKnownCountAsync(server);
         logger.LogInfo($"Process monitor detected server '{server.Name}' is offline");
     }
 

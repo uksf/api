@@ -82,7 +82,10 @@ public partial class GameServerProcessManager
                 status.MaxPlayers = gameServerHelpers.GetMaxPlayerCountFromConfig(gameServer);
                 status.LastEventReceived = DateTime.UtcNow;
                 await gameServersContext.Update(gameServer.Id, GameServerUpdates.Observed(status, observed));
-                await PublishObservedAsync(gameServer);
+                if (gameServersContext.GetSingle(gameServer.Id) is { } current)
+                {
+                    await PublishWithKnownCountAsync(current);
+                }
             }
         );
 

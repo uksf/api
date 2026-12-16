@@ -182,12 +182,13 @@ public class GameServersControllerTests
             Name = "Test",
             Environment = GameEnvironment.Release
         };
-        var updatedServer = new DomainGameServer { Id = "s1", Name = "Test" };
-        _mockGameServersService.Setup(x => x.GetServer("s1")).Returns(updatedServer);
+        _mockGameServersService.Setup(x => x.EditServerAsync(gameServer)).ReturnsAsync(true);
+        _mockProcessManager.Setup(x => x.EditAndPublishAsync("s1", It.IsAny<Func<Task<bool>>>())).Returns<string, Func<Task<bool>>>((_, edit) => edit());
 
-        await _sut.EditGameServer(gameServer);
+        var environmentChanged = await _sut.EditGameServer(gameServer);
 
+        environmentChanged.Should().BeTrue();
         _mockGameServersService.Verify(x => x.EditServerAsync(gameServer), Times.Once);
-        _mockProcessManager.Verify(x => x.PushServerUpdateAsync(updatedServer), Times.Once);
+        _mockProcessManager.Verify(x => x.EditAndPublishAsync("s1", It.IsAny<Func<Task<bool>>>()), Times.Once);
     }
 }

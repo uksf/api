@@ -67,9 +67,7 @@ public class GameServersController(
     [Authorize]
     public async Task<bool> EditGameServer([FromBody] DomainGameServer gameServer)
     {
-        var environmentChanged = await gameServersService.EditServerAsync(gameServer);
-        await processManager.PushServerUpdateAsync(gameServersService.GetServer(gameServer.Id));
-        return environmentChanged;
+        return await processManager.EditAndPublishAsync(gameServer.Id, () => gameServersService.EditServerAsync(gameServer));
     }
 
     [HttpDelete("{id}")]
