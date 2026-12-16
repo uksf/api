@@ -24,7 +24,8 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
     [Theory]
     [InlineData("[[\"players\",[]]]")]
     [InlineData("[[\"players\",[]],[\"checksIdleShutdown\",false]]")]
-    public async Task StopIfIdleAsync_LeavesAnOlderServerRunning(string status)
+    [InlineData("[[\"players\",[\"Ada\"]],[\"checksIdleShutdown\",true]]")]
+    public async Task StopIfIdleAsync_LeavesAnOlderOrOccupiedServerRunning(string status)
     {
         var server = RunningServer();
         _servers.Add(server);
@@ -60,7 +61,7 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
     }
 
     [Fact]
-    public async Task Monitor_AfterRestart_DoesNotTurnIdleStopIntoOperatorStop()
+    public async Task Monitor_AfterRestart_DoesNotRetryAnUnacknowledgedIdleStop()
     {
         var server = RunningServer();
         _servers.Add(server);
@@ -71,7 +72,7 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
         restarted._servers.Add(server);
         await restarted._sut.CheckServer(server);
 
-        restarted._handler.Posts.Should().NotContain("[\"shutdown\"]");
+        restarted._handler.Posts.Should().BeEmpty();
     }
 
     [Fact]
