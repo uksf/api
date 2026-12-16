@@ -35,6 +35,7 @@ public static class ApiArmaServerExtensions
                            .AddQueries()
                            .AddActions()
                            .AddHostedService<MissionStatsIndexes>()
+                           .AddHostedService<DevRunIndexes>()
                            .AddHostedService<NpcIndexes>()
                            .AddHostedService<NpcVoiceReconciler>()
                            .AddHostedService<NpcMoodGenWorker>()

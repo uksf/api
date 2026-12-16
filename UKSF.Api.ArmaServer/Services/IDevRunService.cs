@@ -21,5 +21,5 @@ public interface IDevRunService
     DevRunStatusResponse GetStatus(string runId);
     Task AppendLogAsync(string runId, string line);
     Task AppendResultAsync(string runId, string payload);
-    Task FinishAsync(string runId);
+    Task FinishAsync(string runId, string failureReason = null);
 }

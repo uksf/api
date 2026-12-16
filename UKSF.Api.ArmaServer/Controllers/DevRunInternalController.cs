@@ -26,9 +26,9 @@ public class DevRunInternalController(IDevRunService service) : ControllerBase
     }
 
     [HttpPost("{runId}/finish")]
-    public async Task<IActionResult> Finish(string runId)
+    public async Task<IActionResult> Finish(string runId, [FromQuery] string failure = null)
     {
-        await service.FinishAsync(runId);
+        await service.FinishAsync(runId, failure);
         return NoContent();
     }
 }
