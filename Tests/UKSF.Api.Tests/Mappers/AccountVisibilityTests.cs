@@ -1,3 +1,4 @@
+using System.Linq;
 using FluentAssertions;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Models;
