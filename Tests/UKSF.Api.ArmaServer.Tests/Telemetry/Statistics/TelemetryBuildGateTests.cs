@@ -58,7 +58,7 @@ public sealed class TelemetryBuildGateTests : IDisposable
             },
             Moq.Mock.Of<IUksfLogger>()
         );
-        var endpoint = new TelemetryStatisticsController(pass).Compute(["run-a"]);
+        var endpoint = Task.Run(() => new TelemetryStatisticsController(pass).Compute(["run-a"]));
 
         await firstBuild.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var worker = pass.Run(Received.AddMinutes(3), CancellationToken.None);
@@ -101,7 +101,7 @@ public sealed class TelemetryBuildGateTests : IDisposable
             },
             Moq.Mock.Of<IUksfLogger>()
         );
-        var worker = pass.Run(Received.AddMinutes(3), CancellationToken.None);
+        var worker = Task.Run(() => pass.Run(Received.AddMinutes(3), CancellationToken.None));
 
         await firstBuild.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var endpoint = new TelemetryStatisticsController(pass).Compute(["run-a"]);
