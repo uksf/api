@@ -78,7 +78,7 @@ public class TelemetryAttributionTests
         var result = Build(Base().Identity("8:1", "B_Soldier_F", "WEST", "Rifleman").Row(28, "2:1", "8:1", 1).At(1).Row(4, "3:1", "8:1", "8:1"));
 
         result.Players.Should().NotContainKey("P1");
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public class TelemetryAttributionTests
 
         result.Players["E1"].Kills.Should().BeEquivalentTo(new KillStats());
         result.Players["E2"].Kills.Should().BeEquivalentTo(new KillStats { Indirect = 1 });
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]

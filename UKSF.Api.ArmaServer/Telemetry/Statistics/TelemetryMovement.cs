@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 
-internal readonly struct PoseSample(string entity, long time, int producer, double x, double y, double z, int order, bool claim, bool man, bool armed)
+internal readonly struct PoseSample(string entity, long time, int producer, double x, double y, double z, int order, bool claim, bool man)
 {
     public string Entity { get; } = entity;
     public long Time { get; } = time;
@@ -13,7 +13,6 @@ internal readonly struct PoseSample(string entity, long time, int producer, doub
     public int Order { get; } = order;
     public bool Claim { get; } = claim;
     public bool Man { get; } = man;
-    public bool Armed { get; } = armed;
 }
 
 internal static class TelemetryMovement

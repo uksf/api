@@ -66,9 +66,6 @@ internal sealed class SegmentWriter
     public SegmentWriter Pose(string id, double x, double y, double z) =>
         Row(0, id, x, y, z, 0, 1, 0, 0, 0, 0, "AmovPercMstpSnonWnonDnon", "STAND", 0, 1, 0, 0);
 
-    public SegmentWriter UnarmedPose(string id, double x, double y, double z) =>
-        Row(0, id, x, y, z, 0, 1, 0, 0, 0, 0, "AmovPercMstpSnonWnonDnon", "STAND", 0, 0, 0, 0);
-
     public SegmentWriter VehiclePose(string id, double x, double y, double z) => Row(0, id, x, y, z, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0);
 
     public byte[] Sealed() => TelemetrySegment.Seal(Encoding.UTF8.GetBytes(_text.ToString()));

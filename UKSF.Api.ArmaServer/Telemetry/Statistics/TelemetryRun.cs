@@ -162,20 +162,9 @@ public sealed class TelemetryRun
     }
 
     private static PoseSample Pose(TelemetryRow row, bool man) =>
-        new(
-            row.Id(0),
-            row.Time,
-            row.Producer,
-            row.Number(1),
-            row.Number(2),
-            row.Number(3),
-            row.Order,
-            false,
-            man,
-            man && (row.Number(12) != 0 || row.Number(13) != 0 || row.Number(14) != 0)
-        );
+        new(row.Id(0), row.Time, row.Producer, row.Number(1), row.Number(2), row.Number(3), row.Order, false, man);
 
-    private static PoseSample Claim(TelemetryRow row) => new(row.Id(0), row.Time, row.Producer, 0, 0, 0, row.Order, true, false, false);
+    private static PoseSample Claim(TelemetryRow row) => new(row.Id(0), row.Time, row.Producer, 0, 0, 0, row.Order, true, false);
 
     public bool UnderZeus(string unit, long time, int rtt) => ControlOf(unit, time, rtt, mode => mode == ControlMode) is not null;
 

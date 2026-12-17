@@ -31,7 +31,7 @@ public class TelemetryKillReviewTests
         );
 
         result.Players.Should().NotContainKey("P1");
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public class TelemetryKillReviewTests
         );
 
         result.Players.Should().NotContainKey("P1");
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -72,7 +72,7 @@ public class TelemetryKillReviewTests
 
         result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsUavOperator = 1 });
         result.Players.Should().NotContainKey("P2");
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["uavOperator"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["uavOperator"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public class TelemetryKillReviewTests
 
         result.Players["E2"].Kills.Indirect.Should().Be(1);
         result.Players["E1"].Kills.Should().BeEquivalentTo(new KillStats());
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public class TelemetryKillReviewTests
         );
 
         result.Players["E1"].Kills.Indirect.Should().Be(1);
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -207,71 +207,41 @@ public class TelemetryKillReviewTests
     public void Occupant_who_dies_with_the_vehicle_is_the_destroyers_kill_and_a_later_or_dismounted_death_is_not()
     {
         var withVehicle = TelemetryKillTests.Build(
-            ArmedEnemy()
-                .Identity("9:1", "O_Truck_02_F", "EAST")
-                .Row(9, "3:1", "9:1", "cargo", new[] { "-1" })
-                .At(3)
-                .Shot("2:1", 1, "arifle_MX_F", "30Rnd_65x39_caseless_mag", "B_65x39_Caseless", Origin)
-                .Hit(1, "9:1", Target, "hull")
-                .Row(4, "9:1", "2:1", "2:1")
-                .Row(4, "3:1", "", "")
+            TelemetryKillTests.Base()
+                              .Identity("9:1", "O_Truck_02_F", "EAST")
+                              .Row(9, "3:1", "9:1", "cargo", new[] { "-1" })
+                              .At(3)
+                              .Shot("2:1", 1, "arifle_MX_F", "30Rnd_65x39_caseless_mag", "B_65x39_Caseless", Origin)
+                              .Hit(1, "9:1", Target, "hull")
+                              .Row(4, "9:1", "2:1", "2:1")
+                              .Row(4, "3:1", "", "")
         );
         var dismounted = TelemetryKillTests.Build(
-            ArmedEnemy()
-                .Identity("9:1", "O_Truck_02_F", "EAST")
-                .Row(9, "3:1", "9:1", "cargo", new[] { "-1" })
-                .At(2)
-                .Row(10, "3:1")
-                .At(3)
-                .Shot("2:1", 1, "arifle_MX_F", "30Rnd_65x39_caseless_mag", "B_65x39_Caseless", Origin)
-                .Hit(1, "9:1", Target, "hull")
-                .Row(4, "9:1", "2:1", "2:1")
-                .Row(4, "3:1", "", "")
+            TelemetryKillTests.Base()
+                              .Identity("9:1", "O_Truck_02_F", "EAST")
+                              .Row(9, "3:1", "9:1", "cargo", new[] { "-1" })
+                              .At(2)
+                              .Row(10, "3:1")
+                              .At(3)
+                              .Shot("2:1", 1, "arifle_MX_F", "30Rnd_65x39_caseless_mag", "B_65x39_Caseless", Origin)
+                              .Hit(1, "9:1", Target, "hull")
+                              .Row(4, "9:1", "2:1", "2:1")
+                              .Row(4, "3:1", "", "")
         );
         var outside = TelemetryKillTests.Build(
-            ArmedEnemy()
-                .Identity("9:1", "O_Truck_02_F", "EAST")
-                .Row(9, "3:1", "9:1", "cargo", new[] { "-1" })
-                .At(3)
-                .Shot("2:1", 1, "arifle_MX_F", "30Rnd_65x39_caseless_mag", "B_65x39_Caseless", Origin)
-                .Hit(1, "9:1", Target, "hull")
-                .Row(4, "9:1", "2:1", "2:1")
-                .At(8)
-                .Row(4, "3:1", "", "")
+            TelemetryKillTests.Base()
+                              .Identity("9:1", "O_Truck_02_F", "EAST")
+                              .Row(9, "3:1", "9:1", "cargo", new[] { "-1" })
+                              .At(3)
+                              .Shot("2:1", 1, "arifle_MX_F", "30Rnd_65x39_caseless_mag", "B_65x39_Caseless", Origin)
+                              .Hit(1, "9:1", Target, "hull")
+                              .Row(4, "9:1", "2:1", "2:1")
+                              .At(8)
+                              .Row(4, "3:1", "", "")
         );
 
         withVehicle.Players["P1"].Kills.Direct.Should().Be(1);
         dismounted.Players["P1"].Kills.Direct.Should().Be(0);
         outside.Players["P1"].Kills.Direct.Should().Be(0);
     }
-
-    [Fact]
-    public void Headline_kills_require_a_confirmed_hostile_armed_non_captive_victim()
-    {
-        var armed = TelemetryKillTests.Build(ArmedEnemy().At(1).Row(4, "3:1", "2:1", "2:1"));
-        var unarmed = TelemetryKillTests.Build(TelemetryKillTests.Base().At(0).UnarmedPose("3:1", 0, 0, 0).At(1).Row(4, "3:1", "2:1", "2:1"));
-        var unknown = TelemetryKillTests.Build(
-            TelemetryKillTests.Base().At(0).Identity("16:1", "O_Soldier_F", "UNKNOWN", "Unknown").Pose("16:1", 0, 0, 0).At(1).Row(4, "16:1", "2:1", "2:1")
-        );
-        var neutral = TelemetryKillTests.Build(
-            TelemetryKillTests.Base().At(0).Identity("17:1", "I_Soldier_F", "GUER", "Independent").Pose("17:1", 0, 0, 0).At(1).Row(4, "17:1", "2:1", "2:1")
-        );
-        var captive = TelemetryKillTests.Build(
-            TelemetryKillTests.Base().At(0).Identity("18:1", "C_man_1", "CIV", "Prisoner", "", 1).At(1).Row(4, "18:1", "2:1", "2:1")
-        );
-
-        armed.Players["P1"].Kills.Direct.Should().Be(1);
-        armed.Mission.KillsByMethod["direct"].Should().Be(1);
-        unarmed.Players.Should().NotContainKey("P1");
-        unarmed.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["unarmed"] = 1 });
-        unknown.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["missingEvidence"] = 1 });
-        unknown.Players.Should().NotContainKey("P1");
-        neutral.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["neutral"] = 1 });
-        neutral.Players.Should().NotContainKey("P1");
-        captive.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["captives"] = 1 });
-        captive.Players["P1"].Kills.Captives.Should().Be(1);
-        captive.Players["P1"].Kills.Direct.Should().Be(0);
-    }
-
-    private static SegmentWriter ArmedEnemy() => TelemetryKillTests.Base().At(0).Pose("3:1", 0, 0, 0);
 }

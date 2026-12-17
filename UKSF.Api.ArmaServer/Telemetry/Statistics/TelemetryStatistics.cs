@@ -96,23 +96,6 @@ public sealed class TelemetryStatistics
         return new TelemetryCredit(Run.Uid(unit, time), seat is null ? "direct" : "vehicleCrew");
     }
 
-    internal bool? ArmedAt(string id, long time)
-    {
-        bool? armed = null;
-        var best = long.MinValue;
-        var order = int.MinValue;
-        foreach (var sample in Run.Samples)
-        {
-            if (sample.Claim || !sample.Man || sample.Entity != id || sample.Time > time) continue;
-            if (sample.Time < best || sample.Time == best && sample.Order <= order) continue;
-            best = sample.Time;
-            order = sample.Order;
-            armed = sample.Armed;
-        }
-
-        return armed;
-    }
-
     internal static string Key(string key)
     {
         key = (key ?? "").Replace(".", "").TrimStart('$');

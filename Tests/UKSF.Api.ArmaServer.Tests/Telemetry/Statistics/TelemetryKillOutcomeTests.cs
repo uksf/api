@@ -75,7 +75,7 @@ public class TelemetryKillOutcomeTests
         );
 
         result.Players["E1"].Kills.Should().BeEquivalentTo(new KillStats { Indirect = 1 });
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]

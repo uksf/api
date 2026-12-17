@@ -36,6 +36,8 @@ internal sealed class TelemetryKills
             else TelemetryStatistics.Casualties(_statistics.Mission, Run.Identity(victim, row.Time)?.Side).Killed++;
             var outcome = Decide(row, vehicle);
             _statistics.Mission.KillsByMethod[outcome.Method] = _statistics.Mission.KillsByMethod.GetValueOrDefault(outcome.Method) + 1;
+            if (!vehicle && outcome.Method is "direct" or "vehicleCrew" or "uavOperator" or "zeusRemoteControl")
+                _statistics.Mission.KillsByMethod["armedUnverified"] = _statistics.Mission.KillsByMethod.GetValueOrDefault("armedUnverified") + 1;
             Credit(row, outcome, vehicle);
         }
     }
@@ -59,12 +61,7 @@ internal sealed class TelemetryKills
         if (target is null || target.Side is "" or "UNKNOWN") return outcome with { Method = "missingEvidence", Uid = null };
         if (target.Side == "GUER") return outcome with { Method = "neutral", Uid = null };
         if (!HostilePair(attacker?.Side, target.Side)) return outcome with { Method = "missingEvidence", Uid = null };
-        return _statistics.ArmedAt(row.Id(0), row.Time) switch
-        {
-            null  => outcome with { Method = "missingEvidence", Uid = null },
-            false => outcome with { Method = "unarmed", Uid = null },
-            _     => outcome
-        };
+        return outcome;
     }
 
     private TelemetryKillOutcome Resolve(TelemetryRow row)

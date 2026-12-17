@@ -42,7 +42,7 @@ public class TelemetryKillTests
         stats.KillsByTargetType["infantry"].Types.Should().Equal(new Dictionary<string, int> { ["O_Soldier_F"] = 1 });
         stats.TotalDamageDealt.Should().Be(0.8);
         stats.DamageDealtByAmmo.Should().Equal(new Dictionary<string, double> { ["bullet"] = 0.8 });
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1, ["armedUnverified"] = 1 });
         result.Mission.CasualtiesBySide["EAST"].Should().BeEquivalentTo(new CasualtyStats { Killed = 1, Wounded = 1 });
     }
 
@@ -62,7 +62,7 @@ public class TelemetryKillTests
 
         result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsVehicleCrew = 1 });
         result.Players["P1"].KillsByWeapon["HMG_127"].Count.Should().Be(1);
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["vehicleCrew"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["vehicleCrew"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -84,7 +84,7 @@ public class TelemetryKillTests
         stats.TotalShots.Should().Be(1);
         stats.ExplosiveShots.Should().Be(1);
         stats.TotalHits.Should().Be(1);
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["uavOperator"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["uavOperator"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public class TelemetryKillTests
         );
 
         result.Players.Should().NotContainKey("P1");
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public class TelemetryKillTests
         result.Players["E1"].Kills.Should().BeEquivalentTo(new KillStats { Indirect = 1 });
         result.Players["P2"].TimesUnconscious.Should().Be(1);
         result.Players["P2"].WoundsByBodyPart.Should().Equal(new Dictionary<string, int> { ["leftleg"] = 1 });
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1 });
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
