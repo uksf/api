@@ -79,6 +79,7 @@ public static class ApiArmaServerExtensions
             return services.AddSingleton<ITelemetryIndex, TelemetryIndex>()
                            .AddSingleton<TelemetryService>()
                            .AddSingleton<IGameServersService, GameServersService>()
+                           .AddSingleton<IGameServerLifecycleReader, GameServerLifecycleReader>()
                            .AddSingleton<IMissionsService, MissionsService>()
                            .AddSingleton<IPersistenceSessionsService, PersistenceSessionsService>()
                            .AddSingleton<ILogSubscriptionService, LogSubscriptionService>()

@@ -58,6 +58,8 @@ public class DomainGameServer : MongoObject
 
     public string LaunchedBy { get; set; }
 
+    public SaveReport LastSaveReport { get; set; }
+
     public GameServerStatus Status { get; set; } = new();
 
     [BsonIgnore]
@@ -91,4 +93,11 @@ public class GameServerStatus
 
     [BsonIgnore]
     public MissionAo Ao { get; set; }
+}
+
+public class SaveReport
+{
+    public string Event { get; set; }
+    public string Outcome { get; set; }
+    public DateTime ReportedAt { get; set; }
 }
