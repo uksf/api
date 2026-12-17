@@ -53,7 +53,7 @@ public sealed class TelemetryArchiveIsolationTests : IDisposable
     }
 
     [Fact]
-    public async Task A_segment_that_cannot_be_built_is_logged_and_the_sibling_run_is_still_written()
+    public async Task A_malformed_known_record_is_a_decode_failure_and_the_sibling_run_is_still_written()
     {
         var logger = new Mock<IUksfLogger>();
         var pass = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => _archive, logger.Object);
@@ -62,7 +62,7 @@ public sealed class TelemetryArchiveIsolationTests : IDisposable
 
         (await pass.Run(Received.AddMinutes(3), CancellationToken.None)).Should().Equal("good-run");
 
-        logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains("run bad-run") && message.Contains("building statistics"))), Times.Once);
+        logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains("run bad-run") && message.Contains("decoding segments"))), Times.Once);
         (await Players("good-run")).Kills.Direct.Should().Be(1);
     }
 
