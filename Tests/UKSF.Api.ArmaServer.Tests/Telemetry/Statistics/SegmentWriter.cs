@@ -23,9 +23,9 @@ internal sealed class SegmentWriter
 
     public static DateTime TimeOf(int second) => Day.AddSeconds(StartSecond + second);
 
-    public SegmentWriter At(int second)
+    public SegmentWriter At(int second, int millisecond = 0)
     {
-        _text.Append($"S\t{Day.Year}\t{Day.Month}\t{Day.Day}\t{StartSecond + second}\t0\n");
+        _text.Append($"S\t{Day.Year}\t{Day.Month}\t{Day.Day}\t{StartSecond + second}\t{millisecond}\n");
         return this;
     }
 

@@ -29,13 +29,25 @@ public sealed class TelemetryStatistics
         return builders.Count == 1 ? builders[0] : TelemetryStatisticsSum.Sum(builders);
     }
 
-    private static TelemetryStatisticsResult BuildOne(IEnumerable<TelemetryRow> rows)
+    private static TelemetryStatisticsResult BuildOne(IEnumerable<TelemetryRow> rows) => BuildReaders(ProducerReaders(rows));
+
+    internal static TelemetryStatisticsResult BuildReaders(IReadOnlyList<Func<IEnumerable<TelemetryRow>>> readers)
     {
-        var statistics = new TelemetryStatistics(new TelemetryRun(rows));
-        return statistics.Build(rows);
+        var statistics = new TelemetryStatistics(new TelemetryRun(readers.SelectMany(read => read())));
+        return statistics.Finish(readers);
     }
 
-    private TelemetryStatisticsResult Build(IEnumerable<TelemetryRow> rows)
+    private static IReadOnlyList<Func<IEnumerable<TelemetryRow>>> ProducerReaders(IEnumerable<TelemetryRow> rows)
+    {
+        var materialized = rows as IList<TelemetryRow> ?? rows.ToList();
+        return materialized.Select(row => row.Producer)
+                           .Distinct()
+                           .Order()
+                           .Select(producer => (Func<IEnumerable<TelemetryRow>>)(() => materialized.Where(row => row.Producer == producer)))
+                           .ToList();
+    }
+
+    private TelemetryStatisticsResult Finish(IReadOnlyList<Func<IEnumerable<TelemetryRow>>> readers)
     {
         foreach (var row in Run.Rows)
         {
@@ -53,7 +65,7 @@ public sealed class TelemetryStatistics
         }
 
         new TelemetryKills(this).Apply();
-        TelemetryMovement.Apply(this, rows);
+        TelemetryMovement.Apply(this, TelemetryPoseOrder.InOrder(readers, Run.Rows));
         _mission.Gaps = TelemetryGaps.Find(Run);
         return new TelemetryStatisticsResult(_players, _mission);
     }

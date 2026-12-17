@@ -34,20 +34,27 @@ internal sealed class TelemetryKills
             var vehicle = Run.TargetType(victim) == "vehicle";
             if (vehicle) _statistics.Mission.VehiclesDestroyed++;
             else TelemetryStatistics.Casualties(_statistics.Mission, Run.Identity(victim, row.Time)?.Side).Killed++;
-            var outcome = Exclude(row, Resolve(row), vehicle);
+            var outcome = Decide(row, vehicle);
             _statistics.Mission.KillsByMethod[outcome.Method] = _statistics.Mission.KillsByMethod.GetValueOrDefault(outcome.Method) + 1;
             Credit(row, outcome, vehicle);
         }
     }
 
-    private TelemetryKillOutcome Exclude(TelemetryRow row, TelemetryKillOutcome outcome, bool vehicle)
+    private TelemetryKillOutcome Decide(TelemetryRow row, bool vehicle)
     {
-        if (vehicle || outcome.Method is not ("direct" or "vehicleCrew" or "uavOperator")) return outcome;
+        var resolved = Resolve(row);
+        if (vehicle) return resolved;
+        return Classify(row, resolved);
+    }
+
+    private TelemetryKillOutcome Classify(TelemetryRow row, TelemetryKillOutcome outcome)
+    {
+        if (outcome.Method is "self" or "scripted" or "collision" or "unattributed") return outcome;
         var target = Run.Identity(row.Id(0), row.Time);
         if (target?.Captive == true) return outcome with { Method = "captives" };
+        if (target?.Side == "CIV") return outcome with { Method = "civilians" };
         var attacker = outcome.Attacker is null ? null : Run.Identity(outcome.Attacker, row.Time);
         if (target is not null && attacker is not null && target.Side == attacker.Side) return outcome with { Method = "friendlyFire" };
-        if (target?.Side == "CIV") return outcome with { Method = "civilians" };
         return outcome;
     }
 
@@ -70,9 +77,13 @@ internal sealed class TelemetryKills
 
     private TelemetryKillOutcome Respawned(string victim, long time)
     {
-        var unconscious = _unconscious.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time);
+        var states = _unconscious.GetValueOrDefault(victim);
+        if (states is null) return new TelemetryKillOutcome("scripted");
+        var unconscious = states.LastOrDefault(x => x.Time <= time);
         if (unconscious?.Text(1) != "1") return new TelemetryKillOutcome("scripted");
-        var lastWound = _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time);
+        var clear = states.LastOrDefault(x => x.Time < unconscious.Time && x.Text(1) != "1");
+        var opened = clear?.Time ?? long.MinValue;
+        var lastWound = _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time > opened && x.Time <= time);
         if (lastWound is null) return new TelemetryKillOutcome("scripted");
         var attacker = _statistics.WoundAttacker(lastWound);
         if (attacker is null || attacker == victim || !Hostile(attacker, victim, time)) return new TelemetryKillOutcome("scripted");

@@ -10,9 +10,9 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
 
     public async Task<TelemetryStatisticsResult> Compute(IEnumerable<string> runIds, CancellationToken cancellationToken)
     {
-        var runs = new List<IEnumerable<TelemetryRow>>();
-        foreach (var runId in runIds) runs.Add(Rows(await store.Segments(runId, cancellationToken)));
-        return TelemetryStatistics.Build(runs);
+        var runs = new List<TelemetryStatisticsResult>();
+        foreach (var runId in runIds) runs.Add(From(await store.Segments(runId, cancellationToken)));
+        return runs.Count == 1 ? runs[0] : TelemetryStatisticsSum.Sum(runs);
     }
 
     public async Task<List<string>> Run(DateTime now, CancellationToken cancellationToken)
@@ -26,11 +26,17 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
             var fingerprint = Fingerprint(segments);
             if ((await store.Build(runId, cancellationToken))?.Fingerprint == fingerprint) continue;
             if (await store.RefuseLegacy(runId, fingerprint, cancellationToken)) continue;
-            await store.Save(runId, fingerprint, TelemetryStatistics.Build([Rows(segments)]), cancellationToken);
+            await store.Save(runId, fingerprint, From(segments), cancellationToken);
             rebuilt.Add(runId);
         }
 
         return rebuilt;
+    }
+
+    private TelemetryStatisticsResult From(IEnumerable<TelemetryEntry> segments)
+    {
+        var groups = segments.GroupBy(segment => segment.ProducerId).OrderBy(group => group.Key).Select(group => group.ToList()).ToList();
+        return TelemetryStatistics.BuildReaders(groups.Select(group => (Func<IEnumerable<TelemetryRow>>)(() => Rows(group))).ToList());
     }
 
     private IEnumerable<TelemetryRow> Rows(IEnumerable<TelemetryEntry> segments)

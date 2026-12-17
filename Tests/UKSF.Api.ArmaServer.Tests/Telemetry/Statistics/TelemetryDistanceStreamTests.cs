@@ -43,6 +43,7 @@ public class TelemetryDistanceStreamTests
         result.Players["P1"].DistanceInVehicle.Should().Be(100);
 
         var retained = new TelemetryRun(rows);
+        retained.Rows.Should().NotBeEmpty();
         retained.Rows.Should().NotContain(x => x.Kind == 0);
     }
 }
