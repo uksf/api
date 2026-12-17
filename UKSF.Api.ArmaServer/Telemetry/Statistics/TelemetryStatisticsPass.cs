@@ -8,13 +8,14 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
 {
     public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(2);
     public static readonly TimeSpan Lookback = TimeSpan.FromDays(7);
-    private readonly BuildGate _gate = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private int _waiting;
 
-    internal int GateWaiting => _gate.Waiting;
+    internal int GateWaiting => Volatile.Read(ref _waiting);
 
     public async Task<TelemetryStatisticsResult> Compute(IEnumerable<string> runIds, CancellationToken cancellationToken)
     {
-        await _gate.WaitAsync(cancellationToken);
+        await Enter(cancellationToken);
         try
         {
             var runs = new List<TelemetryStatisticsResult>();
@@ -31,7 +32,7 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
     {
         var rebuilt = new List<string>();
         if (archive() is null) return rebuilt;
-        await _gate.WaitAsync(cancellationToken);
+        await Enter(cancellationToken);
         try
         {
             foreach (var runId in await store.RunsReceivedSince(now - Lookback, cancellationToken))
@@ -87,79 +88,16 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
     private static string Fingerprint(IEnumerable<TelemetryEntry> segments) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', segments.Select(x => $"{x.ProducerId}/{x.SegNo}/{x.Sha256}")))));
 
-    private sealed class BuildGate
+    private async Task Enter(CancellationToken cancellationToken)
     {
-        private readonly object _lock = new();
-        private readonly Queue<TaskCompletionSource<bool>> _waiters = new();
-        private bool _held;
-
-        internal int Waiting
+        Interlocked.Increment(ref _waiting);
+        try
         {
-            get
-            {
-                lock (_lock) return _waiters.Count;
-            }
+            await _gate.WaitAsync(cancellationToken);
         }
-
-        internal Task WaitAsync(CancellationToken cancellationToken)
+        finally
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            TaskCompletionSource<bool> waiter;
-            lock (_lock)
-            {
-                if (!_held)
-                {
-                    _held = true;
-                    return Task.CompletedTask;
-                }
-
-                waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                _waiters.Enqueue(waiter);
-            }
-
-            if (cancellationToken.CanBeCanceled) cancellationToken.Register(() => Cancel(waiter, cancellationToken));
-            return waiter.Task;
-        }
-
-        internal void Release()
-        {
-            TaskCompletionSource<bool> next;
-            lock (_lock)
-            {
-                if (_waiters.Count == 0)
-                {
-                    _held = false;
-                    return;
-                }
-
-                next = _waiters.Dequeue();
-            }
-
-            next.TrySetResult(true);
-        }
-
-        private void Cancel(TaskCompletionSource<bool> waiter, CancellationToken cancellationToken)
-        {
-            var removed = false;
-            lock (_lock)
-            {
-                var kept = new Queue<TaskCompletionSource<bool>>();
-                while (_waiters.Count > 0)
-                {
-                    var item = _waiters.Dequeue();
-                    if (!removed && item == waiter)
-                    {
-                        removed = true;
-                        continue;
-                    }
-
-                    kept.Enqueue(item);
-                }
-
-                while (kept.Count > 0) _waiters.Enqueue(kept.Dequeue());
-            }
-
-            if (removed) waiter.TrySetCanceled(cancellationToken);
+            Interlocked.Decrement(ref _waiting);
         }
     }
 }
