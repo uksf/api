@@ -33,25 +33,34 @@ public partial class GameServerEventHandler
     private Task RecordShutdownSaveAsync(int apiPort, Dictionary<string, object> data) =>
         RecordSaveReportAsync(apiPort, "shutdown_stopping", data.GetValueOrDefault("saveOutcome")?.ToString());
 
-    private Task RecordMissionEndSaveAsync(int apiPort, Dictionary<string, object> data)
+    private async Task RecordMissionEndSaveAsync(int apiPort, Dictionary<string, object> data)
     {
         var saved = data.GetValueOrDefault("saved");
         var outcome = IsTrue(saved) ? "saved" :
             IsFalse(saved)          ? "not saved" : null;
-        return RecordSaveReportAsync(apiPort, "mission_ended", outcome);
-    }
-
-    private async Task RecordSaveReportAsync(int apiPort, string eventName, string outcome)
-    {
-        if (outcome is null || SyntheticApiPorts.IsSynthetic(apiPort))
+        if (!await RecordSaveReportAsync(apiPort, "mission_ended", outcome))
         {
             return;
         }
 
         var server = gameServersContext.GetSingle(x => x.ApiPort == apiPort);
+        if (server is not null)
+        {
+            await processManager.PushServerUpdateAsync(server);
+        }
+    }
+
+    private async Task<bool> RecordSaveReportAsync(int apiPort, string eventName, string outcome)
+    {
+        if (outcome is null || SyntheticApiPorts.IsSynthetic(apiPort))
+        {
+            return false;
+        }
+
+        var server = gameServersContext.GetSingle(x => x.ApiPort == apiPort);
         if (server is null)
         {
-            return;
+            return false;
         }
 
         var report = new SaveReport
@@ -61,6 +70,7 @@ public partial class GameServerEventHandler
             ReportedAt = DateTime.UtcNow
         };
         await gameServersContext.Update(server.Id, Builders<DomainGameServer>.Update.Set(x => x.LastSaveReport, report));
+        return true;
     }
 
     private static bool IsTrue(object value) => value is true || string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
