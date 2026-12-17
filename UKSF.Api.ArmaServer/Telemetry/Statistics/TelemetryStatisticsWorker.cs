@@ -11,6 +11,7 @@ internal sealed class TelemetryStatisticsWorker(IConfiguration configuration, Te
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!configuration.GetValue<bool>(EnabledKey)) return;
+        logger.LogInfo("Telemetry statistics are on and legacy statistics processing is off");
         while (!stoppingToken.IsCancellationRequested)
         {
             try

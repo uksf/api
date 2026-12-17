@@ -1,9 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
+using UKSF.Api.Core;
 
 namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 
-public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func<string> archive)
+public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func<string> archive, IUksfLogger logger = null)
 {
     public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(2);
     public static readonly TimeSpan Lookback = TimeSpan.FromDays(7);
@@ -25,8 +26,28 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
             if (segments.Max(x => x.ReceivedAt) > now - Quiet) continue;
             var fingerprint = Fingerprint(segments);
             if ((await store.Build(runId, cancellationToken))?.Fingerprint == fingerprint) continue;
-            if (await store.RefuseLegacy(runId, fingerprint, cancellationToken)) continue;
-            await store.Save(runId, fingerprint, From(segments), cancellationToken);
+            TelemetryStatisticsResult result;
+            try
+            {
+                result = From(segments);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                var operation = exception is IOException or InvalidDataException ? "reading segments" : "building statistics";
+                logger?.LogError($"Telemetry statistics run {runId} failed while {operation}: {exception.Message}");
+                continue;
+            }
+
+            try
+            {
+                await store.Save(runId, fingerprint, result, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger?.LogError($"Telemetry statistics run {runId} failed while saving statistics: {exception.Message}");
+                continue;
+            }
+
             rebuilt.Add(runId);
         }
 

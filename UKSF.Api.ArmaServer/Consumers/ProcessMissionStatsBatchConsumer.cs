@@ -11,13 +11,15 @@ public class ProcessMissionStatsBatchConsumer(
     IMissionStatsService missionStatsService,
     IRawEventStore rawEventStore,
     IEnumerable<IStatsEventProcessor> processors,
-    IUksfLogger logger
+    IUksfLogger logger,
+    IConfiguration configuration = null
 ) : IConsumer<ProcessMissionStatsBatch>
 {
     private readonly Dictionary<string, IStatsEventProcessor> _processorsByType = processors.ToDictionary(p => p.EventType);
 
     public async Task Consume(ConsumeContext<ProcessMissionStatsBatch> context)
     {
+        if (configuration?.GetValue<bool>(Telemetry.Statistics.TelemetryStatisticsWorker.EnabledKey) == true) return;
         var message = context.Message;
 
         var events = message.Events.Select(BsonDocument.Parse).ToList();

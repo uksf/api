@@ -42,6 +42,7 @@ internal sealed class TelemetryKills
 
     private TelemetryKillOutcome Decide(TelemetryRow row, bool vehicle)
     {
+        if (!vehicle && Join(row) is { } joined) return Classify(row, joined);
         var resolved = Resolve(row);
         if (vehicle) return resolved;
         return Classify(row, resolved);
@@ -49,13 +50,21 @@ internal sealed class TelemetryKills
 
     private TelemetryKillOutcome Classify(TelemetryRow row, TelemetryKillOutcome outcome)
     {
-        if (outcome.Method is "self" or "scripted" or "collision" or "unattributed") return outcome;
+        if (outcome.Method is "self" or "scripted" or "collision" or "unattributed" or "ambiguous") return outcome;
         var target = Run.Identity(row.Id(0), row.Time);
         if (target?.Captive == true) return outcome with { Method = "captives" };
         if (target?.Side == "CIV") return outcome with { Method = "civilians" };
         var attacker = outcome.Attacker is null ? null : Run.Identity(outcome.Attacker, row.Time);
         if (target is not null && attacker is not null && target.Side == attacker.Side) return outcome with { Method = "friendlyFire" };
-        return outcome;
+        if (target is null || target.Side is "" or "UNKNOWN") return outcome with { Method = "missingEvidence", Uid = null };
+        if (target.Side == "GUER") return outcome with { Method = "neutral", Uid = null };
+        if (!HostilePair(attacker?.Side, target.Side)) return outcome with { Method = "missingEvidence", Uid = null };
+        return _statistics.ArmedAt(row.Id(0), row.Time) switch
+        {
+            null  => outcome with { Method = "missingEvidence", Uid = null },
+            false => outcome with { Method = "unarmed", Uid = null },
+            _     => outcome
+        };
     }
 
     private TelemetryKillOutcome Resolve(TelemetryRow row)
@@ -63,27 +72,27 @@ internal sealed class TelemetryKills
         var (victim, killer, instigator, time) = (row.Id(0), row.Id(1), row.Id(2), row.Time);
         var lastWound = LastWound(victim, time, TelemetryRun.AssistWindow);
         if (killer == victim && instigator == victim) return new TelemetryKillOutcome("self");
-        if (killer == victim && instigator.Length == 0) return Respawned(victim, time);
-        if (killer.Length == 0 && instigator.Length == 0) return new TelemetryKillOutcome(lastWound is null ? "scripted" : "unattributed");
+        if (killer == victim && instigator.Length == 0) return Respawned(victim, time, row.Order);
         if (Collision(row, LastWound(victim, time, TelemetryRun.WoundWindow)) is { } collision) return collision;
+        if (killer.Length == 0 && instigator.Length == 0) return new TelemetryKillOutcome(lastWound is null ? "scripted" : "unattributed");
 
         var attacker = instigator.Length > 0 ? instigator : killer;
         if (Run.Identity(attacker, time) is null && !Run.IsVehicle(attacker)) return new TelemetryKillOutcome("unattributed");
         var shot = KillingShot(victim, attacker, time);
-        var credit = _statistics.Credit(attacker, time, row.Rtt, shot?.Controller ?? "");
+        var when = shot?.Time ?? time;
+        var credit = _statistics.Credit(attacker, when, shot?.Rtt ?? row.Rtt, shot?.Controller ?? "", shot is null ? Role(attacker, time) : null);
         var attackerWound = _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time && _statistics.WoundAttacker(x) == attacker);
         return new TelemetryKillOutcome(credit.Method, attacker, credit.Uid, attackerWound is not null && time - attackerWound.Time > TelemetryRun.WoundWindow);
     }
 
-    private TelemetryKillOutcome Respawned(string victim, long time)
+    private TelemetryKillOutcome Respawned(string victim, long time, int deathOrder)
     {
         var states = _unconscious.GetValueOrDefault(victim);
         if (states is null) return new TelemetryKillOutcome("scripted");
-        var unconscious = states.LastOrDefault(x => x.Time <= time);
+        var unconscious = states.LastOrDefault(x => AtOrBefore(x, time, deathOrder));
         if (unconscious?.Text(1) != "1") return new TelemetryKillOutcome("scripted");
-        var clear = states.LastOrDefault(x => x.Time < unconscious.Time && x.Text(1) != "1");
-        var opened = clear?.Time ?? long.MinValue;
-        var lastWound = _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time > opened && x.Time <= time);
+        var clear = states.LastOrDefault(x => x.Text(1) != "1" && Before(x, unconscious));
+        var lastWound = _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => After(x, clear) && AtOrBefore(x, time, deathOrder));
         if (lastWound is null) return new TelemetryKillOutcome("scripted");
         var attacker = _statistics.WoundAttacker(lastWound);
         if (attacker is null || attacker == victim || !Hostile(attacker, victim, time)) return new TelemetryKillOutcome("scripted");
@@ -98,21 +107,23 @@ internal sealed class TelemetryKills
         var vehicleKiller = Run.IsVehicle(killer) && !Run.Men.Contains(killer) && (instigator.Length == 0 || instigator == victim);
         if (woundType is null && !vehicleKiller) return null;
         if (Run.Men.Contains(instigator) &&
-            _hits.GetValueOrDefault(victim, []).Any(x => x.Shot.Shooter == instigator && time - x.Time <= TelemetryRun.WoundWindow)) return null;
+            _hits.GetValueOrDefault(victim, []).Any(x => x.Shot.Shooter == instigator && x.Time <= time && time - x.Time <= TelemetryRun.WoundWindow))
+            return null;
 
         var other = woundType switch
         {
-            "vehiclecrash"                              => Run.SeatAt(victim, time)?.Vehicle,
+            "vehiclecrash"                              => Run.SeatCovering(victim, time)?.Vehicle,
             "collision" when Run.IsVehicle(wound.Id(1)) => wound.Id(1),
             _                                           => vehicleKiller ? killer : null
         };
-        var driver = other is null ? null : Run.DriverAt(other, time);
+        var driver = other is null ? null : Run.DriverCovering(other, time);
         if (driver is null || driver == victim) return new TelemetryKillOutcome("collision");
         return new TelemetryKillOutcome("collision", driver, _statistics.Credit(driver, time, row.Rtt).Uid);
     }
 
     private void Credit(TelemetryRow row, TelemetryKillOutcome outcome, bool vehicle)
     {
+        if (outcome.Method is not ("direct" or "vehicleCrew" or "uavOperator" or "collision" or "captives" or "friendlyFire" or "civilians")) return;
         if (_statistics.Player(outcome.Uid) is not { } stats) return;
         switch (outcome.Method)
         {
@@ -170,8 +181,43 @@ internal sealed class TelemetryKills
     {
         var attackerSide = Run.Identity(attacker, time)?.Side;
         var victimSide = Run.Identity(victim, time)?.Side;
-        return attackerSide is not null && attackerSide != "CIV" && attackerSide != victimSide;
+        return HostilePair(attackerSide, victimSide);
     }
+
+    private TelemetryKillOutcome Join(TelemetryRow death)
+    {
+        var seat = Run.SeatCovering(death.Id(0), death.Time);
+        if (seat is null) return null;
+        TelemetryRow vehicleDeath = null;
+        foreach (var row in Run.Rows)
+        {
+            if (row.Kind != 4 || row.Id(0) != seat.Vehicle) continue;
+            if (Math.Abs(death.Time - row.Time) > (long)death.Rtt + row.Rtt) continue;
+            if (seat.From > row.Time || row.Time > seat.To) continue;
+            vehicleDeath = row;
+        }
+
+        if (vehicleDeath is null) return null;
+        var resolved = Resolve(vehicleDeath);
+        return resolved.Uid is null ? null : resolved;
+    }
+
+    private int? Role(string unit, long time)
+    {
+        var seat = Run.SeatAt(unit, time);
+        if (seat?.Role == "gunner") return 3;
+        if (seat?.Role == "driver" || Run.IsVehicle(unit)) return 2;
+        return null;
+    }
+
+    private static bool HostilePair(string attacker, string target) => attacker is "WEST" or "EAST" && target is "WEST" or "EAST" && attacker != target;
+
+    private static bool AtOrBefore(TelemetryRow row, long time, int order) => row.Time < time || row.Time == time && row.Order <= order;
+
+    private static bool Before(TelemetryRow row, TelemetryRow other) => row.Time < other.Time || row.Time == other.Time && row.Order < other.Order;
+
+    private static bool After(TelemetryRow row, TelemetryRow opened) =>
+        opened is null || row.Time > opened.Time || row.Time == opened.Time && row.Order > opened.Order;
 
     private static void Add<T>(Dictionary<string, List<T>> index, string key, T value)
     {

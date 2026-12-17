@@ -32,8 +32,10 @@ public sealed class TelemetryRun
     public TelemetryRun(IEnumerable<TelemetryRow> rows)
     {
         var kept = new List<TelemetryRow>();
+        var order = 0;
         foreach (var row in rows)
         {
+            row.Order = order++;
             Producers.Add(row.Producer);
             if (row.Producer == 1)
             {
@@ -44,14 +46,17 @@ public sealed class TelemetryRun
 
             if (row.Kind == 0)
             {
-                if (row.Fields.Length >= ManPoseFields) Men.Add(row.Id(0));
+                var man = row.Fields.Length >= ManPoseFields;
+                if (man) Men.Add(row.Id(0));
+                if (row.Id(0).Length > 0) Samples.Add(Pose(row, man));
                 continue;
             }
 
+            if (row.Kind == 12 && row.Id(0).Length > 0) Samples.Add(Claim(row));
             kept.Add(row);
         }
 
-        Rows = kept.OrderBy(x => x.Time).ToList();
+        Rows = kept.OrderBy(x => x.Time).ThenBy(x => x.Order).ToList();
         var openSeats = new Dictionary<string, (string Vehicle, string Role, long From)>();
         var openControls = new Dictionary<string, (string Controlled, int Mode, long From, int Rtt)>();
         foreach (var row in Rows)
@@ -94,6 +99,7 @@ public sealed class TelemetryRun
     }
 
     public IReadOnlyList<TelemetryRow> Rows { get; }
+    internal List<PoseSample> Samples { get; } = [];
     internal HashSet<int> Producers { get; } = [];
     internal bool SawServer { get; private set; }
     internal bool ServerEnded { get; private set; }
@@ -128,14 +134,48 @@ public sealed class TelemetryRun
 
     public TelemetrySeat SeatAt(string unit, long time) => Seats.LastOrDefault(x => x.Unit == unit && x.From <= time && time < x.To);
 
+    public TelemetrySeat SeatCovering(string unit, long time) => Seats.LastOrDefault(x => x.Unit == unit && x.From <= time && time <= x.To);
+
     public string DriverAt(string vehicle, long time) =>
         Seats.LastOrDefault(x => x.Vehicle == vehicle && x.Role == "driver" && x.From <= time && time < x.To)?.Unit;
 
+    public string DriverCovering(string vehicle, long time) =>
+        Seats.LastOrDefault(x => x.Vehicle == vehicle && x.Role == "driver" && x.From <= time && time <= x.To)?.Unit;
+
     public TelemetryControl ControlOf(string controlled, long time, int rtt, Func<int, bool> mode)
     {
-        var covering = Controls.Where(x => x.Controlled == controlled && mode(x.Mode) && x.From - x.Rtt - rtt <= time && time <= x.To + x.Rtt + rtt).ToList();
+        var covering = Covering(controlled, time, rtt, mode);
         return covering.Select(x => x.Player).Distinct().Count() == 1 ? covering[0] : null;
     }
+
+    public bool ControlAmbiguous(string controlled, long time, int rtt, Func<int, bool> mode) =>
+        Covering(controlled, time, rtt, mode).Select(x => x.Player).Distinct().Count() > 1;
+
+    private List<TelemetryControl> Covering(string controlled, long time, int rtt, Func<int, bool> mode) =>
+        Controls.Where(x => x.Controlled == controlled && mode(x.Mode) && Covers(x, time, rtt)).ToList();
+
+    private static bool Covers(TelemetryControl control, long time, int rtt)
+    {
+        if (time < control.From - control.Rtt - rtt) return false;
+        if (control.To == long.MaxValue) return true;
+        return time <= control.To + control.Rtt + rtt;
+    }
+
+    private static PoseSample Pose(TelemetryRow row, bool man) =>
+        new(
+            row.Id(0),
+            row.Time,
+            row.Producer,
+            row.Number(1),
+            row.Number(2),
+            row.Number(3),
+            row.Order,
+            false,
+            man,
+            man && (row.Number(12) != 0 || row.Number(13) != 0 || row.Number(14) != 0)
+        );
+
+    private static PoseSample Claim(TelemetryRow row) => new(row.Id(0), row.Time, row.Producer, 0, 0, 0, row.Order, true, false, false);
 
     public bool UnderZeus(string unit, long time, int rtt) => ControlOf(unit, time, rtt, mode => mode == ControlMode) is not null;
 

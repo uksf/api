@@ -6,6 +6,8 @@ namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 
 public sealed record TelemetryRow(int Producer, long Time, int Rtt, int Kind, string[] Fields)
 {
+    public int Order { get; set; }
+
     private const char ListMark = '\u001e';
 
     public string Text(int index) => index < Fields.Length ? Fields[index] : "";

@@ -13,12 +13,27 @@ internal sealed class SegmentWriter
 {
     public static readonly DateTime Day = new(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc);
     private const int StartSecond = 72_000;
+    private readonly string _run;
+    private readonly int _producer;
+    private readonly int _segNo;
+    private readonly int _rtt;
     private readonly StringBuilder _text = new();
 
-    public SegmentWriter(string run = "run", int producer = 1, int segNo = 1, long offsetMs = 0)
+    public SegmentWriter(string run = "run", int producer = 1, int segNo = 1, long offsetMs = 0, int rtt = 0)
+    {
+        _run = run;
+        _producer = producer;
+        _segNo = segNo;
+        _rtt = rtt;
+        var opened = new DateTimeOffset(Day).ToUnixTimeMilliseconds() + StartSecond * 1000L;
+        _text.Append($"H\t{run}\t{producer}\t{(producer == 1 ? "server" : "client")}\t{segNo}\t{opened}\t{offsetMs}\t{rtt}\n");
+    }
+
+    public SegmentWriter Rebase(long offsetMs)
     {
         var opened = new DateTimeOffset(Day).ToUnixTimeMilliseconds() + StartSecond * 1000L;
-        _text.Append($"H\t{run}\t{producer}\t{(producer == 1 ? "server" : "client")}\t{segNo}\t{opened}\t{offsetMs}\t0\n");
+        _text.Append($"H\t{_run}\t{_producer}\t{(_producer == 1 ? "server" : "client")}\t{_segNo}\t{opened}\t{offsetMs}\t{_rtt}\n");
+        return this;
     }
 
     public static DateTime TimeOf(int second) => Day.AddSeconds(StartSecond + second);
@@ -50,6 +65,9 @@ internal sealed class SegmentWriter
 
     public SegmentWriter Pose(string id, double x, double y, double z) =>
         Row(0, id, x, y, z, 0, 1, 0, 0, 0, 0, "AmovPercMstpSnonWnonDnon", "STAND", 0, 1, 0, 0);
+
+    public SegmentWriter UnarmedPose(string id, double x, double y, double z) =>
+        Row(0, id, x, y, z, 0, 1, 0, 0, 0, 0, "AmovPercMstpSnonWnonDnon", "STAND", 0, 0, 0, 0);
 
     public SegmentWriter VehiclePose(string id, double x, double y, double z) => Row(0, id, x, y, z, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0);
 

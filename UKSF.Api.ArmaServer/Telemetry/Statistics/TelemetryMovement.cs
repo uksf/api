@@ -2,30 +2,46 @@ using System.Globalization;
 
 namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 
+internal readonly struct PoseSample(string entity, long time, int producer, double x, double y, double z, int order, bool claim, bool man, bool armed)
+{
+    public string Entity { get; } = entity;
+    public long Time { get; } = time;
+    public int Producer { get; } = producer;
+    public double X { get; } = x;
+    public double Y { get; } = y;
+    public double Z { get; } = z;
+    public int Order { get; } = order;
+    public bool Claim { get; } = claim;
+    public bool Man { get; } = man;
+    public bool Armed { get; } = armed;
+}
+
 internal static class TelemetryMovement
 {
     private const double TeleportStep = 100;
 
-    public static void Apply(TelemetryStatistics statistics, IEnumerable<TelemetryRow> rows)
+    public static void Apply(TelemetryStatistics statistics)
     {
-        var run = statistics.Run;
-        var last = new Dictionary<string, (long Time, double X, double Y, double Z)>();
-        foreach (var row in rows)
+        var samples = statistics.Run.Samples;
+        samples.Sort(Compare);
+        var index = 0;
+        while (index < samples.Count)
         {
-            if (row.Kind != 0) continue;
-            var id = row.Id(0);
-            var position = (row.Time, row.Number(1), row.Number(2), row.Number(3));
-            if (last.TryGetValue(id, out var from)) Step(statistics, run, id, from, position);
-            last[id] = position;
+            var entity = samples[index].Entity;
+            var end = index;
+            while (end < samples.Count && samples[end].Entity == entity) end++;
+            Walk(statistics, samples, index, end);
+            index = end;
         }
 
+        var run = statistics.Run;
         foreach (var status in run.Rows.Where(x => x.Kind == 33).GroupBy(x => x.Id(0)))
         {
-            var samples = status.ToList();
-            for (var index = 1; index < samples.Count; index++)
+            var fuel = status.ToList();
+            for (var sample = 1; sample < fuel.Count; sample++)
             {
-                var used = samples[index - 1].Number(1) - samples[index].Number(1);
-                var time = samples[index].Time;
+                var used = fuel[sample - 1].Number(1) - fuel[sample].Number(1);
+                var time = fuel[sample].Time;
                 if (used <= 0 ||
                     !double.TryParse(run.ClassExtra(status.Key, time), NumberStyles.Float, CultureInfo.InvariantCulture, out var capacity)) continue;
                 foreach (var seat in run.Seats.Where(x => x.Vehicle == status.Key && x.From <= time && time < x.To))
@@ -35,25 +51,49 @@ internal static class TelemetryMovement
         }
     }
 
-    private static void Step(
-        TelemetryStatistics statistics,
-        TelemetryRun run,
-        string id,
-        (long Time, double X, double Y, double Z) from,
-        (long Time, double X, double Y, double Z) to
-    )
+    private static void Walk(TelemetryStatistics statistics, List<PoseSample> samples, int from, int to)
     {
-        if (run.Men.Contains(id) &&
-            !run.Seats.Any(x => x.Unit == id && x.From < to.Time && x.To > from.Time) &&
-            Distance(from, to) is var step &&
-            step <= TeleportStep &&
-            statistics.Player(run.Uid(id, to.Time)) is { } onFoot) onFoot.DistanceOnFoot += step;
+        int? owner = null;
+        PoseSample? previous = null;
+        for (var index = from; index < to; index++)
+        {
+            var sample = samples[index];
+            if (sample.Claim)
+            {
+                owner = sample.Producer;
+                continue;
+            }
 
-        foreach (var seat in run.Seats.Where(x => x.Vehicle == id && from.Time >= x.From && from.Time <= x.To && to.Time >= x.From && to.Time <= x.To))
-            if (statistics.Player(run.Uid(seat.Unit, seat.From)) is { } seated)
-                seated.DistanceInVehicle += Distance(from, to);
+            if (owner is not null && owner != sample.Producer) continue;
+            if (previous is { } prior) Step(statistics, prior, sample);
+            previous = sample;
+        }
     }
 
-    private static double Distance((long Time, double X, double Y, double Z) from, (long Time, double X, double Y, double Z) to) =>
+    private static void Step(TelemetryStatistics statistics, PoseSample from, PoseSample to)
+    {
+        var run = statistics.Run;
+        var metres = Distance(from, to);
+        if (run.Men.Contains(to.Entity) &&
+            !run.Seats.Any(x => x.Unit == to.Entity && x.From < to.Time && x.To > from.Time) &&
+            metres <= TeleportStep &&
+            statistics.Player(run.Uid(to.Entity, to.Time)) is { } onFoot) onFoot.DistanceOnFoot += metres;
+
+        foreach (var seat in run.Seats.Where(x => x.Vehicle == to.Entity && from.Time >= x.From && from.Time <= x.To && to.Time >= x.From && to.Time <= x.To))
+            if (statistics.Player(run.Uid(seat.Unit, seat.From)) is { } seated && metres <= TeleportStep)
+                seated.DistanceInVehicle += metres;
+    }
+
+    private static int Compare(PoseSample left, PoseSample right)
+    {
+        var entity = string.CompareOrdinal(left.Entity, right.Entity);
+        if (entity != 0) return entity;
+        var time = left.Time.CompareTo(right.Time);
+        if (time != 0) return time;
+        if (left.Claim != right.Claim) return left.Claim ? -1 : 1;
+        return left.Order.CompareTo(right.Order);
+    }
+
+    private static double Distance(PoseSample from, PoseSample to) =>
         Math.Sqrt(Math.Pow(to.X - from.X, 2) + Math.Pow(to.Y - from.Y, 2) + Math.Pow(to.Z - from.Z, 2));
 }

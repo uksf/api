@@ -64,6 +64,7 @@ public class TelemetryKillOutcomeTests
         var result = Build(
             Base()
                 .Identity("12:1", "B_Soldier_F", "WEST", "Two", "P2")
+                .Pose("12:1", 0, 0, 0)
                 .Identity("13:1", "O_Soldier_F", "EAST", "Red", "E1")
                 .At(1)
                 .Row(5, "12:1", "13:1", "13:1", "bullet", "LeftLeg", 0.5)

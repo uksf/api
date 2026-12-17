@@ -111,48 +111,6 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
     }
 
     [Fact]
-    public async Task Pass_leaves_legacy_statistics_unchanged_and_still_writes_a_telemetry_only_session()
-    {
-        var logger = new Mock<IUksfLogger>();
-        var pass = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database, logger.Object), () => _archive);
-        await Store("legacy-run", 1, ServerSegment(), Received);
-        await Players.InsertOneAsync(
-            new PlayerMissionStats
-            {
-                MissionSessionId = "legacy-run",
-                PlayerUid = "P1",
-                TotalShots = 9,
-                Kills = new KillStats { Direct = 4 }
-            }
-        );
-        await _database.GetCollection<MissionStats>("missionStats").InsertOneAsync(new MissionStats { MissionSessionId = "legacy-run", VehiclesDestroyed = 3 });
-        await _database.GetCollection<MissionStatsEventsCombat>("missionStatsEventsCombat")
-                       .InsertOneAsync(new MissionStatsEventsCombat { MissionSessionId = "legacy-run", Events = [new BsonDocument("type", "kill")] });
-        await Store("telemetry-run", 1, ServerSegment(), Received);
-
-        (await pass.Run(Received.AddMinutes(3), CancellationToken.None)).Should().Equal("telemetry-run");
-
-        var legacy = await Players.Find(x => x.MissionSessionId == "legacy-run" && x.PlayerUid == "P1").SingleAsync();
-        legacy.TotalShots.Should().Be(9);
-        legacy.Kills.Direct.Should().Be(4);
-        (await _database.GetCollection<MissionStats>("missionStats").Find(x => x.MissionSessionId == "legacy-run").SingleAsync()).VehiclesDestroyed.Should()
-            .Be(3);
-        logger.Verify(
-            x => x.LogWarning("Refusing telemetry statistics for run legacy-run: the legacy path already wrote statistics for this session"),
-            Times.Once
-        );
-
-        var written = await Players.Find(x => x.MissionSessionId == "telemetry-run" && x.PlayerUid == "P1").SingleAsync();
-        written.Kills.Direct.Should().Be(1);
-        written.TotalShots.Should().Be(1);
-        (await pass.Run(Received.AddMinutes(4), CancellationToken.None)).Should().BeEmpty();
-        logger.Verify(
-            x => x.LogWarning("Refusing telemetry statistics for run legacy-run: the legacy path already wrote statistics for this session"),
-            Times.Once
-        );
-    }
-
-    [Fact]
     public async Task Pass_builds_nothing_while_telemetry_has_no_archive()
     {
         await Store("run", 1, ServerSegment(), Received);
@@ -197,5 +155,6 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
         await built.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await on.StopAsync(CancellationToken.None);
         (await Players.CountDocumentsAsync(FilterDefinition<PlayerMissionStats>.Empty)).Should().Be(1);
+        logger.Verify(x => x.LogInfo("Telemetry statistics are on and legacy statistics processing is off"), Times.Once);
     }
 }

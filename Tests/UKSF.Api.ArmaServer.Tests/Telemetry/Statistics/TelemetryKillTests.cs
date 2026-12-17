@@ -15,6 +15,7 @@ public class TelemetryKillTests
         new SegmentWriter().At(0)
                            .Identity("2:1", "B_Soldier_F", "WEST", "Alpha", "P1")
                            .Identity("3:1", "O_Soldier_F", "EAST", "Enemy")
+                           .Pose("3:1", 0, 0, 0)
                            .Class("arifle_MX_F", "CfgWeapons", "AssaultRifle")
                            .Class("B_65x39_Caseless", "CfgAmmo", "shotBullet")
                            .Class("M_Scalpel_AT", "CfgAmmo", "shotMissile");
@@ -176,6 +177,7 @@ public class TelemetryKillTests
         var result = Build(
             Base()
                 .Identity("12:1", "B_Soldier_F", "WEST", "Two", "P2")
+                .Pose("12:1", 0, 0, 0)
                 .Identity("13:1", "O_Soldier_F", "EAST", "Red", "E1")
                 .At(1)
                 .Row(5, "12:1", "13:1", "13:1", "bullet", "LeftLeg", 0.5)

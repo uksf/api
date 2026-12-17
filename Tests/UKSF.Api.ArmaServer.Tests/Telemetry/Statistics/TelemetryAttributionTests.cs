@@ -176,5 +176,5 @@ public class TelemetryAttributionTests
     }
 
     private static TelemetryStatisticsResult Respawn(SegmentWriter writer) =>
-        Build(writer.Identity("12:1", "B_Soldier_F", "WEST", "Two", "P2").Identity("13:1", "O_Soldier_F", "EAST", "Red", "E1"));
+        Build(writer.Identity("12:1", "B_Soldier_F", "WEST", "Two", "P2").Pose("12:1", 0, 0, 0).Identity("13:1", "O_Soldier_F", "EAST", "Red", "E1"));
 }

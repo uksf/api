@@ -34,7 +34,7 @@ public sealed class TelemetryStatistics
     internal static TelemetryStatisticsResult BuildReaders(IReadOnlyList<Func<IEnumerable<TelemetryRow>>> readers)
     {
         var statistics = new TelemetryStatistics(new TelemetryRun(readers.SelectMany(read => read())));
-        return statistics.Finish(readers);
+        return statistics.Finish();
     }
 
     private static IReadOnlyList<Func<IEnumerable<TelemetryRow>>> ProducerReaders(IEnumerable<TelemetryRow> rows)
@@ -47,7 +47,7 @@ public sealed class TelemetryStatistics
                            .ToList();
     }
 
-    private TelemetryStatisticsResult Finish(IReadOnlyList<Func<IEnumerable<TelemetryRow>>> readers)
+    private TelemetryStatisticsResult Finish()
     {
         foreach (var row in Run.Rows)
         {
@@ -65,7 +65,8 @@ public sealed class TelemetryStatistics
         }
 
         new TelemetryKills(this).Apply();
-        TelemetryMovement.Apply(this, TelemetryPoseOrder.InOrder(readers, Run.Rows));
+        TelemetryMovement.Apply(this);
+        Run.Samples.Clear();
         _mission.Gaps = TelemetryGaps.Find(Run);
         return new TelemetryStatisticsResult(_players, _mission);
     }
@@ -79,15 +80,37 @@ public sealed class TelemetryStatistics
         return stats;
     }
 
-    internal TelemetryCredit Credit(string unit, long time, int rtt, string controller = "")
+    internal TelemetryCredit Credit(string unit, long time, int rtt, string controller = "", int? role = null)
     {
         if (controller.Length > 0) return new TelemetryCredit(Run.Uid(controller, time), "uavOperator");
         if (Run.UnderZeus(unit, time, rtt)) return new TelemetryCredit(null, "zeusRemoteControl");
         var seat = Run.SeatAt(unit, time);
         var vehicle = seat?.Vehicle ?? (Run.IsVehicle(unit) ? unit : null);
-        if (vehicle is not null && Run.ControlOf(vehicle, time, rtt, mode => mode > TelemetryRun.ControlMode) is { } control)
-            return new TelemetryCredit(Run.Uid(control.Player, time), "uavOperator");
+        if (vehicle is not null)
+        {
+            Func<int, bool> mode = role is { } wanted ? match => match == wanted : match => match > TelemetryRun.ControlMode;
+            if (Run.ControlAmbiguous(vehicle, time, rtt, mode)) return new TelemetryCredit(null, "ambiguous");
+            if (Run.ControlOf(vehicle, time, rtt, mode) is { } control) return new TelemetryCredit(Run.Uid(control.Player, time), "uavOperator");
+        }
+
         return new TelemetryCredit(Run.Uid(unit, time), seat is null ? "direct" : "vehicleCrew");
+    }
+
+    internal bool? ArmedAt(string id, long time)
+    {
+        bool? armed = null;
+        var best = long.MinValue;
+        var order = int.MinValue;
+        foreach (var sample in Run.Samples)
+        {
+            if (sample.Claim || !sample.Man || sample.Entity != id || sample.Time > time) continue;
+            if (sample.Time < best || sample.Time == best && sample.Order <= order) continue;
+            best = sample.Time;
+            order = sample.Order;
+            armed = sample.Armed;
+        }
+
+        return armed;
     }
 
     internal static string Key(string key)
