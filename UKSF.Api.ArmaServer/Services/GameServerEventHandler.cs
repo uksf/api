@@ -57,12 +57,14 @@ public partial class GameServerEventHandler(
                     break;
                 case "shutdown_stopping":
                     ReportUnstoredShutdownSave(gameServerEvent.ApiPort, gameServerEvent.Data);
+                    await RecordShutdownSaveAsync(gameServerEvent.ApiPort, gameServerEvent.Data);
                     if (!hasNoGameServerRow) await processManager.HandleStopStoppingAsync(gameServerEvent.ApiPort, EnqueueTime(gameServerEvent.Data));
                     break;
                 case "mission_stats":   await HandleMissionStatsEvent(gameServerEvent.Data); break;
                 case "mission_started": await HandleMissionLifecycleEvent(gameServerEvent.ApiPort, gameServerEvent.Data, true, hasNoGameServerRow); break;
                 case "mission_ended":
                     ReportUnsavedMissionEnd(gameServerEvent.Data);
+                    await RecordMissionEndSaveAsync(gameServerEvent.ApiPort, gameServerEvent.Data);
                     await HandleMissionLifecycleEvent(gameServerEvent.ApiPort, gameServerEvent.Data, false, hasNoGameServerRow);
                     break;
                 case "player_connected":    await HandlePlayerPresenceEvent(gameServerEvent.Data, isConnected: true); break;

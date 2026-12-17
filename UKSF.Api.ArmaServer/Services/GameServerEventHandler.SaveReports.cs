@@ -1,3 +1,6 @@
+using MongoDB.Driver;
+using UKSF.Api.ArmaServer.Models;
+
 namespace UKSF.Api.ArmaServer.Services;
 
 public partial class GameServerEventHandler
@@ -25,6 +28,49 @@ public partial class GameServerEventHandler
         {
             logger.LogWarning($"Persistence save for key {data.GetValueOrDefault("key")} is partial: the server hit its capture cap");
         }
+    }
+
+    private Task RecordShutdownSaveAsync(int apiPort, Dictionary<string, object> data) =>
+        RecordSaveReportAsync(apiPort, "shutdown_stopping", data.GetValueOrDefault("saveOutcome")?.ToString());
+
+    private async Task RecordMissionEndSaveAsync(int apiPort, Dictionary<string, object> data)
+    {
+        var saved = data.GetValueOrDefault("saved");
+        var outcome = IsTrue(saved) ? "saved" :
+            IsFalse(saved)          ? "not saved" : null;
+        if (!await RecordSaveReportAsync(apiPort, "mission_ended", outcome))
+        {
+            return;
+        }
+
+        var server = gameServersContext.GetSingle(x => x.ApiPort == apiPort);
+        if (server is not null)
+        {
+            await processManager.PushServerUpdateAsync(server);
+        }
+    }
+
+    private async Task<bool> RecordSaveReportAsync(int apiPort, string eventName, string outcome)
+    {
+        if (outcome is null || SyntheticApiPorts.IsSynthetic(apiPort))
+        {
+            return false;
+        }
+
+        var server = gameServersContext.GetSingle(x => x.ApiPort == apiPort);
+        if (server is null)
+        {
+            return false;
+        }
+
+        var report = new SaveReport
+        {
+            Event = eventName,
+            Outcome = outcome == "" ? "none" : outcome,
+            ReportedAt = DateTime.UtcNow
+        };
+        await gameServersContext.Update(server.Id, Builders<DomainGameServer>.Update.Set(x => x.LastSaveReport, report));
+        return true;
     }
 
     private static bool IsTrue(object value) => value is true || string.Equals(value?.ToString(), "true", StringComparison.OrdinalIgnoreCase);
