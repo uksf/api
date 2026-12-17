@@ -83,7 +83,6 @@ public sealed class TelemetryRun
 
         Rows = kept.OrderBy(x => x.Time).ThenBy(x => x.Order).ToList();
         var openSeats = new Dictionary<string, (string Vehicle, string Role, long From)>();
-        var openControls = new Dictionary<(string Player, string Controlled), (int Mode, long From, int Rtt)>();
         foreach (var row in Rows)
         {
             switch (row.Kind)
@@ -110,21 +109,11 @@ public sealed class TelemetryRun
                 case 10: CloseSeat(openSeats, row.Id(0), row.Time); break;
                 case 14: AddIdentity(row); break;
                 case 25: Classes[row.Text(0)] = new TelemetryClass(row.Text(1), row.Text(3), row.Text(4)); break;
-                case 28:
-                    var player = row.Id(0);
-                    var controlled = row.Id(1);
-                    var mode = (int)row.Number(2);
-                    var key = (player, controlled);
-                    if (openControls.Remove(key, out var open))
-                        Controls.Add(new TelemetryControl(player, controlled, open.Mode, open.From, row.Time, open.Rtt + row.Rtt));
-                    if (mode > 0) openControls[key] = (mode, row.Time, row.Rtt);
-                    break;
             }
         }
 
         foreach (var (unit, seat) in openSeats) Seats.Add(new TelemetrySeat(unit, seat.Vehicle, seat.Role, seat.From, long.MaxValue));
-        foreach (var ((player, controlled), control) in openControls)
-            Controls.Add(new TelemetryControl(player, controlled, control.Mode, control.From, long.MaxValue, control.Rtt));
+        Controls.AddRange(TelemetryControls.Read(Rows));
     }
 
     public IReadOnlyList<TelemetryRow> Rows { get; }

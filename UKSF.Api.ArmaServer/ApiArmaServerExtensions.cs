@@ -27,12 +27,7 @@ public static class ApiArmaServerExtensions
     {
         public IServiceCollection AddUksfArmaServer()
         {
-            try
-            {
-                BsonSerializer.RegisterSerializer(new JsonElementBsonSerializer());
-            }
-            catch (BsonSerializationException) { }
-
+            JsonElementSerializerRegistration.Register(static serializer => BsonSerializer.TryRegisterSerializer(serializer));
             PersistenceBsonClassMaps.Register();
 
             return services.AddContexts()

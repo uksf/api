@@ -8,7 +8,9 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
 {
     public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(2);
     public static readonly TimeSpan Lookback = TimeSpan.FromDays(7);
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly BuildGate _gate = new();
+
+    internal int GateWaiting => _gate.Waiting;
 
     public async Task<TelemetryStatisticsResult> Compute(IEnumerable<string> runIds, CancellationToken cancellationToken)
     {
@@ -52,7 +54,8 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
-                    if (exception is IOException or InvalidDataException) step = "reading segments";
+                    if (exception is TelemetryDecodeException) step = "decoding segments";
+                    else if (step != "saving statistics" && exception is IOException or InvalidDataException) step = "reading segments";
                     logger.LogError($"Telemetry statistics run {runId} failed while {step}: {exception.Message}");
                 }
             }
@@ -83,4 +86,80 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
 
     private static string Fingerprint(IEnumerable<TelemetryEntry> segments) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', segments.Select(x => $"{x.ProducerId}/{x.SegNo}/{x.Sha256}")))));
+
+    private sealed class BuildGate
+    {
+        private readonly object _lock = new();
+        private readonly Queue<TaskCompletionSource<bool>> _waiters = new();
+        private bool _held;
+
+        internal int Waiting
+        {
+            get
+            {
+                lock (_lock) return _waiters.Count;
+            }
+        }
+
+        internal Task WaitAsync(CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            TaskCompletionSource<bool> waiter;
+            lock (_lock)
+            {
+                if (!_held)
+                {
+                    _held = true;
+                    return Task.CompletedTask;
+                }
+
+                waiter = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _waiters.Enqueue(waiter);
+            }
+
+            if (cancellationToken.CanBeCanceled) cancellationToken.Register(() => Cancel(waiter, cancellationToken));
+            return waiter.Task;
+        }
+
+        internal void Release()
+        {
+            TaskCompletionSource<bool> next;
+            lock (_lock)
+            {
+                if (_waiters.Count == 0)
+                {
+                    _held = false;
+                    return;
+                }
+
+                next = _waiters.Dequeue();
+            }
+
+            next.TrySetResult(true);
+        }
+
+        private void Cancel(TaskCompletionSource<bool> waiter, CancellationToken cancellationToken)
+        {
+            var removed = false;
+            lock (_lock)
+            {
+                var kept = new Queue<TaskCompletionSource<bool>>();
+                while (_waiters.Count > 0)
+                {
+                    var item = _waiters.Dequeue();
+                    if (!removed && item == waiter)
+                    {
+                        removed = true;
+                        continue;
+                    }
+
+                    kept.Enqueue(item);
+                }
+
+                while (kept.Count > 0) _waiters.Enqueue(kept.Dequeue());
+            }
+
+            if (removed) waiter.TrySetCanceled(cancellationToken);
+        }
+    }
 }

@@ -21,21 +21,30 @@ internal static class TelemetryGaps
                 }
             );
 
+        foreach (var producer in coverage.Select(item => item.Producer).Distinct().Order())
+        {
+            var numbers = coverage.Where(item => item.Producer == producer).Select(item => item.SegNo).Distinct().Order().ToArray();
+            for (var index = 1; index < numbers.Length; index++)
+            {
+                var previous = numbers[index - 1];
+                var current = numbers[index];
+                if (current <= previous + 1) continue;
+                gaps.Add(
+                    new StatisticsGap
+                    {
+                        Reason = "segment-missing",
+                        Producer = producer,
+                        SegmentFrom = previous + 1,
+                        SegmentTo = current - 1
+                    }
+                );
+            }
+        }
+
         foreach (var joined in server.Where(x => x.Kind == 26))
         {
             var producer = (int)joined.Number(0);
-            if (producer == ServerProducer) continue;
-            var numbers = coverage.Where(x => x.Producer == producer).Select(x => x.SegNo).Distinct().Order().ToList();
-            if (numbers.Count > 1)
-            {
-                for (var number = numbers[0]; number <= numbers[^1]; number++)
-                {
-                    if (numbers.Contains(number)) continue;
-                    gaps.Add(new StatisticsGap { Reason = "segment-missing", Producer = producer });
-                }
-            }
-
-            if (run.Producers.Contains(producer)) continue;
+            if (producer == ServerProducer || run.Producers.Contains(producer)) continue;
             var left = server.FirstOrDefault(x => x.Kind == 27 && (int)x.Number(0) == producer && x.Time >= joined.Time);
             gaps.Add(
                 new StatisticsGap

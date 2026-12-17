@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
@@ -61,7 +62,7 @@ public sealed class TelemetryBuildGateTests : IDisposable
 
         await firstBuild.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var worker = pass.Run(Received.AddMinutes(3), CancellationToken.None);
-        await Task.Delay(400);
+        await UntilBlocked(pass);
 
         try
         {
@@ -72,7 +73,7 @@ public sealed class TelemetryBuildGateTests : IDisposable
             release.TrySetResult();
         }
 
-        await endpoint.WaitAsync(TimeSpan.FromSeconds(15));
+        (await endpoint.WaitAsync(TimeSpan.FromSeconds(15))).Should().NotBeNull();
         (await worker.WaitAsync(TimeSpan.FromSeconds(15))).Should().BeEquivalentTo("run-a", "run-b");
     }
 
@@ -104,7 +105,7 @@ public sealed class TelemetryBuildGateTests : IDisposable
 
         await firstBuild.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var endpoint = new TelemetryStatisticsController(pass).Compute(["run-a"]);
-        await Task.Delay(400);
+        await UntilBlocked(pass);
 
         try
         {
@@ -115,8 +116,22 @@ public sealed class TelemetryBuildGateTests : IDisposable
             release.TrySetResult();
         }
 
-        await worker.WaitAsync(TimeSpan.FromSeconds(15));
-        await endpoint.WaitAsync(TimeSpan.FromSeconds(15));
+        (await worker.WaitAsync(TimeSpan.FromSeconds(15))).Should().BeEquivalentTo("run-a", "run-b");
+        (await endpoint.WaitAsync(TimeSpan.FromSeconds(15))).Should().NotBeNull();
+    }
+
+    private static async Task UntilBlocked(TelemetryStatisticsPass pass)
+    {
+        var waiting = typeof(TelemetryStatisticsPass).GetProperty("GateWaiting", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+        waiting.Should().NotBeNull("the second caller must be observable while blocked at the build gate");
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (DateTime.UtcNow < until)
+        {
+            if ((int)waiting!.GetValue(pass)! > 0) return;
+            await Task.Delay(20);
+        }
+
+        throw new TimeoutException($"the second caller was not blocked at the build gate, waiting={(int)waiting.GetValue(pass)!}");
     }
 
     private async Task Store(string run)

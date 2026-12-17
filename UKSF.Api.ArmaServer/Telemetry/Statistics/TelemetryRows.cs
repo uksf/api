@@ -25,6 +25,8 @@ public sealed record TelemetryRow(int Producer, long Time, int Rtt, int Kind, st
     }
 }
 
+public sealed class TelemetryDecodeException(string message) : Exception(message);
+
 public static class TelemetryRows
 {
     public static IEnumerable<TelemetryRow> Read(byte[] sealedSegment)
@@ -52,22 +54,40 @@ public static class TelemetryRows
             var fields = line.Split('\t');
             switch (fields[0])
             {
-                case "H" when fields.Length >= 8:
-                    producer = int.Parse(fields[2]);
-                    openedDay = long.Parse(fields[5]) / 86_400_000 * 86_400_000;
-                    offset = long.Parse(fields[6]);
-                    rtt = int.Parse(fields[7]);
+                case "H":
+                    if (fields.Length < 8) throw new TelemetryDecodeException($"short header ({fields.Length} fields)");
+                    producer = RequiredInt(fields[2], "header producer");
+                    openedDay = RequiredLong(fields[5], "header opened") / 86_400_000 * 86_400_000;
+                    offset = RequiredLong(fields[6], "header offset");
+                    rtt = RequiredInt(fields[7], "header rtt");
                     break;
                 case "S": time = Stamp(fields, openedDay) + offset; break;
-                case "R" when fields.Length >= 2 && int.TryParse(fields[1], out var kind):
-                    yield return new TelemetryRow(producer, time, rtt, kind, fields[2..]); break;
+                case "R":
+                    if (fields.Length < 2 || !int.TryParse(fields[1], out var kind)) throw new TelemetryDecodeException("malformed record");
+                    yield return new TelemetryRow(producer, time, rtt, kind, fields[2..]);
+                    break;
             }
         }
     }
 
+    private static int RequiredInt(string text, string name) =>
+        int.TryParse(text, out var value) ? value : throw new TelemetryDecodeException($"malformed {name}");
+
+    private static long RequiredLong(string text, string name) =>
+        long.TryParse(text, out var value) ? value : throw new TelemetryDecodeException($"malformed {name}");
+
     private static long Stamp(string[] fields, long openedDay)
     {
-        var parts = fields[1..].Select(long.Parse).ToArray();
+        long[] parts;
+        try
+        {
+            parts = fields[1..].Select(long.Parse).ToArray();
+        }
+        catch (Exception exception) when (exception is FormatException or OverflowException)
+        {
+            throw new TelemetryDecodeException($"malformed stamp: {exception.Message}");
+        }
+
         if (parts.Length == 5)
         {
             var day = new DateTimeOffset((int)parts[0], (int)parts[1], (int)parts[2], 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();

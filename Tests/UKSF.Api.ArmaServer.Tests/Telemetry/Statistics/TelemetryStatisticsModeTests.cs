@@ -53,14 +53,19 @@ public sealed class TelemetryStatisticsModeTests : IDisposable
     public async Task Turning_the_switch_off_after_startup_still_writes_no_legacy_raw_or_derived_data()
     {
         _switch.Put(Key, "true");
+        await StoreQuietRun();
         var raw = new Mock<IRawEventStore>();
-        var stats = StatsThatAcceptABatch();
+        var stats = TelemetryStatisticsModeSupport.StatsThatAcceptABatch();
         await using var provider = Provider(raw.Object, stats.Object);
-        var consumer = ActivatorUtilities.CreateInstance<ProcessMissionStatsBatchConsumer>(provider);
+        var worker = ActivatorUtilities.CreateInstance<TelemetryStatisticsWorker>(provider);
+        await worker.StartAsync(CancellationToken.None);
 
         _switch.Put(Key, "false");
-        await consumer.Consume(Batch());
+        var saved = await Saved(TimeSpan.FromSeconds(10));
+        await worker.StopAsync(CancellationToken.None);
+        await ActivatorUtilities.CreateInstance<ProcessMissionStatsBatchConsumer>(provider).Consume(TelemetryStatisticsModeSupport.Batch());
 
+        saved.Kills.Direct.Should().Be(1);
         raw.Verify(x => x.StoreAsync(It.IsAny<string>(), It.IsAny<List<BsonDocument>>()), Times.Never);
         stats.Verify(x => x.GetOrCreateSessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
         stats.Verify(x => x.UpdatePlayerStatsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PlayerMissionStats>()), Times.Never);
@@ -73,7 +78,11 @@ public sealed class TelemetryStatisticsModeTests : IDisposable
         _switch.Put(Key, "false");
         await StoreQuietRun();
         var raw = new Mock<IRawEventStore>();
-        var stats = StatsThatAcceptABatch();
+        var stats = TelemetryStatisticsModeSupport.StatsThatAcceptABatch();
+        PlayerMissionStats saved = null;
+        stats.Setup(x => x.UpdatePlayerStatsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PlayerMissionStats>()))
+             .Callback<string, string, PlayerMissionStats>((_, _, player) => saved = player)
+             .Returns(Task.CompletedTask);
         await using var provider = Provider(raw.Object, stats.Object);
         var worker = ActivatorUtilities.CreateInstance<TelemetryStatisticsWorker>(provider);
 
@@ -81,33 +90,52 @@ public sealed class TelemetryStatisticsModeTests : IDisposable
         await worker.StartAsync(CancellationToken.None);
         var written = await Written(TimeSpan.FromSeconds(10));
         await worker.StopAsync(CancellationToken.None);
-        await ActivatorUtilities.CreateInstance<ProcessMissionStatsBatchConsumer>(provider).Consume(Batch());
+        await ActivatorUtilities.CreateInstance<ProcessMissionStatsBatchConsumer>(provider).Consume(TelemetryStatisticsModeSupport.Batch());
 
         written.Should().BeFalse("a switch captured off at startup must not start the telemetry writer");
+        (await Players().CountDocumentsAsync(FilterDefinition<PlayerMissionStats>.Empty)).Should().Be(0);
         raw.Verify(x => x.StoreAsync("run", It.IsAny<List<BsonDocument>>()), Times.Once);
-        stats.Verify(x => x.UpdatePlayerStatsAsync("run", "P1", It.IsAny<PlayerMissionStats>()), Times.Once);
+        saved.Should().NotBeNull();
+        saved!.TotalShots.Should().Be(1);
+        saved.BallisticShots.Should().Be(1);
+        saved.WeaponBreakdown["arifle_MX_F"].Shots.Should().Be(1);
     }
 
     [Fact]
     public async Task A_restart_into_each_mode_is_the_only_way_the_switch_changes()
     {
+        await StoreQuietRun();
         _switch.Put(Key, "true");
         var onRaw = new Mock<IRawEventStore>();
         var onStats = new Mock<IMissionStatsService>();
         await using (var on = Provider(onRaw.Object, onStats.Object))
         {
-            await ActivatorUtilities.CreateInstance<ProcessMissionStatsBatchConsumer>(on).Consume(Batch());
+            var worker = ActivatorUtilities.CreateInstance<TelemetryStatisticsWorker>(on);
+            await worker.StartAsync(CancellationToken.None);
+            var saved = await Saved(TimeSpan.FromSeconds(10));
+            await worker.StopAsync(CancellationToken.None);
+            await ActivatorUtilities.CreateInstance<ProcessMissionStatsBatchConsumer>(on).Consume(TelemetryStatisticsModeSupport.Batch());
+            saved.Kills.Direct.Should().Be(1);
             onRaw.Verify(x => x.StoreAsync(It.IsAny<string>(), It.IsAny<List<BsonDocument>>()), Times.Never);
+            onStats.Verify(x => x.UpdatePlayerStatsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PlayerMissionStats>()), Times.Never);
         }
 
         _switch.Put(Key, "false");
         var offRaw = new Mock<IRawEventStore>();
-        var offStats = StatsThatAcceptABatch();
+        var offStats = TelemetryStatisticsModeSupport.StatsThatAcceptABatch();
+        PlayerMissionStats savedLegacy = null;
+        offStats.Setup(x => x.UpdatePlayerStatsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PlayerMissionStats>()))
+                .Callback<string, string, PlayerMissionStats>((_, _, player) => savedLegacy = player)
+                .Returns(Task.CompletedTask);
         await using var off = Provider(offRaw.Object, offStats.Object);
-        await ActivatorUtilities.CreateInstance<ProcessMissionStatsBatchConsumer>(off).Consume(Batch());
+        await ActivatorUtilities.CreateInstance<ProcessMissionStatsBatchConsumer>(off).Consume(TelemetryStatisticsModeSupport.Batch());
 
+        (await Saved(TimeSpan.FromSeconds(1))).Kills.Direct.Should().Be(1);
         offRaw.Verify(x => x.StoreAsync("run", It.IsAny<List<BsonDocument>>()), Times.Once);
-        offStats.Verify(x => x.UpdatePlayerStatsAsync("run", "P1", It.IsAny<PlayerMissionStats>()), Times.Once);
+        savedLegacy.Should().NotBeNull();
+        savedLegacy!.TotalShots.Should().Be(1);
+        savedLegacy.BallisticShots.Should().Be(1);
+        savedLegacy.WeaponBreakdown["arifle_MX_F"].Shots.Should().Be(1);
     }
 
     [Theory]
@@ -150,10 +178,10 @@ public sealed class TelemetryStatisticsModeTests : IDisposable
             Mock.Of<IMissionSessionCaptureService>()
         );
 
-        await handler.HandleEventAsync(Event("mission_started"));
-        await handler.HandleEventAsync(Event("mission_ended"));
-        await handler.HandleEventAsync(Event("player_connected", ("uid", "P1"), ("name", "Alpha")));
-        await handler.HandleEventAsync(Event("performance", ("server", new List<object> { 40, 41 })));
+        await handler.HandleEventAsync(TelemetryStatisticsModeSupport.Event("mission_started"));
+        await handler.HandleEventAsync(TelemetryStatisticsModeSupport.Event("mission_ended"));
+        await handler.HandleEventAsync(TelemetryStatisticsModeSupport.Event("player_connected", ("uid", "P1"), ("name", "Alpha")));
+        await handler.HandleEventAsync(TelemetryStatisticsModeSupport.Event("performance", ("server", new List<object> { 40, 41 })));
 
         stats.Verify(x => x.HandleMissionStartedAsync("run", "op", "Altis", "Main", It.IsAny<DateTime>()), Times.Once);
         stats.Verify(x => x.HandleMissionEndedAsync("run", It.IsAny<double>(), It.IsAny<DateTime>()), Times.Once);
@@ -221,70 +249,16 @@ public sealed class TelemetryStatisticsModeTests : IDisposable
         return false;
     }
 
-    private static Mock<IMissionStatsService> StatsThatAcceptABatch()
+    private async Task<PlayerMissionStats> Saved(TimeSpan timeout)
     {
-        var stats = new Mock<IMissionStatsService>();
-        stats.Setup(x => x.GetOrCreateSessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()))
-             .ReturnsAsync(new MissionSession { Id = "session-1", SessionId = "run" });
-        stats.Setup(x => x.UpdatePlayerStatsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PlayerMissionStats>())).Returns(Task.CompletedTask);
-        return stats;
-    }
-
-    private static ConsumeContext<ProcessMissionStatsBatch> Batch()
-    {
-        var context = new Mock<ConsumeContext<ProcessMissionStatsBatch>>();
-        context.SetupGet(x => x.Message)
-        .Returns(
-            new ProcessMissionStatsBatch
-            {
-                SessionId = "run",
-                Mission = "op",
-                Map = "Altis",
-                ReceivedAt = new DateTime(2026, 12, 17, 21, 0, 0, DateTimeKind.Utc),
-                Events =
-                [
-                    """{"type":"shot","uid":"P1","weapon":"arifle_MX_F","ammo":"B_65x39_Caseless","category":"ballistic"}"""
-                ]
-            }
-        );
-        context.SetupGet(x => x.CancellationToken).Returns(CancellationToken.None);
-        return context.Object;
-    }
-
-    private static GameServerEvent Event(string type, params (string Key, object Value)[] extra)
-    {
-        var data = new Dictionary<string, object>
+        var until = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < until)
         {
-            ["sessionId"] = "run",
-            ["mission"] = "op",
-            ["map"] = "Altis",
-            ["enqueueAt"] = "2026-12-17T21:00:00.000Z"
-        };
-        foreach (var (key, value) in extra) data[key] = value;
-        return new GameServerEvent
-        {
-            Type = type,
-            ApiPort = 2303,
-            Data = data
-        };
-    }
-
-    private sealed class MutableProvider : ConfigurationProvider
-    {
-        public MutableSource Source { get; } = new();
-
-        public MutableProvider() => Source.Provider = this;
-
-        public void Put(string key, string value)
-        {
-            Data[key] = value;
-            OnReload();
+            var saved = await Players().Find(x => x.MissionSessionId == "run" && x.PlayerUid == "P1").FirstOrDefaultAsync();
+            if (saved is not null) return saved;
+            await Task.Delay(50);
         }
-    }
 
-    private sealed class MutableSource : IConfigurationSource
-    {
-        public MutableProvider Provider { get; set; }
-        public IConfigurationProvider Build(IConfigurationBuilder builder) => Provider;
+        throw new TimeoutException("telemetry statistics did not persist a direct kill for P1");
     }
 }
