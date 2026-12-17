@@ -18,6 +18,7 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
     public async Task<List<string>> Run(DateTime now, CancellationToken cancellationToken)
     {
         var rebuilt = new List<string>();
+        if (archive() is null) return rebuilt;
         foreach (var runId in await store.RunsReceivedSince(now - Lookback, cancellationToken))
         {
             var segments = await store.Segments(runId, cancellationToken);

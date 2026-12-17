@@ -111,6 +111,16 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
     }
 
     [Fact]
+    public async Task Pass_builds_nothing_while_telemetry_has_no_archive()
+    {
+        await Store("run", 1, ServerSegment(), Received);
+        var withoutArchive = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => null);
+
+        (await withoutArchive.Run(Received.AddMinutes(3), CancellationToken.None)).Should().BeEmpty();
+        (await Players.CountDocumentsAsync(FilterDefinition<PlayerMissionStats>.Empty)).Should().Be(0);
+    }
+
+    [Fact]
     public async Task On_demand_endpoint_sums_the_runs_of_one_mission_and_writes_nothing()
     {
         await Store("first", 1, ServerSegment("first"), Received);
