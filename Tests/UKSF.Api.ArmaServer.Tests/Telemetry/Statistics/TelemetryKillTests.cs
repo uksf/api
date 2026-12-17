@@ -57,6 +57,7 @@ public class TelemetryKillTests
                 .At(1)
                 .Shot("2:1", 1, "HMG_127", "500Rnd_127x99_mag", "B_127x99_Ball", Origin)
                 .Hit(1, "3:1", Target, "spine3")
+                .Row(5, "3:1", "2:1", "2:1", "bullet", "Body", 1)
                 .Row(4, "3:1", "5:1", "2:1")
         );
 

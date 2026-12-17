@@ -33,7 +33,7 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
     {
         Directory.CreateDirectory(_archive);
         _database = new MongoClient(_runner.ConnectionString).GetDatabase($"statistics-{ObjectId.GenerateNewId()}");
-        _pass = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => _archive);
+        _pass = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => _archive, Moq.Mock.Of<IUksfLogger>());
     }
 
     public void Dispose()
@@ -114,7 +114,7 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
     public async Task Pass_builds_nothing_while_telemetry_has_no_archive()
     {
         await Store("run", 1, ServerSegment(), Received);
-        var withoutArchive = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => null);
+        var withoutArchive = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => null, Moq.Mock.Of<IUksfLogger>());
 
         (await withoutArchive.Run(Received.AddMinutes(3), CancellationToken.None)).Should().BeEmpty();
         (await Players.CountDocumentsAsync(FilterDefinition<PlayerMissionStats>.Empty)).Should().Be(0);
@@ -143,14 +143,14 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
         var built = new TaskCompletionSource();
         logger.Setup(x => x.LogInfo("Telemetry statistics built for run run")).Callback(() => built.TrySetResult());
 
-        var off = new TelemetryStatisticsWorker(new ConfigurationBuilder().Build(), _pass, logger.Object);
+        var off = new TelemetryStatisticsWorker(new TelemetryStatisticsMode(new ConfigurationBuilder().Build()), _pass, logger.Object);
         await off.StartAsync(CancellationToken.None);
         await off.ExecuteTask!;
         (await Players.CountDocumentsAsync(FilterDefinition<PlayerMissionStats>.Empty)).Should().Be(0);
 
         var enabled = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> { [TelemetryStatisticsWorker.EnabledKey] = "true" })
                                                 .Build();
-        var on = new TelemetryStatisticsWorker(enabled, _pass, logger.Object);
+        var on = new TelemetryStatisticsWorker(new TelemetryStatisticsMode(enabled), _pass, logger.Object);
         await on.StartAsync(CancellationToken.None);
         await built.Task.WaitAsync(TimeSpan.FromSeconds(30));
         await on.StopAsync(CancellationToken.None);

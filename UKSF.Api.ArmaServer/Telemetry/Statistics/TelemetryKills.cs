@@ -75,7 +75,7 @@ internal sealed class TelemetryKills
 
         var attacker = instigator.Length > 0 ? instigator : killer;
         if (Run.Identity(attacker, time) is null && !Run.IsVehicle(attacker)) return new TelemetryKillOutcome("unattributed");
-        var shot = KillingShot(victim, attacker, time);
+        var shot = CreditShot(victim, attacker, time);
         var when = shot?.Time ?? time;
         var credit = _statistics.Credit(attacker, when, shot?.Rtt ?? row.Rtt, shot?.Controller ?? "", shot is null ? Role(attacker, time) : null);
         var attackerWound = _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time && _statistics.WoundAttacker(x) == attacker);
@@ -104,8 +104,8 @@ internal sealed class TelemetryKills
         var vehicleKiller = Run.IsVehicle(killer) && !Run.Men.Contains(killer) && (instigator.Length == 0 || instigator == victim);
         if (woundType is null && !vehicleKiller) return null;
         if (Run.Men.Contains(instigator) &&
-            _hits.GetValueOrDefault(victim, []).Any(x => x.Shot.Shooter == instigator && x.Time <= time && time - x.Time <= TelemetryRun.WoundWindow))
-            return null;
+            wound is not null &&
+            _hits.GetValueOrDefault(victim, []).Any(x => x.Shot.Shooter == instigator && MatchesWound(x, wound))) return null;
 
         var other = woundType switch
         {
@@ -163,13 +163,31 @@ internal sealed class TelemetryKills
         stats.KillsByWeaponType[weaponType] = stats.KillsByWeaponType.GetValueOrDefault(weaponType) + 1;
     }
 
-    private TelemetryShot KillingShot(string victim, string attacker, long time) =>
+    private TelemetryShot CreditShot(string victim, string attacker, long time) =>
         _hits.GetValueOrDefault(victim, [])
              .LastOrDefault(x => x.Time <= time &&
-                                 time - x.Time <= TelemetryRun.AssistWindow &&
+                                 time - x.Time <= TelemetryRun.HitWindow + x.Shot.Rtt &&
                                  (x.Shot.Shooter == attacker || Run.SeatAt(x.Shot.Shooter, x.Shot.Time)?.Vehicle == attacker)
              )
              .Shot;
+
+    private TelemetryShot KillingShot(string victim, string attacker, long time) =>
+        _hits.GetValueOrDefault(victim, [])
+             .LastOrDefault(x => x.Time <= time &&
+                                 (x.Shot.Shooter == attacker || Run.SeatAt(x.Shot.Shooter, x.Shot.Time)?.Vehicle == attacker) &&
+                                 _wounds.GetValueOrDefault(victim, []).Any(wound => wound.Time <= time && MatchesWound(x, wound))
+             )
+             .Shot;
+
+    private bool MatchesWound((long Time, TelemetryShot Shot) hit, TelemetryRow wound)
+    {
+        if (hit.Time > wound.Time || wound.Time - hit.Time > TelemetryRun.HitWindow + hit.Shot.Rtt + wound.Rtt) return false;
+        var shooter = hit.Shot.Shooter;
+        if (shooter.Length == 0) return false;
+        if (shooter == wound.Id(2) || shooter == wound.Id(1)) return true;
+        var seat = Run.SeatAt(shooter, hit.Time);
+        return seat is not null && seat.Vehicle == wound.Id(1);
+    }
 
     private TelemetryRow LastWound(string victim, long time, long window) =>
         _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time && time - x.Time <= window);
@@ -202,7 +220,7 @@ internal sealed class TelemetryKills
     private int? Role(string unit, long time)
     {
         var seat = Run.SeatAt(unit, time);
-        if (seat?.Role == "gunner") return 3;
+        if (seat?.Role is "gunner" or "turret") return 3;
         if (seat?.Role == "driver" || Run.IsVehicle(unit)) return 2;
         return null;
     }

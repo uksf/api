@@ -33,9 +33,27 @@ public class TelemetryStatisticsSwitchTests
         var enabled = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> { [TelemetryStatisticsWorker.EnabledKey] = "true" })
                                                 .Build();
         var off = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> { [TelemetryStatisticsWorker.EnabledKey] = "false" }).Build();
-        var dropped = new ProcessMissionStatsBatchConsumer(service.Object, raw.Object, [processor.Object], new Mock<IUksfLogger>().Object, enabled);
-        var explicitOff = new ProcessMissionStatsBatchConsumer(service.Object, raw.Object, [processor.Object], new Mock<IUksfLogger>().Object, off);
-        var missing = new ProcessMissionStatsBatchConsumer(service.Object, raw.Object, [processor.Object], new Mock<IUksfLogger>().Object);
+        var dropped = new ProcessMissionStatsBatchConsumer(
+            service.Object,
+            raw.Object,
+            [processor.Object],
+            new Mock<IUksfLogger>().Object,
+            new TelemetryStatisticsMode(enabled)
+        );
+        var explicitOff = new ProcessMissionStatsBatchConsumer(
+            service.Object,
+            raw.Object,
+            [processor.Object],
+            new Mock<IUksfLogger>().Object,
+            new TelemetryStatisticsMode(off)
+        );
+        var missing = new ProcessMissionStatsBatchConsumer(
+            service.Object,
+            raw.Object,
+            [processor.Object],
+            new Mock<IUksfLogger>().Object,
+            new TelemetryStatisticsMode(new ConfigurationBuilder().Build())
+        );
 
         await dropped.Consume(Batch());
         await explicitOff.Consume(Batch());

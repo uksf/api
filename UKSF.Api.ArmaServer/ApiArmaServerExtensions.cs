@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using UKSF.Api.ArmaServer.Commands;
 using UKSF.Api.ArmaServer.Telemetry;
@@ -14,6 +15,7 @@ using UKSF.Api.ArmaServer.Npc.Observability;
 using UKSF.Api.ArmaServer.Npc.Services;
 using UKSF.Api.ArmaServer.Services.StatsEventProcessors;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Services;
 
@@ -25,7 +27,11 @@ public static class ApiArmaServerExtensions
     {
         public IServiceCollection AddUksfArmaServer()
         {
-            BsonSerializer.RegisterSerializer(new JsonElementBsonSerializer());
+            try
+            {
+                BsonSerializer.RegisterSerializer(new JsonElementBsonSerializer());
+            }
+            catch (BsonSerializationException) { }
 
             PersistenceBsonClassMaps.Register();
 
@@ -80,10 +86,12 @@ public static class ApiArmaServerExtensions
         {
             return services.AddSingleton<ITelemetryIndex, TelemetryIndex>()
                            .AddSingleton<TelemetryService>()
+                           .AddSingleton<TelemetryStatisticsMode>()
                            .AddSingleton<TelemetryStatisticsStore>()
                            .AddSingleton(provider => new TelemetryStatisticsPass(
                                              provider.GetRequiredService<TelemetryStatisticsStore>(),
-                                             () => provider.GetRequiredService<TelemetryService>().Archive
+                                             () => provider.GetRequiredService<TelemetryService>().Archive,
+                                             provider.GetRequiredService<IUksfLogger>()
                                          )
                            )
                            .AddSingleton<IGameServersService, GameServersService>()

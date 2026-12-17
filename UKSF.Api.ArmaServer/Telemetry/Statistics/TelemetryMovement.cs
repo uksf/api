@@ -2,9 +2,9 @@ using System.Globalization;
 
 namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 
-internal readonly struct PoseSample(string entity, long time, int producer, double x, double y, double z, int order, bool claim, bool man)
+internal readonly struct PoseSample(int entity, long time, int producer, double x, double y, double z, int order, bool claim, bool man)
 {
-    public string Entity { get; } = entity;
+    public int Entity { get; } = entity;
     public long Time { get; } = time;
     public int Producer { get; } = producer;
     public double X { get; } = x;
@@ -72,20 +72,21 @@ internal static class TelemetryMovement
     private static void Step(TelemetryStatistics statistics, PoseSample from, PoseSample to)
     {
         var run = statistics.Run;
+        var name = run.NameOf(to.Entity);
         var metres = Distance(from, to);
-        if (run.Men.Contains(to.Entity) &&
-            !run.Seats.Any(x => x.Unit == to.Entity && x.From < to.Time && x.To > from.Time) &&
+        if (run.Men.Contains(name) &&
+            !run.Seats.Any(x => x.Unit == name && x.From < to.Time && x.To > from.Time) &&
             metres <= TeleportStep &&
-            statistics.Player(run.Uid(to.Entity, to.Time)) is { } onFoot) onFoot.DistanceOnFoot += metres;
+            statistics.Player(run.Uid(name, to.Time)) is { } onFoot) onFoot.DistanceOnFoot += metres;
 
-        foreach (var seat in run.Seats.Where(x => x.Vehicle == to.Entity && from.Time >= x.From && from.Time <= x.To && to.Time >= x.From && to.Time <= x.To))
+        foreach (var seat in run.Seats.Where(x => x.Vehicle == name && from.Time >= x.From && from.Time <= x.To && to.Time >= x.From && to.Time <= x.To))
             if (statistics.Player(run.Uid(seat.Unit, seat.From)) is { } seated && metres <= TeleportStep)
                 seated.DistanceInVehicle += metres;
     }
 
     private static int Compare(PoseSample left, PoseSample right)
     {
-        var entity = string.CompareOrdinal(left.Entity, right.Entity);
+        var entity = left.Entity.CompareTo(right.Entity);
         if (entity != 0) return entity;
         var time = left.Time.CompareTo(right.Time);
         if (time != 0) return time;

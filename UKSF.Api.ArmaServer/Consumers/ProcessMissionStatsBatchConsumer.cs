@@ -2,6 +2,7 @@ using MassTransit;
 using MongoDB.Bson;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.ArmaServer.Telemetry.Statistics;
 using UKSF.Api.ArmaServer.Services.StatsEventProcessors;
 using UKSF.Api.Core;
 
@@ -12,14 +13,14 @@ public class ProcessMissionStatsBatchConsumer(
     IRawEventStore rawEventStore,
     IEnumerable<IStatsEventProcessor> processors,
     IUksfLogger logger,
-    IConfiguration configuration = null
+    TelemetryStatisticsMode mode = null
 ) : IConsumer<ProcessMissionStatsBatch>
 {
     private readonly Dictionary<string, IStatsEventProcessor> _processorsByType = processors.ToDictionary(p => p.EventType);
 
     public async Task Consume(ConsumeContext<ProcessMissionStatsBatch> context)
     {
-        if (configuration?.GetValue<bool>(Telemetry.Statistics.TelemetryStatisticsWorker.EnabledKey) == true) return;
+        if (mode?.Enabled == true) return;
         var message = context.Message;
 
         var events = message.Events.Select(BsonDocument.Parse).ToList();

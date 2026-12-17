@@ -19,13 +19,13 @@ public class TelemetryStatisticsStore(IMongoDatabase database)
     private readonly IMongoCollection<PlayerMissionStats> _players = database.GetCollection<PlayerMissionStats>("playerMissionStats");
     private readonly IMongoCollection<TelemetryEntry> _segments = database.GetCollection<TelemetryEntry>("telemetrySegments");
 
-    public async Task<List<string>> RunsReceivedSince(DateTime since, CancellationToken cancellationToken) =>
+    public virtual async Task<List<string>> RunsReceivedSince(DateTime since, CancellationToken cancellationToken) =>
         await (await _segments.DistinctAsync(x => x.RunId, x => x.ReceivedAt >= since, cancellationToken: cancellationToken)).ToListAsync(cancellationToken);
 
-    public Task<List<TelemetryEntry>> Segments(string runId, CancellationToken cancellationToken) =>
+    public virtual Task<List<TelemetryEntry>> Segments(string runId, CancellationToken cancellationToken) =>
         _segments.Find(x => x.RunId == runId).SortBy(x => x.ProducerId).ThenBy(x => x.SegNo).ToListAsync(cancellationToken);
 
-    public Task<TelemetryStatisticsBuild> Build(string runId, CancellationToken cancellationToken) =>
+    public virtual Task<TelemetryStatisticsBuild> Build(string runId, CancellationToken cancellationToken) =>
         _builds.Find(x => x.RunId == runId).FirstOrDefaultAsync(cancellationToken);
 
     public virtual async Task Save(string runId, string fingerprint, TelemetryStatisticsResult result, CancellationToken cancellationToken)

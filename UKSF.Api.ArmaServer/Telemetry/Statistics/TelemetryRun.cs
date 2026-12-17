@@ -24,41 +24,66 @@ public sealed class TelemetryRun
 {
     public const int ControlMode = 1;
     private const int ManPoseFields = 16;
+    public const long HitWindow = 2_000;
     public const long WoundWindow = 10_000;
     public const long AssistWindow = 300_000;
 
     private readonly Dictionary<string, List<TelemetryIdentity>> _identities = [];
+    private readonly Dictionary<string, int> _entities = [];
+    private string[] _names = [];
 
-    public TelemetryRun(IEnumerable<TelemetryRow> rows)
+    public TelemetryRun(IEnumerable<TelemetryRow> rows) : this(One(rows)) { }
+
+    public TelemetryRun(IReadOnlyList<Func<IEnumerable<TelemetryRow>>> readers)
     {
         var kept = new List<TelemetryRow>();
+        var poses = 0;
         var order = 0;
-        foreach (var row in rows)
+        foreach (var read in readers)
         {
-            row.Order = order++;
-            Producers.Add(row.Producer);
-            if (row.Producer == 1)
+            foreach (var row in read())
             {
-                SawServer = true;
-                if (row.Time >= LastServerTime) LastServerTime = row.Time;
-                if (row.Kind == 20) ServerEnded = true;
-            }
+                row.Order = order++;
+                Note(row);
+                if (row.Kind == 0)
+                {
+                    if (row.Fields.Length >= ManPoseFields) Men.Add(row.Id(0));
+                    if (row.Id(0).Length > 0)
+                    {
+                        Index(row.Id(0));
+                        poses++;
+                    }
 
-            if (row.Kind == 0)
+                    continue;
+                }
+
+                if (row.Kind == 12 && row.Id(0).Length > 0)
+                {
+                    Index(row.Id(0));
+                    poses++;
+                }
+
+                kept.Add(row);
+            }
+        }
+
+        _names = new string[_entities.Count];
+        foreach (var (name, index) in _entities) _names[index] = name;
+        Samples = new List<PoseSample>(poses);
+        order = 0;
+        foreach (var read in readers)
+        {
+            foreach (var row in read())
             {
-                var man = row.Fields.Length >= ManPoseFields;
-                if (man) Men.Add(row.Id(0));
-                if (row.Id(0).Length > 0) Samples.Add(Pose(row, man));
-                continue;
+                var rowOrder = order++;
+                if (row.Kind == 0 && row.Id(0).Length > 0) Samples.Add(Pose(row, row.Fields.Length >= ManPoseFields, _entities[row.Id(0)], rowOrder));
+                if (row.Kind == 12 && row.Id(0).Length > 0) Samples.Add(Claim(row, _entities[row.Id(0)], rowOrder));
             }
-
-            if (row.Kind == 12 && row.Id(0).Length > 0) Samples.Add(Claim(row));
-            kept.Add(row);
         }
 
         Rows = kept.OrderBy(x => x.Time).ThenBy(x => x.Order).ToList();
         var openSeats = new Dictionary<string, (string Vehicle, string Role, long From)>();
-        var openControls = new Dictionary<string, (string Controlled, int Mode, long From, int Rtt)>();
+        var openControls = new Dictionary<(string Player, string Controlled), (int Mode, long From, int Rtt)>();
         foreach (var row in Rows)
         {
             switch (row.Kind)
@@ -86,20 +111,25 @@ public sealed class TelemetryRun
                 case 14: AddIdentity(row); break;
                 case 25: Classes[row.Text(0)] = new TelemetryClass(row.Text(1), row.Text(3), row.Text(4)); break;
                 case 28:
-                    if (openControls.Remove(row.Id(0), out var open))
-                        Controls.Add(new TelemetryControl(row.Id(0), open.Controlled, open.Mode, open.From, row.Time, open.Rtt + row.Rtt));
-                    if (row.Number(2) > 0) openControls[row.Id(0)] = (row.Id(1), (int)row.Number(2), row.Time, row.Rtt);
+                    var player = row.Id(0);
+                    var controlled = row.Id(1);
+                    var mode = (int)row.Number(2);
+                    var key = (player, controlled);
+                    if (openControls.Remove(key, out var open))
+                        Controls.Add(new TelemetryControl(player, controlled, open.Mode, open.From, row.Time, open.Rtt + row.Rtt));
+                    if (mode > 0) openControls[key] = (mode, row.Time, row.Rtt);
                     break;
             }
         }
 
         foreach (var (unit, seat) in openSeats) Seats.Add(new TelemetrySeat(unit, seat.Vehicle, seat.Role, seat.From, long.MaxValue));
-        foreach (var (player, control) in openControls)
-            Controls.Add(new TelemetryControl(player, control.Controlled, control.Mode, control.From, long.MaxValue, control.Rtt));
+        foreach (var ((player, controlled), control) in openControls)
+            Controls.Add(new TelemetryControl(player, controlled, control.Mode, control.From, long.MaxValue, control.Rtt));
     }
 
     public IReadOnlyList<TelemetryRow> Rows { get; }
-    internal List<PoseSample> Samples { get; } = [];
+    internal List<PoseSample> Samples { get; private set; } = [];
+    internal string NameOf(int entity) => _names[entity];
     internal HashSet<int> Producers { get; } = [];
     internal bool SawServer { get; private set; }
     internal bool ServerEnded { get; private set; }
@@ -161,10 +191,30 @@ public sealed class TelemetryRun
         return time <= control.To + control.Rtt + rtt;
     }
 
-    private static PoseSample Pose(TelemetryRow row, bool man) =>
-        new(row.Id(0), row.Time, row.Producer, row.Number(1), row.Number(2), row.Number(3), row.Order, false, man);
+    private static IReadOnlyList<Func<IEnumerable<TelemetryRow>>> One(IEnumerable<TelemetryRow> rows)
+    {
+        var materialized = rows as IList<TelemetryRow> ?? rows.ToList();
+        return [() => materialized];
+    }
 
-    private static PoseSample Claim(TelemetryRow row) => new(row.Id(0), row.Time, row.Producer, 0, 0, 0, row.Order, true, false);
+    private void Note(TelemetryRow row)
+    {
+        Producers.Add(row.Producer);
+        if (row.Producer != 1) return;
+        SawServer = true;
+        if (row.Time >= LastServerTime) LastServerTime = row.Time;
+        if (row.Kind == 20) ServerEnded = true;
+    }
+
+    private void Index(string name)
+    {
+        if (!_entities.ContainsKey(name)) _entities[name] = _entities.Count;
+    }
+
+    private static PoseSample Pose(TelemetryRow row, bool man, int entity, int order) =>
+        new(entity, row.Time, row.Producer, row.Number(1), row.Number(2), row.Number(3), order, false, man);
+
+    private static PoseSample Claim(TelemetryRow row, int entity, int order) => new(entity, row.Time, row.Producer, 0, 0, 0, order, true, false);
 
     public bool UnderZeus(string unit, long time, int rtt) => ControlOf(unit, time, rtt, mode => mode == ControlMode) is not null;
 

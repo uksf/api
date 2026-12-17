@@ -6,7 +6,7 @@ internal static class TelemetryGaps
 {
     private const int ServerProducer = 1;
 
-    public static List<StatisticsGap> Find(TelemetryRun run)
+    public static List<StatisticsGap> Find(TelemetryRun run, IReadOnlyList<(int Producer, int SegNo)> coverage)
     {
         var gaps = new List<StatisticsGap>();
         var server = run.Rows.Where(x => x.Producer == ServerProducer).ToList();
@@ -24,7 +24,18 @@ internal static class TelemetryGaps
         foreach (var joined in server.Where(x => x.Kind == 26))
         {
             var producer = (int)joined.Number(0);
-            if (producer == ServerProducer || run.Producers.Contains(producer)) continue;
+            if (producer == ServerProducer) continue;
+            var numbers = coverage.Where(x => x.Producer == producer).Select(x => x.SegNo).Distinct().Order().ToList();
+            if (numbers.Count > 1)
+            {
+                for (var number = numbers[0]; number <= numbers[^1]; number++)
+                {
+                    if (numbers.Contains(number)) continue;
+                    gaps.Add(new StatisticsGap { Reason = "segment-missing", Producer = producer });
+                }
+            }
+
+            if (run.Producers.Contains(producer)) continue;
             var left = server.FirstOrDefault(x => x.Kind == 27 && (int)x.Number(0) == producer && x.Time >= joined.Time);
             gaps.Add(
                 new StatisticsGap

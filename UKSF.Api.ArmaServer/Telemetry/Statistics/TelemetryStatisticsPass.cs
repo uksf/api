@@ -4,60 +4,72 @@ using UKSF.Api.Core;
 
 namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 
-public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func<string> archive, IUksfLogger logger = null)
+public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func<string> archive, IUksfLogger logger)
 {
     public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(2);
     public static readonly TimeSpan Lookback = TimeSpan.FromDays(7);
+    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public async Task<TelemetryStatisticsResult> Compute(IEnumerable<string> runIds, CancellationToken cancellationToken)
     {
-        var runs = new List<TelemetryStatisticsResult>();
-        foreach (var runId in runIds) runs.Add(From(await store.Segments(runId, cancellationToken)));
-        return runs.Count == 1 ? runs[0] : TelemetryStatisticsSum.Sum(runs);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            var runs = new List<TelemetryStatisticsResult>();
+            foreach (var runId in runIds) runs.Add(From(await store.Segments(runId, cancellationToken)));
+            return runs.Count == 1 ? runs[0] : TelemetryStatisticsSum.Sum(runs);
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
     public async Task<List<string>> Run(DateTime now, CancellationToken cancellationToken)
     {
         var rebuilt = new List<string>();
         if (archive() is null) return rebuilt;
-        foreach (var runId in await store.RunsReceivedSince(now - Lookback, cancellationToken))
+        await _gate.WaitAsync(cancellationToken);
+        try
         {
-            var segments = await store.Segments(runId, cancellationToken);
-            if (segments.Max(x => x.ReceivedAt) > now - Quiet) continue;
-            var fingerprint = Fingerprint(segments);
-            if ((await store.Build(runId, cancellationToken))?.Fingerprint == fingerprint) continue;
-            TelemetryStatisticsResult result;
-            try
+            foreach (var runId in await store.RunsReceivedSince(now - Lookback, cancellationToken))
             {
-                result = From(segments);
+                var step = "listing segments";
+                try
+                {
+                    var segments = await store.Segments(runId, cancellationToken);
+                    step = "reading segments";
+                    if (segments.Count == 0) throw new InvalidOperationException("segment list is empty");
+                    if (segments.Max(x => x.ReceivedAt) > now - Quiet) continue;
+                    var fingerprint = Fingerprint(segments);
+                    step = "reading the build marker";
+                    if ((await store.Build(runId, cancellationToken))?.Fingerprint == fingerprint) continue;
+                    step = "building statistics";
+                    var result = From(segments);
+                    step = "saving statistics";
+                    await store.Save(runId, fingerprint, result, cancellationToken);
+                    rebuilt.Add(runId);
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException)
+                {
+                    if (exception is IOException or InvalidDataException) step = "reading segments";
+                    logger.LogError($"Telemetry statistics run {runId} failed while {step}: {exception.Message}");
+                }
             }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                var operation = exception is IOException or InvalidDataException ? "reading segments" : "building statistics";
-                logger?.LogError($"Telemetry statistics run {runId} failed while {operation}: {exception.Message}");
-                continue;
-            }
-
-            try
-            {
-                await store.Save(runId, fingerprint, result, cancellationToken);
-            }
-            catch (Exception exception) when (exception is not OperationCanceledException)
-            {
-                logger?.LogError($"Telemetry statistics run {runId} failed while saving statistics: {exception.Message}");
-                continue;
-            }
-
-            rebuilt.Add(runId);
+        }
+        finally
+        {
+            _gate.Release();
         }
 
         return rebuilt;
     }
 
-    private TelemetryStatisticsResult From(IEnumerable<TelemetryEntry> segments)
+    private TelemetryStatisticsResult From(IReadOnlyList<TelemetryEntry> segments)
     {
         var groups = segments.GroupBy(segment => segment.ProducerId).OrderBy(group => group.Key).Select(group => group.ToList()).ToList();
-        return TelemetryStatistics.BuildReaders(groups.Select(group => (Func<IEnumerable<TelemetryRow>>)(() => Rows(group))).ToList());
+        var coverage = segments.Select(segment => (segment.ProducerId, segment.SegNo)).ToList();
+        return TelemetryStatistics.BuildReaders(groups.Select(group => (Func<IEnumerable<TelemetryRow>>)(() => Rows(group))).ToList(), coverage);
     }
 
     private IEnumerable<TelemetryRow> Rows(IEnumerable<TelemetryEntry> segments)

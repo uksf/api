@@ -19,7 +19,13 @@ public sealed class TelemetryStatistics
     private readonly Dictionary<string, PlayerMissionStats> _players = [];
     private readonly MissionStats _mission = new();
 
-    private TelemetryStatistics(TelemetryRun run) => Run = run;
+    private readonly IReadOnlyList<(int Producer, int SegNo)> _coverage;
+
+    private TelemetryStatistics(TelemetryRun run, IReadOnlyList<(int Producer, int SegNo)> coverage)
+    {
+        Run = run;
+        _coverage = coverage;
+    }
 
     internal TelemetryRun Run { get; }
 
@@ -31,9 +37,12 @@ public sealed class TelemetryStatistics
 
     private static TelemetryStatisticsResult BuildOne(IEnumerable<TelemetryRow> rows) => BuildReaders(ProducerReaders(rows));
 
-    internal static TelemetryStatisticsResult BuildReaders(IReadOnlyList<Func<IEnumerable<TelemetryRow>>> readers)
+    internal static TelemetryStatisticsResult BuildReaders(
+        IReadOnlyList<Func<IEnumerable<TelemetryRow>>> readers,
+        IReadOnlyList<(int Producer, int SegNo)> coverage = null
+    )
     {
-        var statistics = new TelemetryStatistics(new TelemetryRun(readers.SelectMany(read => read())));
+        var statistics = new TelemetryStatistics(new TelemetryRun(readers), coverage ?? []);
         return statistics.Finish();
     }
 
@@ -67,7 +76,7 @@ public sealed class TelemetryStatistics
         new TelemetryKills(this).Apply();
         TelemetryMovement.Apply(this);
         Run.Samples.Clear();
-        _mission.Gaps = TelemetryGaps.Find(Run);
+        _mission.Gaps = TelemetryGaps.Find(Run, _coverage);
         return new TelemetryStatisticsResult(_players, _mission);
     }
 

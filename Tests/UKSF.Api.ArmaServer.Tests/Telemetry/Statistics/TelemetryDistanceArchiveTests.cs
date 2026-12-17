@@ -10,6 +10,7 @@ using FluentAssertions;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using UKSF.Api.ArmaServer.Telemetry;
+using UKSF.Api.Core;
 using UKSF.Api.ArmaServer.Telemetry.Statistics;
 using UKSF.Api.Tests.Common;
 using Xunit;
@@ -28,7 +29,7 @@ public sealed class TelemetryDistanceArchiveTests : IDisposable
     {
         Directory.CreateDirectory(_archive);
         _database = new MongoClient(_runner.ConnectionString).GetDatabase($"distance-{ObjectId.GenerateNewId()}");
-        _pass = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => _archive);
+        _pass = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => _archive, Moq.Mock.Of<IUksfLogger>());
     }
 
     public void Dispose()
