@@ -1,0 +1,166 @@
+using UKSF.Api.ArmaServer.Models;
+
+namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
+
+internal sealed record TelemetryKillOutcome(string Method, string Attacker = null, string Uid = null, bool Indirect = false);
+
+internal sealed class TelemetryKills
+{
+    private static readonly string[] CollisionTypes = ["collision", "vehiclecrash"];
+
+    private readonly Dictionary<string, List<(long Time, TelemetryShot Shot)>> _hits = [];
+    private readonly TelemetryStatistics _statistics;
+    private readonly Dictionary<string, List<TelemetryRow>> _unconscious = [];
+    private readonly Dictionary<string, List<TelemetryRow>> _wounds = [];
+
+    public TelemetryKills(TelemetryStatistics statistics)
+    {
+        _statistics = statistics;
+        foreach (var row in Run.Rows)
+        {
+            if (row.Kind is 2 or 3 && Run.Shots.TryGetValue((row.Producer, (long)row.Number(0)), out var shot)) Add(_hits, row.Id(1), (row.Time, shot));
+            if (row.Kind == 5) Add(_wounds, row.Id(0), row);
+            if (row.Kind == 7) Add(_unconscious, row.Id(0), row);
+        }
+    }
+
+    private TelemetryRun Run => _statistics.Run;
+
+    public void Apply()
+    {
+        foreach (var row in Run.Rows.Where(x => x.Kind == 4))
+        {
+            var victim = row.Id(0);
+            var vehicle = Run.TargetType(victim) == "vehicle";
+            if (vehicle) _statistics.Mission.VehiclesDestroyed++;
+            else TelemetryStatistics.Casualties(_statistics.Mission, Run.Identity(victim, row.Time)?.Side).Killed++;
+            var outcome = Resolve(row);
+            _statistics.Mission.KillsByMethod[outcome.Method] = _statistics.Mission.KillsByMethod.GetValueOrDefault(outcome.Method) + 1;
+            Credit(row, outcome, vehicle);
+        }
+    }
+
+    private TelemetryKillOutcome Resolve(TelemetryRow row)
+    {
+        var (victim, killer, instigator, time) = (row.Id(0), row.Id(1), row.Id(2), row.Time);
+        var lastWound = LastWound(victim, time, TelemetryRun.AssistWindow);
+        if (killer == victim && instigator == victim) return new TelemetryKillOutcome("self");
+        if (killer == victim && instigator.Length == 0) return Respawned(victim, time, lastWound);
+        if (killer.Length == 0 && instigator.Length == 0) return new TelemetryKillOutcome(lastWound is null ? "scripted" : "unattributed");
+        if (Collision(row, LastWound(victim, time, TelemetryRun.WoundWindow)) is { } collision) return collision;
+
+        var attacker = instigator.Length > 0 ? instigator : killer;
+        if (Run.Identity(attacker, time) is null && !Run.IsVehicle(attacker)) return new TelemetryKillOutcome("unattributed");
+        var shot = KillingShot(victim, attacker, time);
+        var credit = _statistics.Credit(attacker, time, row.Rtt, shot?.Controller ?? "");
+        var attackerWound = _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time && _statistics.WoundAttacker(x) == attacker);
+        return new TelemetryKillOutcome(credit.Method, attacker, credit.Uid, attackerWound is not null && time - attackerWound.Time > TelemetryRun.WoundWindow);
+    }
+
+    private TelemetryKillOutcome Respawned(string victim, long time, TelemetryRow lastWound)
+    {
+        var unconscious = _unconscious.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time)?.Text(1) == "1";
+        if (!unconscious || lastWound is null) return new TelemetryKillOutcome("scripted");
+        var attacker = _statistics.WoundAttacker(lastWound);
+        if (attacker is null || attacker == victim || !Hostile(attacker, victim, time)) return new TelemetryKillOutcome("scripted");
+        var credit = _statistics.Credit(attacker, lastWound.Time, lastWound.Rtt);
+        return new TelemetryKillOutcome(credit.Method, attacker, credit.Uid, true);
+    }
+
+    private TelemetryKillOutcome Collision(TelemetryRow row, TelemetryRow wound)
+    {
+        var (victim, killer, instigator, time) = (row.Id(0), row.Id(1), row.Id(2), row.Time);
+        var woundType = wound is not null && CollisionTypes.Contains(wound.Text(3)) ? wound.Text(3) : null;
+        var vehicleKiller = Run.IsVehicle(killer) && !Run.Men.Contains(killer) && (instigator.Length == 0 || instigator == victim);
+        if (woundType is null && !vehicleKiller) return null;
+        if (Run.Men.Contains(instigator) &&
+            _hits.GetValueOrDefault(victim, []).Any(x => x.Shot.Shooter == instigator && time - x.Time <= TelemetryRun.WoundWindow)) return null;
+
+        var other = woundType switch
+        {
+            "vehiclecrash"                              => Run.SeatAt(victim, time)?.Vehicle,
+            "collision" when Run.IsVehicle(wound.Id(1)) => wound.Id(1),
+            _                                           => vehicleKiller ? killer : null
+        };
+        var driver = other is null ? null : Run.DriverAt(other, time);
+        if (driver is null || driver == victim) return new TelemetryKillOutcome("collision");
+        return new TelemetryKillOutcome("collision", driver, _statistics.Credit(driver, time, row.Rtt).Uid);
+    }
+
+    private void Credit(TelemetryRow row, TelemetryKillOutcome outcome, bool vehicle)
+    {
+        if (_statistics.Player(outcome.Uid) is not { } stats) return;
+        if (outcome.Method == "collision")
+        {
+            stats.Kills.Collisions++;
+            return;
+        }
+
+        var target = Run.Identity(row.Id(0), row.Time);
+        var attacker = Run.Identity(outcome.Attacker, row.Time);
+        if (!vehicle)
+        {
+            if (target?.Captive == true)
+            {
+                stats.Kills.Captives++;
+                return;
+            }
+
+            if (target is not null && attacker is not null && target.Side == attacker.Side)
+            {
+                stats.Kills.FriendlyFire++;
+                return;
+            }
+
+            if (target?.Side == "CIV")
+            {
+                stats.Kills.Civilians++;
+                return;
+            }
+
+            if (outcome.Indirect) stats.Kills.Indirect++;
+            else stats.Kills.Direct++;
+            if (outcome.Method == "vehicleCrew") stats.Kills.AsVehicleCrew++;
+            if (outcome.Method == "uavOperator") stats.Kills.AsUavOperator++;
+        }
+
+        var targetType = vehicle ? "vehicle" : "infantry";
+        if (!stats.KillsByTargetType.TryGetValue(targetType, out var bucket)) stats.KillsByTargetType[targetType] = bucket = new KillTargetTypeStats();
+        bucket.Count++;
+        var targetClass = TelemetryStatistics.Key(target?.Class);
+        bucket.Types[targetClass] = bucket.Types.GetValueOrDefault(targetClass) + 1;
+
+        if (KillingShot(row.Id(0), outcome.Attacker, row.Time) is not { } shot) return;
+        var weapon = TelemetryStatistics.Key(shot.Weapon);
+        var ammo = TelemetryStatistics.Key(shot.Ammo);
+        if (!stats.KillsByWeapon.TryGetValue(weapon, out var weaponBucket)) stats.KillsByWeapon[weapon] = weaponBucket = new KillWeaponStats();
+        weaponBucket.Count++;
+        weaponBucket.Ammo[ammo] = weaponBucket.Ammo.GetValueOrDefault(ammo) + 1;
+        var weaponType = TelemetryStatistics.Key(Run.Classes.TryGetValue(shot.Weapon, out var facts) ? facts.Extra : "");
+        stats.KillsByWeaponType[weaponType] = stats.KillsByWeaponType.GetValueOrDefault(weaponType) + 1;
+    }
+
+    private TelemetryShot KillingShot(string victim, string attacker, long time) =>
+        _hits.GetValueOrDefault(victim, [])
+             .LastOrDefault(x => x.Time <= time &&
+                                 time - x.Time <= TelemetryRun.AssistWindow &&
+                                 (x.Shot.Shooter == attacker || Run.SeatAt(x.Shot.Shooter, x.Shot.Time)?.Vehicle == attacker)
+             )
+             .Shot;
+
+    private TelemetryRow LastWound(string victim, long time, long window) =>
+        _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time && time - x.Time <= window);
+
+    private bool Hostile(string attacker, string victim, long time)
+    {
+        var attackerSide = Run.Identity(attacker, time)?.Side;
+        var victimSide = Run.Identity(victim, time)?.Side;
+        return attackerSide is not null && attackerSide != "CIV" && attackerSide != victimSide;
+    }
+
+    private static void Add<T>(Dictionary<string, List<T>> index, string key, T value)
+    {
+        if (!index.TryGetValue(key, out var list)) index[key] = list = [];
+        list.Add(value);
+    }
+}

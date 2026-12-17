@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson.Serialization;
 using UKSF.Api.ArmaServer.Commands;
 using UKSF.Api.ArmaServer.Telemetry;
+using UKSF.Api.ArmaServer.Telemetry.Statistics;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.ArmaServer.Queries;
@@ -30,6 +31,7 @@ public static class ApiArmaServerExtensions
 
             return services.AddContexts()
                            .AddHostedService<TelemetryStartup>()
+                           .AddHostedService<TelemetryStatisticsWorker>()
                            .AddServices()
                            .AddCommands()
                            .AddQueries()
@@ -78,6 +80,12 @@ public static class ApiArmaServerExtensions
         {
             return services.AddSingleton<ITelemetryIndex, TelemetryIndex>()
                            .AddSingleton<TelemetryService>()
+                           .AddSingleton<TelemetryStatisticsStore>()
+                           .AddSingleton(provider => new TelemetryStatisticsPass(
+                                             provider.GetRequiredService<TelemetryStatisticsStore>(),
+                                             () => provider.GetRequiredService<TelemetryService>().Archive
+                                         )
+                           )
                            .AddSingleton<IGameServersService, GameServersService>()
                            .AddSingleton<IMissionsService, MissionsService>()
                            .AddSingleton<IPersistenceSessionsService, PersistenceSessionsService>()
