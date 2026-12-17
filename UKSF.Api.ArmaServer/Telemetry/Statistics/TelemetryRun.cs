@@ -31,16 +31,33 @@ public sealed class TelemetryRun
 
     public TelemetryRun(IEnumerable<TelemetryRow> rows)
     {
-        Rows = rows.OrderBy(x => x.Time).ToList();
+        var kept = new List<TelemetryRow>();
+        foreach (var row in rows)
+        {
+            Producers.Add(row.Producer);
+            if (row.Producer == 1)
+            {
+                SawServer = true;
+                if (row.Time >= LastServerTime) LastServerTime = row.Time;
+                if (row.Kind == 20) ServerEnded = true;
+            }
+
+            if (row.Kind == 0)
+            {
+                if (row.Fields.Length >= ManPoseFields) Men.Add(row.Id(0));
+                continue;
+            }
+
+            kept.Add(row);
+        }
+
+        Rows = kept.OrderBy(x => x.Time).ToList();
         var openSeats = new Dictionary<string, (string Vehicle, string Role, long From)>();
         var openControls = new Dictionary<string, (string Controlled, int Mode, long From, int Rtt)>();
         foreach (var row in Rows)
         {
             switch (row.Kind)
             {
-                case 0:
-                    if (row.Fields.Length >= ManPoseFields) Men.Add(row.Id(0));
-                    break;
                 case 1:
                     Shots[(row.Producer, (long)row.Number(1))] = new TelemetryShot(
                         row.Producer,
@@ -77,6 +94,10 @@ public sealed class TelemetryRun
     }
 
     public IReadOnlyList<TelemetryRow> Rows { get; }
+    internal HashSet<int> Producers { get; } = [];
+    internal bool SawServer { get; private set; }
+    internal bool ServerEnded { get; private set; }
+    internal long LastServerTime { get; private set; }
     public HashSet<string> Men { get; } = [];
     public HashSet<string> Vehicles { get; } = [];
     public Dictionary<(int Producer, long Seq), TelemetryShot> Shots { get; } = [];

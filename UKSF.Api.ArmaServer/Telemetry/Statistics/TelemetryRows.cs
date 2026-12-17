@@ -28,21 +28,26 @@ public static class TelemetryRows
     public static IEnumerable<TelemetryRow> Read(byte[] sealedSegment)
     {
         using var input = new MemoryStream(sealedSegment, false);
-        using var gzip = new GZipStream(input, CompressionMode.Decompress);
-        using var reader = new StreamReader(gzip, Encoding.UTF8);
-        return Parse(reader.ReadToEnd()).ToList();
+        foreach (var row in Read(input)) yield return row;
     }
 
-    public static IEnumerable<TelemetryRow> Parse(string text)
+    public static IEnumerable<TelemetryRow> Read(Stream sealedSegment)
+    {
+        using var gzip = new GZipStream(sealedSegment, CompressionMode.Decompress, leaveOpen: true);
+        using var reader = new StreamReader(gzip, Encoding.UTF8);
+        foreach (var row in Parse(reader)) yield return row;
+    }
+
+    public static IEnumerable<TelemetryRow> Parse(TextReader reader)
     {
         var producer = 0;
         var openedDay = 0L;
         var offset = 0L;
         var rtt = 0;
         var time = 0L;
-        foreach (var line in text.Split('\n'))
+        while (reader.ReadLine() is { } line)
         {
-            var fields = line.TrimEnd('\r').Split('\t');
+            var fields = line.Split('\t');
             switch (fields[0])
             {
                 case "H" when fields.Length >= 8:

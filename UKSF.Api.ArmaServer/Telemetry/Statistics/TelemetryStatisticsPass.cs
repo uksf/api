@@ -25,6 +25,7 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
             if (segments.Max(x => x.ReceivedAt) > now - Quiet) continue;
             var fingerprint = Fingerprint(segments);
             if ((await store.Build(runId, cancellationToken))?.Fingerprint == fingerprint) continue;
+            if (await store.RefuseLegacy(runId, fingerprint, cancellationToken)) continue;
             await store.Save(runId, fingerprint, TelemetryStatistics.Build([Rows(segments)]), cancellationToken);
             rebuilt.Add(runId);
         }
@@ -32,8 +33,14 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
         return rebuilt;
     }
 
-    private IEnumerable<TelemetryRow> Rows(IEnumerable<TelemetryEntry> segments) =>
-        segments.SelectMany(segment => TelemetryRows.Read(File.ReadAllBytes(Path.Combine(archive(), segment.Sha256)))).ToList();
+    private IEnumerable<TelemetryRow> Rows(IEnumerable<TelemetryEntry> segments)
+    {
+        foreach (var segment in segments)
+        {
+            using var stream = File.OpenRead(Path.Combine(archive(), segment.Sha256));
+            foreach (var row in TelemetryRows.Read(stream)) yield return row;
+        }
+    }
 
     private static string Fingerprint(IEnumerable<TelemetryEntry> segments) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', segments.Select(x => $"{x.ProducerId}/{x.SegNo}/{x.Sha256}")))));

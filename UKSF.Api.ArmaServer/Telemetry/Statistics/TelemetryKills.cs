@@ -34,10 +34,21 @@ internal sealed class TelemetryKills
             var vehicle = Run.TargetType(victim) == "vehicle";
             if (vehicle) _statistics.Mission.VehiclesDestroyed++;
             else TelemetryStatistics.Casualties(_statistics.Mission, Run.Identity(victim, row.Time)?.Side).Killed++;
-            var outcome = Resolve(row);
+            var outcome = Exclude(row, Resolve(row), vehicle);
             _statistics.Mission.KillsByMethod[outcome.Method] = _statistics.Mission.KillsByMethod.GetValueOrDefault(outcome.Method) + 1;
             Credit(row, outcome, vehicle);
         }
+    }
+
+    private TelemetryKillOutcome Exclude(TelemetryRow row, TelemetryKillOutcome outcome, bool vehicle)
+    {
+        if (vehicle || outcome.Method is not ("direct" or "vehicleCrew" or "uavOperator")) return outcome;
+        var target = Run.Identity(row.Id(0), row.Time);
+        if (target?.Captive == true) return outcome with { Method = "captives" };
+        var attacker = outcome.Attacker is null ? null : Run.Identity(outcome.Attacker, row.Time);
+        if (target is not null && attacker is not null && target.Side == attacker.Side) return outcome with { Method = "friendlyFire" };
+        if (target?.Side == "CIV") return outcome with { Method = "civilians" };
+        return outcome;
     }
 
     private TelemetryKillOutcome Resolve(TelemetryRow row)
@@ -45,7 +56,7 @@ internal sealed class TelemetryKills
         var (victim, killer, instigator, time) = (row.Id(0), row.Id(1), row.Id(2), row.Time);
         var lastWound = LastWound(victim, time, TelemetryRun.AssistWindow);
         if (killer == victim && instigator == victim) return new TelemetryKillOutcome("self");
-        if (killer == victim && instigator.Length == 0) return Respawned(victim, time, lastWound);
+        if (killer == victim && instigator.Length == 0) return Respawned(victim, time);
         if (killer.Length == 0 && instigator.Length == 0) return new TelemetryKillOutcome(lastWound is null ? "scripted" : "unattributed");
         if (Collision(row, LastWound(victim, time, TelemetryRun.WoundWindow)) is { } collision) return collision;
 
@@ -57,10 +68,12 @@ internal sealed class TelemetryKills
         return new TelemetryKillOutcome(credit.Method, attacker, credit.Uid, attackerWound is not null && time - attackerWound.Time > TelemetryRun.WoundWindow);
     }
 
-    private TelemetryKillOutcome Respawned(string victim, long time, TelemetryRow lastWound)
+    private TelemetryKillOutcome Respawned(string victim, long time)
     {
-        var unconscious = _unconscious.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time)?.Text(1) == "1";
-        if (!unconscious || lastWound is null) return new TelemetryKillOutcome("scripted");
+        var unconscious = _unconscious.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time);
+        if (unconscious?.Text(1) != "1") return new TelemetryKillOutcome("scripted");
+        var lastWound = _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => x.Time <= time);
+        if (lastWound is null) return new TelemetryKillOutcome("scripted");
         var attacker = _statistics.WoundAttacker(lastWound);
         if (attacker is null || attacker == victim || !Hostile(attacker, victim, time)) return new TelemetryKillOutcome("scripted");
         var credit = _statistics.Credit(attacker, lastWound.Time, lastWound.Rtt);
@@ -90,34 +103,25 @@ internal sealed class TelemetryKills
     private void Credit(TelemetryRow row, TelemetryKillOutcome outcome, bool vehicle)
     {
         if (_statistics.Player(outcome.Uid) is not { } stats) return;
-        if (outcome.Method == "collision")
+        switch (outcome.Method)
         {
-            stats.Kills.Collisions++;
-            return;
+            case "collision":
+                stats.Kills.Collisions++;
+                return;
+            case "captives":
+                stats.Kills.Captives++;
+                return;
+            case "friendlyFire":
+                stats.Kills.FriendlyFire++;
+                return;
+            case "civilians":
+                stats.Kills.Civilians++;
+                return;
         }
 
         var target = Run.Identity(row.Id(0), row.Time);
-        var attacker = Run.Identity(outcome.Attacker, row.Time);
         if (!vehicle)
         {
-            if (target?.Captive == true)
-            {
-                stats.Kills.Captives++;
-                return;
-            }
-
-            if (target is not null && attacker is not null && target.Side == attacker.Side)
-            {
-                stats.Kills.FriendlyFire++;
-                return;
-            }
-
-            if (target?.Side == "CIV")
-            {
-                stats.Kills.Civilians++;
-                return;
-            }
-
             if (outcome.Indirect) stats.Kills.Indirect++;
             else stats.Kills.Direct++;
             if (outcome.Method == "vehicleCrew") stats.Kills.AsVehicleCrew++;

@@ -1,5 +1,6 @@
 using MongoDB.Driver;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Models;
 
 namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
@@ -12,7 +13,7 @@ public sealed class TelemetryStatisticsBuild : MongoObject
     public DateTime BuiltAt { get; set; }
 }
 
-public sealed class TelemetryStatisticsStore(IMongoDatabase database)
+public sealed class TelemetryStatisticsStore(IMongoDatabase database, IUksfLogger logger = null)
 {
     private readonly IMongoCollection<TelemetryStatisticsBuild> _builds = database.GetCollection<TelemetryStatisticsBuild>("telemetryStatisticsBuilds");
     private readonly IMongoCollection<MissionStats> _missions = database.GetCollection<MissionStats>("missionStats");
@@ -28,8 +29,22 @@ public sealed class TelemetryStatisticsStore(IMongoDatabase database)
     public Task<TelemetryStatisticsBuild> Build(string runId, CancellationToken cancellationToken) =>
         _builds.Find(x => x.RunId == runId).FirstOrDefaultAsync(cancellationToken);
 
+    public async Task<bool> RefuseLegacy(string runId, string fingerprint, CancellationToken cancellationToken)
+    {
+        if (!await HasLegacyStatistics(runId, cancellationToken)) return false;
+        logger?.LogWarning($"Refusing telemetry statistics for run {runId}: the legacy path already wrote statistics for this session");
+        await _builds.UpdateOneAsync(
+            x => x.RunId == runId,
+            Builders<TelemetryStatisticsBuild>.Update.Set(x => x.Fingerprint, fingerprint).Set(x => x.BuiltAt, DateTime.UtcNow),
+            new UpdateOptions { IsUpsert = true },
+            cancellationToken
+        );
+        return true;
+    }
+
     public async Task Save(string runId, string fingerprint, TelemetryStatisticsResult result, CancellationToken cancellationToken)
     {
+        if (await RefuseLegacy(runId, fingerprint, cancellationToken)) return;
         var previous = await Build(runId, cancellationToken);
         var cleared = (previous?.Players ?? []).Except(result.Players.Keys).Select(uid => new PlayerMissionStats { PlayerUid = uid });
         foreach (var stats in result.Players.Values.Concat(cleared))
@@ -61,6 +76,15 @@ public sealed class TelemetryStatisticsStore(IMongoDatabase database)
             cancellationToken
         );
     }
+
+    private async Task<bool> HasLegacyStatistics(string runId, CancellationToken cancellationToken) =>
+        await database.GetCollection<MissionStatsEventsCombat>("missionStatsEventsCombat").Find(x => x.MissionSessionId == runId).AnyAsync(cancellationToken) ||
+        await database.GetCollection<MissionStatsEventsSampler>("missionStatsEventsSampler")
+                      .Find(x => x.MissionSessionId == runId)
+                      .AnyAsync(cancellationToken) ||
+        await database.GetCollection<MissionStatsEventsLifecycle>("missionStatsEventsLifecycle")
+                      .Find(x => x.MissionSessionId == runId)
+                      .AnyAsync(cancellationToken);
 
     private static UpdateDefinition<PlayerMissionStats> PlayerFields(PlayerMissionStats stats) =>
         Builders<PlayerMissionStats>.Update.Set(x => x.TotalShots, stats.TotalShots)

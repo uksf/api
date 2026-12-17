@@ -149,6 +149,15 @@ public class TelemetryKillTests
             }
         );
         result.Players["P1"].KillsByTargetType.Should().BeEmpty();
+        result.Mission.KillsByMethod.Should()
+        .Equal(
+            new Dictionary<string, int>
+            {
+                ["friendlyFire"] = 1,
+                ["captives"] = 1,
+                ["civilians"] = 1
+            }
+        );
     }
 
     [Fact]

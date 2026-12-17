@@ -25,11 +25,17 @@ public sealed class TelemetryStatistics
 
     public static TelemetryStatisticsResult Build(IEnumerable<IEnumerable<TelemetryRow>> runs)
     {
-        var builders = runs.Select(rows => new TelemetryStatistics(new TelemetryRun(rows)).Build()).ToList();
+        var builders = runs.Select(BuildOne).ToList();
         return builders.Count == 1 ? builders[0] : TelemetryStatisticsSum.Sum(builders);
     }
 
-    private TelemetryStatisticsResult Build()
+    private static TelemetryStatisticsResult BuildOne(IEnumerable<TelemetryRow> rows)
+    {
+        var statistics = new TelemetryStatistics(new TelemetryRun(rows));
+        return statistics.Build(rows);
+    }
+
+    private TelemetryStatisticsResult Build(IEnumerable<TelemetryRow> rows)
     {
         foreach (var row in Run.Rows)
         {
@@ -47,7 +53,7 @@ public sealed class TelemetryStatistics
         }
 
         new TelemetryKills(this).Apply();
-        TelemetryMovement.Apply(this);
+        TelemetryMovement.Apply(this, rows);
         _mission.Gaps = TelemetryGaps.Find(Run);
         return new TelemetryStatisticsResult(_players, _mission);
     }

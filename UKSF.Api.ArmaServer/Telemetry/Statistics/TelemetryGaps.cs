@@ -9,23 +9,22 @@ internal static class TelemetryGaps
     public static List<StatisticsGap> Find(TelemetryRun run)
     {
         var gaps = new List<StatisticsGap>();
-        var producers = run.Rows.Select(x => x.Producer).ToHashSet();
         var server = run.Rows.Where(x => x.Producer == ServerProducer).ToList();
-        if (server.Count == 0) gaps.Add(new StatisticsGap { Reason = "server-missing", Producer = ServerProducer });
-        else if (server.All(x => x.Kind != 20))
+        if (!run.SawServer) gaps.Add(new StatisticsGap { Reason = "server-missing", Producer = ServerProducer });
+        else if (!run.ServerEnded)
             gaps.Add(
                 new StatisticsGap
                 {
                     Reason = "run-end-missing",
                     Producer = ServerProducer,
-                    From = Time(server[^1].Time)
+                    From = Time(run.LastServerTime)
                 }
             );
 
         foreach (var joined in server.Where(x => x.Kind == 26))
         {
             var producer = (int)joined.Number(0);
-            if (producer == ServerProducer || producers.Contains(producer)) continue;
+            if (producer == ServerProducer || run.Producers.Contains(producer)) continue;
             var left = server.FirstOrDefault(x => x.Kind == 27 && (int)x.Number(0) == producer && x.Time >= joined.Time);
             gaps.Add(
                 new StatisticsGap

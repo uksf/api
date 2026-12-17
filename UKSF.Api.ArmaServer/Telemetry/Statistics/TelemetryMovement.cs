@@ -6,27 +6,17 @@ internal static class TelemetryMovement
 {
     private const double TeleportStep = 100;
 
-    public static void Apply(TelemetryStatistics statistics)
+    public static void Apply(TelemetryStatistics statistics, IEnumerable<TelemetryRow> rows)
     {
         var run = statistics.Run;
-        var paths = run.Rows.Where(x => x.Kind == 0).GroupBy(x => x.Id(0)).ToDictionary(x => x.Key, x => x.ToList());
-        foreach (var (id, path) in paths.Where(x => run.Men.Contains(x.Key)))
+        var last = new Dictionary<string, (long Time, double X, double Y, double Z)>();
+        foreach (var row in rows)
         {
-            for (var index = 1; index < path.Count; index++)
-            {
-                var (from, to) = (path[index - 1], path[index]);
-                if (run.Seats.Any(x => x.Unit == id && x.From < to.Time && x.To > from.Time)) continue;
-                var step = Distance(from, to);
-                if (step > TeleportStep || statistics.Player(run.Uid(id, to.Time)) is not { } stats) continue;
-                stats.DistanceOnFoot += step;
-            }
-        }
-
-        foreach (var seat in run.Seats)
-        {
-            if (statistics.Player(run.Uid(seat.Unit, seat.From)) is not { } stats || !paths.TryGetValue(seat.Vehicle, out var path)) continue;
-            var inside = path.Where(x => x.Time >= seat.From && x.Time <= seat.To).ToList();
-            for (var index = 1; index < inside.Count; index++) stats.DistanceInVehicle += Distance(inside[index - 1], inside[index]);
+            if (row.Kind != 0) continue;
+            var id = row.Id(0);
+            var position = (row.Time, row.Number(1), row.Number(2), row.Number(3));
+            if (last.TryGetValue(id, out var from)) Step(statistics, run, id, from, position);
+            last[id] = position;
         }
 
         foreach (var status in run.Rows.Where(x => x.Kind == 33).GroupBy(x => x.Id(0)))
@@ -45,6 +35,25 @@ internal static class TelemetryMovement
         }
     }
 
-    private static double Distance(TelemetryRow from, TelemetryRow to) =>
-        Math.Sqrt(Math.Pow(to.Number(1) - from.Number(1), 2) + Math.Pow(to.Number(2) - from.Number(2), 2) + Math.Pow(to.Number(3) - from.Number(3), 2));
+    private static void Step(
+        TelemetryStatistics statistics,
+        TelemetryRun run,
+        string id,
+        (long Time, double X, double Y, double Z) from,
+        (long Time, double X, double Y, double Z) to
+    )
+    {
+        if (run.Men.Contains(id) &&
+            !run.Seats.Any(x => x.Unit == id && x.From < to.Time && x.To > from.Time) &&
+            Distance(from, to) is var step &&
+            step <= TeleportStep &&
+            statistics.Player(run.Uid(id, to.Time)) is { } onFoot) onFoot.DistanceOnFoot += step;
+
+        foreach (var seat in run.Seats.Where(x => x.Vehicle == id && from.Time >= x.From && from.Time <= x.To && to.Time >= x.From && to.Time <= x.To))
+            if (statistics.Player(run.Uid(seat.Unit, seat.From)) is { } seated)
+                seated.DistanceInVehicle += Distance(from, to);
+    }
+
+    private static double Distance((long Time, double X, double Y, double Z) from, (long Time, double X, double Y, double Z) to) =>
+        Math.Sqrt(Math.Pow(to.X - from.X, 2) + Math.Pow(to.Y - from.Y, 2) + Math.Pow(to.Z - from.Z, 2));
 }
