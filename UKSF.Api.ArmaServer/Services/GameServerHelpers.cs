@@ -161,7 +161,8 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
                $" -apiUrl=\"{ApiUrl}\"" +
                $" {(string.IsNullOrEmpty(FormatGameServerServerMods(gameServer)) ? "" : $"\"-serverMod={FormatGameServerServerMods(gameServer)}\"")}" +
                $" {(string.IsNullOrEmpty(FormatGameServerMods(gameServer)) ? "" : $"\"-mod={FormatGameServerMods(gameServer)}\"")}" +
-               " -bandwidthAlg=2 -hugepages -loadMissionToMemory -filePatching -limitFPS=200";
+               " -bandwidthAlg=2 -hugepages -loadMissionToMemory -filePatching -limitFPS=200" +
+               (gameServer.AutoInit ? " -autoInit" : "");
     }
 
     public string FormatHeadlessClientLaunchArguments(DomainGameServer gameServer, int index)
