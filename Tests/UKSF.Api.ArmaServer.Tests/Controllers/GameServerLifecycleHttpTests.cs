@@ -63,7 +63,12 @@ public sealed class GameServerLifecycleHttpTests : IAsyncLifetime
                            },
                            new LifecycleSession("run-a", "op.Altis", At, null),
                            new LifecycleSave("campaign", "save-1", At, true),
-                           [new LifecycleProducer(1, "server", false, 3, 2, 300, At)]
+                           [new LifecycleProducer(1, "server", false, 3, 2, 300, At)],
+                           "end",
+                           "capture",
+                           At,
+                           [new ReportedPhase("end", "capture", At)],
+                           [new ReportedProducer(1, "server", "done")]
                        )
                    ]
                );
@@ -105,6 +110,12 @@ public sealed class GameServerLifecycleHttpTests : IAsyncLifetime
         var producer = server.GetProperty("producers").EnumerateArray().Single();
         (producer.GetProperty("role").GetString(), producer.GetProperty("segments").GetInt32(), producer.GetProperty("bytes").GetInt64()).Should()
             .Be(("server", 3, 300L));
+        server.GetProperty("goal").GetString().Should().Be("end");
+        server.GetProperty("phase").GetString().Should().Be("capture");
+        server.GetProperty("phases").EnumerateArray().Single().GetProperty("phase").GetString().Should().Be("capture");
+        var reported = server.GetProperty("reportedProducers").EnumerateArray().Single();
+        (reported.GetProperty("id").GetInt32(), reported.GetProperty("role").GetString(), reported.GetProperty("seal").GetString()).Should()
+            .Be((1, "server", "done"));
     }
 
     public async Task DisposeAsync()

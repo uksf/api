@@ -35,8 +35,20 @@ public partial class GameServerProcessManager
                     await effects();
                 }
 
+                if (started)
+                {
+                    ClearLifecycle(gameServer, enqueuedAt ?? DateTime.UtcNow);
+                }
+
                 gameServer.Status.CurrentMissionSessionId = next;
-                await gameServersContext.Update(gameServer.Id, GameServerUpdates.MissionSession(next));
+                await gameServersContext.Update(
+                    gameServer.Id,
+                    started ? GameServerUpdates.MissionStart(next, gameServer) : GameServerUpdates.MissionSession(next)
+                );
+                if (started)
+                {
+                    await PushServerUpdateAsync(gameServer);
+                }
             }
         );
         if (!handled)

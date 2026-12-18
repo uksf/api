@@ -12,6 +12,10 @@ public sealed record LifecycleProducer(int ProducerId, string Role, bool TokenIs
 
 public sealed record LifecycleSave(string Key, string SaveId, DateTime SavedAt, bool InSession);
 
+public sealed record ReportedPhase(string Goal, string Phase, DateTime At);
+
+public sealed record ReportedProducer(int Id, string Role, string Seal);
+
 public sealed record GameServerLifecycle(
     string ServerId,
     string Name,
@@ -22,7 +26,12 @@ public sealed record GameServerLifecycle(
     SaveReport LastSaveReport,
     LifecycleSession Session,
     LifecycleSave LastSave,
-    IReadOnlyList<LifecycleProducer> Producers
+    IReadOnlyList<LifecycleProducer> Producers,
+    string Goal = null,
+    string Phase = null,
+    DateTime? PhaseAt = null,
+    IReadOnlyList<ReportedPhase> Phases = null,
+    IReadOnlyList<ReportedProducer> ReportedProducers = null
 );
 
 public interface IGameServerLifecycleReader
@@ -56,7 +65,12 @@ public sealed class GameServerLifecycleReader(IGameServersContext gameServersCon
                     server.LastSaveReport,
                     session,
                     await LastSaveAsync(server.ApiPort, session?.SessionId),
-                    session is null ? [] : await ProducersAsync(session.SessionId)
+                    session is null ? [] : await ProducersAsync(session.SessionId),
+                    server.LifecycleGoal,
+                    server.LifecyclePhase,
+                    server.LifecyclePhaseAt,
+                    (server.LifecyclePhases ?? []).Select(phase => new ReportedPhase(phase.Goal, phase.Phase, phase.At)).ToList(),
+                    (server.LifecycleProducers ?? []).Select(producer => new ReportedProducer(producer.Id, producer.Role, producer.Seal)).ToList()
                 )
             );
         }

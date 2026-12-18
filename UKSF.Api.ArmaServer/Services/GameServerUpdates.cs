@@ -24,6 +24,20 @@ internal static class GameServerUpdates
 
     public static UpdateDefinition<DomainGameServer> MissionSession(string sessionId) => Update.Set(x => x.Status.CurrentMissionSessionId, sessionId);
 
+    public static UpdateDefinition<DomainGameServer> Lifecycle(DomainGameServer server) =>
+        Update.Set(x => x.LifecycleGoal, server.LifecycleGoal)
+              .Set(x => x.LifecycleGoalAt, server.LifecycleGoalAt)
+              .Set(x => x.LifecyclePhase, server.LifecyclePhase)
+              .Set(x => x.LifecyclePhaseAt, server.LifecyclePhaseAt)
+              .Set(x => x.LifecycleEpoch, server.LifecycleEpoch)
+              .Set(x => x.LifecyclePhases, server.LifecyclePhases)
+              .Set(x => x.LifecycleProducers, server.LifecycleProducers);
+
+    public static UpdateDefinition<DomainGameServer> MissionStart(string sessionId, DomainGameServer server) =>
+        Update.Combine(MissionSession(sessionId), Lifecycle(server));
+
+    public static UpdateDefinition<DomainGameServer> ProcessOffline(DomainGameServer server) => Update.Combine(ProcessState(server), Lifecycle(server));
+
     public static UpdateDefinition<DomainGameServer> HeadlessClients(List<TrackedProcess> clients) => Update.Set(x => x.HeadlessClients, clients);
 
     public static UpdateDefinition<DomainGameServer> Observed(GameServerStatus status, IReadOnlySet<string> observed)

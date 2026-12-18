@@ -60,6 +60,14 @@ public class DomainGameServer : MongoObject
 
     public SaveReport LastSaveReport { get; set; }
 
+    public string LifecycleGoal { get; set; }
+    public DateTime? LifecycleGoalAt { get; set; }
+    public string LifecyclePhase { get; set; }
+    public DateTime? LifecyclePhaseAt { get; set; }
+    public DateTime? LifecycleEpoch { get; set; }
+    public List<ServerLifecyclePhase> LifecyclePhases { get; set; } = [];
+    public List<ServerLifecycleProducer> LifecycleProducers { get; set; } = [];
+
     public GameServerStatus Status { get; set; } = new();
 
     [BsonIgnore]

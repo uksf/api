@@ -60,6 +60,14 @@ public partial class GameServerEventHandler(
                     await RecordShutdownSaveAsync(gameServerEvent.ApiPort, gameServerEvent.Data);
                     if (!hasNoGameServerRow) await processManager.HandleStopStoppingAsync(gameServerEvent.ApiPort, EnqueueTime(gameServerEvent.Data));
                     break;
+                case "lifecycle":
+                    if (!hasNoGameServerRow)
+                        await processManager.HandleLifecycleAsync(gameServerEvent.ApiPort, gameServerEvent.Data, EnqueueTime(gameServerEvent.Data));
+                    break;
+                case "lifecycle_producer":
+                    if (!hasNoGameServerRow)
+                        await processManager.HandleLifecycleProducerAsync(gameServerEvent.ApiPort, gameServerEvent.Data, EnqueueTime(gameServerEvent.Data));
+                    break;
                 case "mission_stats":   await HandleMissionStatsEvent(gameServerEvent.Data); break;
                 case "mission_started": await HandleMissionLifecycleEvent(gameServerEvent.ApiPort, gameServerEvent.Data, true, hasNoGameServerRow); break;
                 case "mission_ended":
