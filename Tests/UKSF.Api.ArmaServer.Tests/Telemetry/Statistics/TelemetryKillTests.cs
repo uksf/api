@@ -42,12 +42,11 @@ public class TelemetryKillTests
         stats.KillsByTargetType["infantry"].Types.Should().Equal(new Dictionary<string, int> { ["O_Soldier_F"] = 1 });
         stats.TotalDamageDealt.Should().Be(0.8);
         stats.DamageDealtByAmmo.Should().Equal(new Dictionary<string, double> { ["bullet"] = 0.8 });
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1, ["armedUnverified"] = 1 });
         result.Mission.CasualtiesBySide["EAST"].Should().BeEquivalentTo(new CasualtyStats { Killed = 1, Wounded = 1 });
     }
 
     [Fact]
-    public void Vehicle_crew_kill_credits_the_gunner_as_crew()
+    public void Vehicle_crew_kill_credits_the_gunner_with_the_turret_weapon()
     {
         var result = Build(
             Base()
@@ -61,9 +60,8 @@ public class TelemetryKillTests
                 .Row(4, "3:1", "5:1", "2:1")
         );
 
-        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsVehicleCrew = 1 });
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
         result.Players["P1"].KillsByWeapon["HMG_127"].Count.Should().Be(1);
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["vehicleCrew"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -81,11 +79,11 @@ public class TelemetryKillTests
         );
 
         var stats = result.Players["P1"];
-        stats.Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsUavOperator = 1 });
+        stats.Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
         stats.TotalShots.Should().Be(1);
         stats.ExplosiveShots.Should().Be(1);
         stats.TotalHits.Should().Be(1);
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["uavOperator"] = 1, ["armedUnverified"] = 1 });
+        stats.KillsByWeapon["missiles_SCALPEL"].Ammo.Should().Equal(new Dictionary<string, int> { ["M_Scalpel_AT"] = 1 });
     }
 
     [Fact]
@@ -103,7 +101,7 @@ public class TelemetryKillTests
                 .Row(28, "2:1", "6:1", 0)
         );
 
-        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsUavOperator = 1 });
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
     }
 
     [Fact]
@@ -123,102 +121,6 @@ public class TelemetryKillTests
         );
 
         result.Players.Should().NotContainKey("P1");
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1, ["armedUnverified"] = 1 });
-    }
-
-    [Fact]
-    public void Friendly_civilian_and_captive_deaths_are_their_own_lines_and_never_headline_kills()
-    {
-        var result = Build(
-            Base()
-                .Identity("4:1", "B_Soldier_F", "WEST", "Friend")
-                .Identity("10:1", "O_Soldier_F", "CIV", "Prisoner", "", 1)
-                .Identity("11:1", "C_man_1", "CIV", "Farmer")
-                .At(1)
-                .Row(4, "4:1", "2:1", "2:1")
-                .Row(4, "10:1", "2:1", "2:1")
-                .Row(4, "11:1", "2:1", "2:1")
-        );
-
-        result.Players["P1"]
-        .Kills.Should()
-        .BeEquivalentTo(
-            new KillStats
-            {
-                FriendlyFire = 1,
-                Captives = 1,
-                Civilians = 1
-            }
-        );
-        result.Players["P1"].KillsByTargetType.Should().BeEmpty();
-        result.Mission.KillsByMethod.Should()
-        .Equal(
-            new Dictionary<string, int>
-            {
-                ["friendlyFire"] = 1,
-                ["captives"] = 1,
-                ["civilians"] = 1
-            }
-        );
-    }
-
-    [Fact]
-    public void Self_kill_is_a_death_credited_to_nobody()
-    {
-        var result = Build(Base().At(1).Row(4, "2:1", "2:1", "2:1"));
-
-        result.Players.Should().NotContainKey("P1");
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["self"] = 1 });
-        result.Mission.CasualtiesBySide["WEST"].Killed.Should().Be(1);
-    }
-
-    [Fact]
-    public void Unconscious_player_who_respawns_is_the_enemy_wounders_kill()
-    {
-        var result = Build(
-            Base()
-                .Identity("12:1", "B_Soldier_F", "WEST", "Two", "P2")
-                .Pose("12:1", 0, 0, 0)
-                .Identity("13:1", "O_Soldier_F", "EAST", "Red", "E1")
-                .At(1)
-                .Row(5, "12:1", "13:1", "13:1", "bullet", "LeftLeg", 0.5)
-                .At(2)
-                .Row(7, "12:1", 1)
-                .At(60)
-                .Row(4, "12:1", "12:1", "")
-        );
-
-        result.Players["E1"].Kills.Should().BeEquivalentTo(new KillStats { Indirect = 1 });
-        result.Players["P2"].TimesUnconscious.Should().Be(1);
-        result.Players["P2"].WoundsByBodyPart.Should().Equal(new Dictionary<string, int> { ["leftleg"] = 1 });
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1, ["armedUnverified"] = 1 });
-    }
-
-    [Fact]
-    public void Unconscious_player_who_respawns_after_a_friendly_wound_goes_to_the_scripted_bucket()
-    {
-        var result = Build(
-            Base()
-                .Identity("12:1", "B_Soldier_F", "WEST", "Two", "P2")
-                .At(1)
-                .Row(5, "12:1", "2:1", "2:1", "bullet", "Body", 0.5)
-                .At(2)
-                .Row(7, "12:1", 1)
-                .At(60)
-                .Row(4, "12:1", "12:1", "")
-        );
-
-        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats());
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["scripted"] = 1 });
-    }
-
-    [Fact]
-    public void Vehicle_killer_with_no_instigator_is_a_collision_credited_to_its_driver_outside_the_headline()
-    {
-        var result = Build(Base().Identity("5:1", "B_MRAP_01_F", "WEST").Row(9, "2:1", "5:1", "driver", new[] { "-1" }).At(3).Row(4, "3:1", "5:1", ""));
-
-        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Collisions = 1 });
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["collision"] = 1 });
     }
 
     [Fact]

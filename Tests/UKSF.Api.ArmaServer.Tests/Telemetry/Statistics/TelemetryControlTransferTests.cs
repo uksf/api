@@ -40,10 +40,7 @@ public class TelemetryControlTransferTests
 
         result.Players["A1"].Kills.Direct.Should().Be(1);
         result.Players.Should().NotContainKey("B1");
-        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsUavOperator = 1 });
-        result.Mission.KillsByMethod["zeusRemoteControl"].Should().Be(1);
-        result.Mission.KillsByMethod["direct"].Should().Be(1);
-        result.Mission.KillsByMethod["uavOperator"].Should().Be(1);
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
     }
 
     [Fact]
@@ -70,10 +67,8 @@ public class TelemetryControlTransferTests
                               .Row(4, "18:1", "8:1", "8:1")
         );
 
-        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsUavOperator = 1 });
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
         result.Players.Should().NotContainKey("Z1");
-        result.Mission.KillsByMethod["uavOperator"].Should().Be(1);
-        result.Mission.KillsByMethod["zeusRemoteControl"].Should().Be(1);
     }
 
     [Fact]
@@ -98,7 +93,7 @@ public class TelemetryControlTransferTests
                               .Row(4, "16:1", "6:1", "18:1")
         );
 
-        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 2, AsUavOperator = 2 });
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 2 });
     }
 
     [Fact]
@@ -123,8 +118,7 @@ public class TelemetryControlTransferTests
         );
 
         result.Players["A1"].Kills.Direct.Should().Be(1);
-        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsUavOperator = 1 });
-        result.Mission.KillsByMethod.Should().NotContainKey("zeusRemoteControl");
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
     }
 
     [Fact]
@@ -148,7 +142,5 @@ public class TelemetryControlTransferTests
 
         result.Players.Should().NotContainKey("P1");
         result.Players.Should().NotContainKey("Z1");
-        result.Mission.KillsByMethod["zeusRemoteControl"].Should().Be(1);
-        result.Mission.KillsByMethod.Should().NotContainKey("uavOperator");
     }
 }

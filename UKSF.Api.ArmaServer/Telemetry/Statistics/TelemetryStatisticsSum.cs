@@ -17,7 +17,6 @@ internal static class TelemetryStatisticsSum
             }
 
             mission.VehiclesDestroyed += run.Mission.VehiclesDestroyed;
-            AddCounts(mission.KillsByMethod, run.Mission.KillsByMethod);
             foreach (var (side, casualties) in run.Mission.CasualtiesBySide)
             {
                 var sum = TelemetryStatistics.Casualties(mission, side);

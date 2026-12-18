@@ -5,13 +5,11 @@ namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 
 public sealed record TelemetryStatisticsResult(Dictionary<string, PlayerMissionStats> Players, MissionStats Mission);
 
-public sealed record TelemetryCredit(string Uid, string Method);
-
 public sealed class TelemetryStatistics
 {
     private static readonly string[] BallisticSimulations = ["shotBullet", "shotSpread"];
 
-    private static readonly string[] ExplosiveSimulations =
+    internal static readonly string[] ExplosiveSimulations =
     [
         "shotShell", "shotMissile", "shotRocket", "shotGrenade", "shotSubmunitions", "shotMine", "shotBoundingMine", "shotDirectionalBomb", "shotTimeBomb"
     ];
@@ -91,20 +89,19 @@ public sealed class TelemetryStatistics
         return stats;
     }
 
-    internal TelemetryCredit Credit(string unit, long time, int rtt, string controller = "", int? role = null)
+    internal string Credit(string unit, long time, int rtt, string controller = "", int? role = null)
     {
-        if (controller.Length > 0) return new TelemetryCredit(Run.Uid(controller, time), "uavOperator");
-        if (Run.UnderZeus(unit, time, rtt)) return new TelemetryCredit(null, "zeusRemoteControl");
-        var seat = Run.SeatAt(unit, time);
-        var vehicle = seat?.Vehicle ?? (Run.IsVehicle(unit) ? unit : null);
+        if (controller.Length > 0) return Run.Uid(controller, time);
+        if (Run.UnderZeus(unit, time, rtt)) return null;
+        var vehicle = Run.SeatAt(unit, time)?.Vehicle ?? (Run.IsVehicle(unit) ? unit : null);
         if (vehicle is not null)
         {
             Func<int, bool> mode = role is { } wanted ? match => match == wanted : match => match > TelemetryRun.ControlMode;
-            if (Run.ControlAmbiguous(vehicle, time, rtt, mode)) return new TelemetryCredit(null, "ambiguous");
-            if (Run.ControlOf(vehicle, time, rtt, mode) is { } control) return new TelemetryCredit(Run.Uid(control.Player, time), "uavOperator");
+            if (Run.ControlAmbiguous(vehicle, time, rtt, mode)) return null;
+            if (Run.ControlOf(vehicle, time, rtt, mode) is { } control) return Run.Uid(control.Player, time);
         }
 
-        return new TelemetryCredit(Run.Uid(unit, time), seat is null ? "direct" : "vehicleCrew");
+        return Run.Uid(unit, time);
     }
 
     internal static string Key(string key)
@@ -130,7 +127,7 @@ public sealed class TelemetryStatistics
     private void Shot(TelemetryRow row)
     {
         var shot = Run.Shots[(row.Producer, (long)row.Number(1))];
-        if (Player(Credit(shot.Shooter, shot.Time, shot.Rtt, shot.Controller).Uid) is not { } stats) return;
+        if (Player(Credit(shot.Shooter, shot.Time, shot.Rtt, shot.Controller)) is not { } stats) return;
         stats.TotalShots++;
         switch (Category(shot.Ammo))
         {
@@ -150,7 +147,7 @@ public sealed class TelemetryStatistics
         var target = row.Id(1);
         var targetType = Run.TargetType(target);
         if (targetType is null || target == shot.Shooter) return;
-        if (!_keptHits.Contains(row.Order) || Player(Credit(shot.Shooter, shot.Time, shot.Rtt, shot.Controller).Uid) is not { } stats) return;
+        if (!_keptHits.Contains(row.Order) || Player(Credit(shot.Shooter, shot.Time, shot.Rtt, shot.Controller)) is not { } stats) return;
         var distance = Math.Round(Math.Sqrt(Math.Pow(row.Number(2) - shot.Origin[0], 2) + Math.Pow(row.Number(3) - shot.Origin[1], 2)));
         var bodyPart = row.Kind == 2 && targetType == "infantry" ? BodyPart(row.List(5)) : "";
 
@@ -205,13 +202,13 @@ public sealed class TelemetryStatistics
 
         var attacker = WoundAttacker(row);
         if (attacker is null || attacker == victim) return;
-        if (Player(Credit(attacker, row.Time, row.Rtt).Uid) is not { } dealer) return;
+        if (Player(Credit(attacker, row.Time, row.Rtt)) is not { } dealer) return;
         var damage = parts.Sum(x => x.Damage);
         dealer.TotalDamageDealt += damage;
         dealer.DamageDealtByAmmo[damageType] = dealer.DamageDealtByAmmo.GetValueOrDefault(damageType) + damage;
     }
 
-    internal string WoundAttacker(TelemetryRow wound)
+    private string WoundAttacker(TelemetryRow wound)
     {
         if (wound.Id(2).Length > 0) return wound.Id(2);
         var shooter = wound.Id(1);
@@ -225,7 +222,7 @@ public sealed class TelemetryStatistics
         var delta = row.Number(2) - row.Number(3);
         var attacker = row.Id(5).Length > 0 ? row.Id(5) : row.Id(4);
         if (delta <= 0 || attacker.Length == 0) return;
-        if (Player(Credit(attacker, row.Time, row.Rtt).Uid) is not { } dealer) return;
+        if (Player(Credit(attacker, row.Time, row.Rtt)) is not { } dealer) return;
         dealer.TotalDamageDealt += delta;
         dealer.DamageDealtByAmmo["unknown"] = dealer.DamageDealtByAmmo.GetValueOrDefault("unknown") + delta;
     }

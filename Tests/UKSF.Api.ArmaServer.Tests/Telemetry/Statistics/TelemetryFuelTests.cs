@@ -33,7 +33,7 @@ public class TelemetryFuelTests
         var result = Build(
             Base()
                 .Identity("5:1", "B_MRAP_01_F", "WEST")
-                .Class("B_MRAP_01_F", "CfgVehicles", "")
+                .Class("B_MRAP_01_F", "CfgVehicles", "0")
                 .Row(9, "2:1", "5:1", "driver", new[] { "-1" })
                 .At(10)
                 .Row(33, "5:1", 1.0, 1, 0)

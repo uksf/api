@@ -106,7 +106,6 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
         rebuilt[0].TimesUnconscious.Should().Be(1);
         rebuilt[0].FpsMin.Should().Be(40);
         var mission = await _database.GetCollection<MissionStats>("missionStats").Find(x => x.MissionSessionId == "run").SingleAsync();
-        mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 1, ["armedUnverified"] = 1 });
         mission.Gaps.Should().BeEmpty();
     }
 
@@ -131,7 +130,6 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
         var result = (TelemetryStatisticsResult)((OkObjectResult)response).Value!;
         result.Players["P1"].Kills.Direct.Should().Be(2);
         result.Players["P1"].TotalShots.Should().Be(2);
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["direct"] = 2, ["armedUnverified"] = 2 });
         (await Players.CountDocumentsAsync(FilterDefinition<PlayerMissionStats>.Empty)).Should().Be(0);
     }
 

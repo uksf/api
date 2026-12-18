@@ -26,9 +26,8 @@ public class TelemetryControlFixTests
                               .Row(4, "3:1", "6:1", "7:1")
         );
 
-        result.Players["P2"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsUavOperator = 1 });
+        result.Players["P2"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
         result.Players.Should().NotContainKey("P1");
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["uavOperator"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -49,7 +48,6 @@ public class TelemetryControlFixTests
         );
 
         result.Players.Should().NotContainKey("P1");
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -70,7 +68,6 @@ public class TelemetryControlFixTests
         );
 
         result.Players.Should().NotContainKey("P1");
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["zeusRemoteControl"] = 1, ["armedUnverified"] = 1 });
     }
 
     [Fact]
@@ -88,7 +85,6 @@ public class TelemetryControlFixTests
                               .Row(4, "3:1", "6:1", "7:1")
         );
 
-        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsUavOperator = 1 });
-        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["uavOperator"] = 1, ["armedUnverified"] = 1 });
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
     }
 }

@@ -24,9 +24,6 @@ public sealed class TelemetryRun
 {
     public const int ControlMode = 1;
     private const int ManPoseFields = 16;
-    public const long HitWindow = 2_000;
-    public const long WoundWindow = 10_000;
-    public const long AssistWindow = 300_000;
 
     private readonly Dictionary<string, List<TelemetryIdentity>> _identities = [];
     private readonly Dictionary<string, int> _entities = [];
@@ -147,35 +144,27 @@ public sealed class TelemetryRun
         (Vehicles.Contains(id) ||
          (_identities.TryGetValue(id, out var list) &&
           list.Any(x => Classes.TryGetValue(x.Class, out var facts) &&
-                        double.TryParse(facts.Extra, System.Globalization.CultureInfo.InvariantCulture, out var fuel) &&
-                        fuel > 0
+                        facts.Root == "CfgVehicles" &&
+                        double.TryParse(facts.Extra, System.Globalization.CultureInfo.InvariantCulture, out _)
           )));
 
     public TelemetrySeat SeatAt(string unit, long time) => Seats.LastOrDefault(x => x.Unit == unit && x.From <= time && time < x.To);
 
-    public TelemetrySeat SeatCovering(string unit, long time) => Seats.LastOrDefault(x => x.Unit == unit && x.From <= time && time <= x.To);
-
-    public string DriverAt(string vehicle, long time) =>
-        Seats.LastOrDefault(x => x.Vehicle == vehicle && x.Role == "driver" && x.From <= time && time < x.To)?.Unit;
-
-    public string DriverCovering(string vehicle, long time) =>
-        Seats.LastOrDefault(x => x.Vehicle == vehicle && x.Role == "driver" && x.From <= time && time <= x.To)?.Unit;
-
-    public TelemetryControl ControlOf(string controlled, long time, int rtt, Func<int, bool> mode, long lead = 0)
+    public TelemetryControl ControlOf(string controlled, long time, int rtt, Func<int, bool> mode)
     {
-        var covering = Covering(controlled, time, rtt, mode, lead);
+        var covering = Covering(controlled, time, rtt, mode);
         return covering.Select(x => x.Player).Distinct().Count() == 1 ? covering[0] : null;
     }
 
     public bool ControlAmbiguous(string controlled, long time, int rtt, Func<int, bool> mode) =>
-        Covering(controlled, time, rtt, mode, 0).Select(x => x.Player).Distinct().Count() > 1;
+        Covering(controlled, time, rtt, mode).Select(x => x.Player).Distinct().Count() > 1;
 
-    private List<TelemetryControl> Covering(string controlled, long time, int rtt, Func<int, bool> mode, long lead) =>
-        Controls.Where(x => x.Controlled == controlled && mode(x.Mode) && Covers(x, time, rtt, lead)).ToList();
+    private List<TelemetryControl> Covering(string controlled, long time, int rtt, Func<int, bool> mode) =>
+        Controls.Where(x => x.Controlled == controlled && mode(x.Mode) && Covers(x, time, rtt)).ToList();
 
-    private static bool Covers(TelemetryControl control, long time, int rtt, long lead)
+    private static bool Covers(TelemetryControl control, long time, int rtt)
     {
-        if (time < control.From - control.Rtt - rtt - lead) return false;
+        if (time < control.From - control.Rtt - rtt) return false;
         if (control.To == long.MaxValue) return true;
         return time <= control.To + control.Rtt + rtt;
     }
