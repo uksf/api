@@ -1,19 +1,17 @@
 #!/usr/bin/env node
 import { createHmac } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const usage = `Mint a local admin JWT for the UKSF API (http://127.0.0.1:5500).
 
 Usage:
-  node Scripts/mint-dev-jwt.mjs [--out <file> [--force]] [--hours <n>] [--settings <file>]
+  node Scripts/mint-dev-jwt.mjs [--hours <n>] [--settings <file>]
   node Scripts/mint-dev-jwt.mjs --check <token-file | ->
 
-Default: print the token to stdout and its expiry to stderr. Send it as "Authorization: Bearer <token>".
---out <file>      write the token to a new file <file> with mode 0600 instead of stdout
---force           with --out, replace an existing <file>
+Print the token to stdout and its expiry to stderr. Send it as "Authorization: Bearer <token>".
 --hours <n>       lifetime in hours (default 24)
 --settings <file> the UKSF.Api/appsettings.Development.json of this checkout or the main checkout (default: this checkout's, else the main checkout's)
 --check <file>    print the claims, expiry, and whether the token has expired. "-" reads stdin.
@@ -31,7 +29,7 @@ const claim = {
 const adminAccountId = '59e38f10594c603b78aa9dbd';
 const adminRoles = ['MEMBER', 'ADMIN', 'COMMAND', 'NCO', 'RECRUITER', 'RECRUITER_LEAD', 'PERSONNEL', 'SERVERS'];
 const settingsRelative = join('UKSF.Api', 'appsettings.Development.json');
-const valueOptions = ['--out', '--hours', '--settings', '--check'];
+const valueOptions = ['--hours', '--settings', '--check'];
 
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const fail = (message) => {
@@ -115,36 +113,24 @@ function check(source) {
     process.exit(info.expired ? 2 : 0);
 }
 
-function writeToken(out, token, force) {
-    if (force) rmSync(out, { force: true });
-    try {
-        writeFileSync(out, token, { flag: 'wx', mode: 0o600 });
-    } catch (error) {
-        fail(error.code === 'EEXIST' ? `${out} already exists. Add --force to replace it.` : `Cannot write ${out} (${error.code}).`);
-    }
-}
-
 function main(argv) {
     if (argv.includes('--help') || argv.includes('-h')) return console.log(usage);
     const option = (name) => {
         const index = argv.indexOf(name);
         if (index === -1) return undefined;
         const value = argv[index + 1];
-        if (value === undefined || value === '' || valueOptions.includes(value) || value === '--force') fail(`${name} needs a value. Run with --help for usage.`);
+        if (value === undefined || value === '' || valueOptions.includes(value)) fail(`${name} needs a value. Run with --help for usage.`);
         return value;
     };
 
     const checkSource = option('--check');
     if (checkSource !== undefined) return check(checkSource);
 
-    const out = option('--out');
-    if (out && process.platform === 'win32') fail('--out cannot make an owner-only file on Windows. Omit --out to print the token.');
     const hours = Number(option('--hours') ?? 24);
     if (!(hours > 0)) fail('--hours must be a positive number');
     const token = mint(readTokenKey(findSettings(option('--settings'))), hours);
-    if (out) writeToken(out, token, argv.includes('--force'));
-    else console.log(token);
-    console.error(`token expires ${describe(token).expiresAt} (${hours} h)${out ? `, written to ${out}` : ''}`);
+    console.log(token);
+    console.error(`token expires ${describe(token).expiresAt} (${hours} h)`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main(process.argv.slice(2));
