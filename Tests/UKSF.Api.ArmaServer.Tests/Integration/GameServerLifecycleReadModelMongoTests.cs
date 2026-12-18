@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using MongoDB.Driver;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Telemetry;
 using Xunit;
@@ -65,7 +66,8 @@ public sealed class GameServerLifecycleReadModelMongoTests : GameServerLifecycle
     public async Task ReportAdvancesFirst_DoesNotGiveTheNewProducerTheOldTokenOrBytes()
     {
         var harness = await Start(session: "run-a");
-        await AddSession("run-a", new DateTime(2026, 12, 18, 18, 0, 0, DateTimeKind.Utc));
+        await AddSession("run-a", new DateTime(2026, 12, 18, 18, 0, 0, DateTimeKind.Utc), new DateTime(2026, 12, 18, 18, 9, 0, DateTimeKind.Utc));
+        await AddSave("save-a", new DateTime(2026, 12, 18, 18, 8, 0, DateTimeKind.Utc), "run-a");
         await AddToken("run-a", 2);
         await AddSegment("run-a", 2, 1, 999);
         await harness.Handler.HandleEventAsync(Producer("run-b", 1, "2026-12-18T18:10:00.000Z", 2, "role", "client"));
@@ -74,6 +76,8 @@ public sealed class GameServerLifecycleReadModelMongoTests : GameServerLifecycle
         read.Run.Should().Be("run-b");
         read.ReportedProducers.Should().ContainSingle(producer => producer.Id == 2 && producer.Departed == false);
         read.Producers.Should().NotContain(producer => producer.ProducerId == 2 && (producer.TokenIssued || producer.Bytes == 999));
+        read.Session.Should().BeNull();
+        (read.LastSave.Key, read.LastSave.InSession).Should().Be(("save-a", false));
     }
 
     [Fact]
@@ -90,11 +94,16 @@ public sealed class GameServerLifecycleReadModelMongoTests : GameServerLifecycle
         await AddSession("run-b", new DateTime(2026, 12, 18, 18, 10, 0, DateTimeKind.Utc));
         await AddToken("run-b", 2);
         await AddSegment("run-b", 2, 1, 10);
+        await AddSave("save-b", new DateTime(2026, 12, 18, 18, 11, 0, DateTimeKind.Utc), "run-b");
 
         var stored = await Reports().Find(x => x.ApiPort == Port).SingleAsync();
         stored.Run.Should().Be("run-a");
         var read = (await harness.Reader.ReadAsync()).Single();
         read.ReportedProducers.Should().BeEmpty();
+        read.Run.Should().BeNull();
+        read.Phases.Should().BeEmpty();
+        read.Session.SessionId.Should().Be("run-b");
+        (read.LastSave.Key, read.LastSave.InSession).Should().Be(("save-b", true));
         var producer = read.Producers.Should().ContainSingle(item => item.ProducerId == 2).Subject;
         (producer.TokenIssued, producer.Bytes).Should().Be((true, 10));
     }
@@ -125,7 +134,7 @@ public sealed class GameServerLifecycleReadModelMongoTests : GameServerLifecycle
 
     private IMongoCollection<ServerLifecycleReport> Reports() => Database.GetCollection<ServerLifecycleReport>(GameServerLifecycleReports.Collection);
 
-    private Task AddSession(string sessionId, DateTime started) =>
+    private Task AddSession(string sessionId, DateTime started, DateTime? ended = null) =>
         Database.GetCollection<MissionSession>("missionSessions")
         .InsertOneAsync(
             new MissionSession
@@ -134,7 +143,21 @@ public sealed class GameServerLifecycleReadModelMongoTests : GameServerLifecycle
                 Server = "Main",
                 Mission = $"{sessionId}.Altis",
                 Map = "Altis",
-                MissionStarted = started
+                MissionStarted = started,
+                MissionEnded = ended
+            }
+        );
+
+    private Task AddSave(string key, DateTime savedAt, string sessionId) =>
+        Database.GetCollection<DomainPersistenceSession>("persistenceSessions")
+        .InsertOneAsync(
+            new DomainPersistenceSession
+            {
+                Key = key,
+                ServerPort = Port,
+                SavedAt = savedAt,
+                SaveId = $"save-{key}",
+                MissionSessionIds = [sessionId]
             }
         );
 

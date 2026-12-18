@@ -73,7 +73,12 @@ public sealed class GameServerLifecycleReader(IGameServersContext gameServersCon
                 report = null;
             }
 
-            var uploadRun = report?.Run is { Length: > 0 } run ? run : session?.SessionId;
+            if (report is not null && session is not null && session.SessionId != report.Run)
+            {
+                session = null;
+            }
+
+            var selectedRun = report?.Run ?? session?.SessionId;
             var current = report?.Phases.LastOrDefault();
             result.Add(
                 new GameServerLifecycle(
@@ -85,8 +90,8 @@ public sealed class GameServerLifecycleReader(IGameServersContext gameServersCon
                     server.Status,
                     server.LastSaveReport,
                     session,
-                    await LastSaveAsync(server.ApiPort, session?.SessionId),
-                    uploadRun is null ? [] : await ProducersAsync(uploadRun),
+                    await LastSaveAsync(server.ApiPort, selectedRun),
+                    selectedRun is null ? [] : await ProducersAsync(selectedRun),
                     report?.Run,
                     report?.Goal,
                     current?.Phase,
