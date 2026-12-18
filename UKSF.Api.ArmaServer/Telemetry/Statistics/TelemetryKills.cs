@@ -9,6 +9,7 @@ internal sealed class TelemetryKills
     private static readonly string[] CollisionTypes = ["collision", "vehiclecrash"];
 
     private readonly Dictionary<string, List<(long Time, TelemetryShot Shot)>> _hits = [];
+    private readonly TelemetryWoundHits _matched;
     private readonly TelemetryStatistics _statistics;
     private readonly Dictionary<string, List<TelemetryRow>> _unconscious = [];
     private readonly Dictionary<string, List<TelemetryRow>> _wounds = [];
@@ -22,6 +23,8 @@ internal sealed class TelemetryKills
             if (row.Kind == 5) Add(_wounds, row.Id(0), row);
             if (row.Kind == 7) Add(_unconscious, row.Id(0), row);
         }
+
+        _matched = new TelemetryWoundHits(_wounds, _hits, MatchesWound);
     }
 
     private TelemetryRun Run => _statistics.Run;
@@ -70,9 +73,9 @@ internal sealed class TelemetryKills
         var lastWound = LastWound(victim, time, TelemetryRun.AssistWindow);
         if (killer == victim && instigator == victim) return new TelemetryKillOutcome("self");
         if (killer == victim && instigator.Length == 0) return Respawned(victim, time, row.Order);
+        if (Matched(victim, time) is { } matched) return FromMatched(row, matched.Wound, matched.Hit);
         if (Collision(row, LastWound(victim, time, TelemetryRun.WoundWindow)) is { } collision) return collision;
         if (killer.Length == 0 && instigator.Length == 0) return new TelemetryKillOutcome(lastWound is null ? "scripted" : "unattributed");
-
         var attacker = instigator.Length > 0 ? instigator : killer;
         if (Run.Identity(attacker, time) is null && !Run.IsVehicle(attacker)) return new TelemetryKillOutcome("unattributed");
         var shot = CreditShot(victim, attacker, time);
@@ -171,13 +174,47 @@ internal sealed class TelemetryKills
              )
              .Shot;
 
-    private TelemetryShot KillingShot(string victim, string attacker, long time) =>
-        _hits.GetValueOrDefault(victim, [])
-             .LastOrDefault(x => x.Time <= time &&
-                                 (x.Shot.Shooter == attacker || Run.SeatAt(x.Shot.Shooter, x.Shot.Time)?.Vehicle == attacker) &&
-                                 _wounds.GetValueOrDefault(victim, []).Any(wound => wound.Time <= time && MatchesWound(x, wound))
-             )
-             .Shot;
+    private TelemetryShot KillingShot(string victim, string attacker, long time)
+    {
+        if (Matched(victim, time) is { } matched && SameAttacker(matched.Hit, attacker)) return matched.Hit.Shot;
+        return _hits.GetValueOrDefault(victim, [])
+                    .LastOrDefault(x => x.Time <= time &&
+                                        SameAttacker(x, attacker) &&
+                                        _wounds.GetValueOrDefault(victim, []).Any(wound => wound.Time <= time && MatchesWound(x, wound))
+                    )
+                    .Shot;
+    }
+
+    private (TelemetryRow Wound, (long Time, TelemetryShot Shot) Hit)? Matched(string victim, long time)
+    {
+        var wound = LastWound(victim, time, TelemetryRun.WoundWindow);
+        var hit = wound is null ? null : _matched.HitFor(wound);
+        return hit is null ? null : (wound, hit.Value);
+    }
+
+    private TelemetryKillOutcome FromMatched(TelemetryRow death, TelemetryRow wound, (long Time, TelemetryShot Shot) hit)
+    {
+        if (CollisionTypes.Contains(wound.Text(3)))
+        {
+            if (Collision(death, wound) is { } collision) return collision;
+            if (Run.IsVehicle(hit.Shot.Shooter)) return CollisionFromHit(death, wound, hit);
+        }
+
+        var credit = _statistics.Credit(hit.Shot.Shooter, hit.Time, hit.Shot.Rtt, hit.Shot.Controller);
+        return new TelemetryKillOutcome(credit.Method, hit.Shot.Shooter, credit.Uid, death.Time - wound.Time > TelemetryRun.WoundWindow);
+    }
+
+    private TelemetryKillOutcome CollisionFromHit(TelemetryRow death, TelemetryRow wound, (long Time, TelemetryShot Shot) hit)
+    {
+        var vehicle = Run.IsVehicle(hit.Shot.Shooter) ? hit.Shot.Shooter :
+            Run.IsVehicle(wound.Id(1))                ? wound.Id(1) : null;
+        var driver = vehicle is null ? null : Run.DriverCovering(vehicle, death.Time);
+        if (driver is null || driver == death.Id(0)) return new TelemetryKillOutcome("collision");
+        return new TelemetryKillOutcome("collision", driver, _statistics.Credit(driver, hit.Time, hit.Shot.Rtt).Uid);
+    }
+
+    private bool SameAttacker((long Time, TelemetryShot Shot) hit, string attacker) =>
+        hit.Shot.Shooter == attacker || Run.SeatAt(hit.Shot.Shooter, hit.Shot.Time)?.Vehicle == attacker;
 
     private bool MatchesWound((long Time, TelemetryShot Shot) hit, TelemetryRow wound)
     {
