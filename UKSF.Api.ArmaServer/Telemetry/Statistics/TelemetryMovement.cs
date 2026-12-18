@@ -39,12 +39,13 @@ internal static class TelemetryMovement
             var fuel = status.ToList();
             for (var sample = 1; sample < fuel.Count; sample++)
             {
-                var used = fuel[sample - 1].Number(1) - fuel[sample].Number(1);
-                var time = fuel[sample].Time;
+                var previous = fuel[sample - 1];
+                var used = previous.Number(1) - fuel[sample].Number(1);
                 if (used <= 0 ||
-                    !double.TryParse(run.ClassExtra(status.Key, time), NumberStyles.Float, CultureInfo.InvariantCulture, out var capacity)) continue;
-                foreach (var seat in run.Seats.Where(x => x.Vehicle == status.Key && x.From <= time && time < x.To))
-                    if (statistics.Player(run.Uid(seat.Unit, time)) is { } stats)
+                    !double.TryParse(run.ClassExtra(status.Key, previous.Time), NumberStyles.Float, CultureInfo.InvariantCulture, out var capacity) ||
+                    capacity <= 0) continue;
+                foreach (var seat in run.Seats.Where(x => x.Vehicle == status.Key && x.From <= previous.Time && previous.Time < x.To))
+                    if (statistics.Player(run.Uid(seat.Unit, previous.Time)) is { } stats)
                         stats.TotalFuelLitres += used * capacity;
             }
         }
