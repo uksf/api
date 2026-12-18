@@ -77,9 +77,9 @@ function findSettings(explicit) {
         .map((root) => join(realpathSync(root), settingsRelative));
     const candidates = explicit ? [resolve(explicit)] : allowed;
     const found = candidates.find((candidate) => existsSync(candidate));
-    if (!found) fail(`No appsettings.Development.json found. Looked in: ${candidates.join(', ')}`);
+    if (!found) fail(`No usable appsettings.Development.json. Allowed: ${allowed.join(' or ')}`);
     const real = realpathSync(found);
-    if (!allowed.some((path) => samePath(path, real))) fail(`Refusing to read ${found}: only ${allowed.join(' or ')} is allowed.`);
+    if (!allowed.some((path) => samePath(path, real))) fail(`Refusing --settings: only ${allowed.join(' or ')} is allowed.`);
     return real;
 }
 
@@ -120,7 +120,8 @@ function parse(argv) {
         const names = tokens.filter((token) => token.kind === 'option').map((token) => token.name);
         const valid = new Set(names).size === names.length
             && ['hours', 'settings', 'check'].every((name) => values[name] !== '')
-            && !(values.check !== undefined && (values.hours !== undefined || values.settings !== undefined));
+            && !(values.check !== undefined && (values.hours !== undefined || values.settings !== undefined))
+            && !(values.help && names.length > 1);
         if (valid) return values;
     } catch {}
     fail('Invalid arguments. Run with --help for usage.');

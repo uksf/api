@@ -22,7 +22,7 @@ dotnet run --project UKSF.Api/UKSF.Api.csproj
 dotnet publish UKSF.Api/UKSF.Api.csproj -c Release -o bin/UKSF.Api
 ```
 
-Local admin token for `http://127.0.0.1:5500` (401 or 403 means missing or expired): `node Scripts/mint-dev-jwt.mjs` prints a 24 h JWT. Send it as `Authorization: Bearer <token>`. `--help` lists the options.
+Local admin token for `http://127.0.0.1:5500` (401 means missing or expired): `node Scripts/mint-dev-jwt.mjs` prints a 24 h JWT. Send it as `Authorization: Bearer <token>`. `--help` lists the options.
 
 ## Architecture Overview
 

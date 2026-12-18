@@ -63,16 +63,17 @@ test('cli refuses settings that are not this checkout appsettings.Development.js
         try {
             const copied = join(outside, 'appsettings.Development.json');
             writeFileSync(copied, settingsJson);
-            for (const settings of [prod, copied]) {
+            for (const [settings, message] of [[prod, /^Refusing --settings: only .*UKSF\.Api[\\/]appsettings\.Development\.json is allowed\./], [copied, /^Refusing --settings: /], [join(outside, 'pasted-secret-marker'), /^No usable appsettings\.Development\.json\. Allowed: /]]) {
                 const refused = run('--settings', settings);
                 assert.equal(refused.status, 1, settings);
-                assert.match(refused.stderr, /^Refusing to read .* only .*UKSF\.Api[\\/]appsettings\.Development\.json is allowed\./);
+                assert.match(refused.stderr, message, settings);
+                assert.ok(!refused.stderr.includes(outside) && !refused.stderr.includes(prod), settings);
                 assert.equal(refused.stdout, '');
             }
             symlinkSync(prod, dev);
             const linked = run();
             assert.equal(linked.status, 1);
-            assert.match(linked.stderr, /^Refusing to read /);
+            assert.match(linked.stderr, /^Refusing --settings: /);
             assert.equal(linked.stdout, '');
         } finally {
             rmSync(outside, { recursive: true, force: true });
@@ -105,7 +106,7 @@ test('bad arguments fail with no token printed and no argument echoed', () => {
         const cases = [
             [['--check'], invalid], [['--hours'], invalid], [['--settings'], invalid], [['--hours', ''], invalid], [['--settings', ''], invalid], [['--check', '']],
             [['--check', 'x', '--hours', '2'], invalid], [['--hours', '24', '--hours'], invalid], [['--hours', '24', '--hours', '1e12'], invalid], [['--hours', '--out'], invalid],
-            [['--out', 'x.txt', '--force'], invalid], [['pasted-secret-marker'], invalid],
+            [['--out', 'x.txt', '--force'], invalid], [['pasted-secret-marker'], invalid], [['--help', '--check', 'x'], invalid], [['-h', '--hours', '0'], invalid],
             [['--hours', '1e12'], range], [['--hours', '0'], range], [['--hours', '0.00001'], range], [['--hours', '721'], range]
         ].map(([args, message]) => [args, message ?? invalid]);
         for (const [args, message] of cases) {
