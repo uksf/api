@@ -57,8 +57,8 @@ internal sealed class SegmentWriter
 
     public SegmentWriter Class(string className, string root, string extra) => Row(25, className, root, className, "", extra);
 
-    public SegmentWriter Shot(string shooter, int seq, string weapon, string magazine, string ammo, double[] origin, string controller = "") =>
-        Row(1, shooter, seq, weapon, "", "Single", magazine, ammo, origin[0], origin[1], origin[2], 0, 0, 900, controller);
+    public SegmentWriter Shot(string shooter, int seq, string weapon, string magazine, string ammo, double[] origin, string controller = "", string uav = "") =>
+        Row(1, shooter, seq, weapon, "", "Single", magazine, ammo, origin[0], origin[1], origin[2], 0, 0, 900, controller, uav);
 
     public SegmentWriter Hit(int seq, string target, double[] position, params string[] selections) =>
         Row(2, seq, target, position[0], position[1], position[2], selections);

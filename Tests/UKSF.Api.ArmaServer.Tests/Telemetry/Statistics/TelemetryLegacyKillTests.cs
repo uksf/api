@@ -49,14 +49,65 @@ public class TelemetryLegacyKillTests
     }
 
     [Fact]
-    public void An_ai_killer_falls_back_to_the_last_wound_instigator_as_an_indirect_kill()
+    public void An_uncredited_attacker_uses_the_death_time_ace_instigator_as_an_indirect_kill()
     {
-        var result = Build(
-            Base().Identity("20:1", "O_Soldier_F", "EAST", "Other").At(1).Row(5, "3:1", "", "2:1", "explosive", "Body", 0.6).At(9).Row(4, "3:1", "20:1", "20:1")
-        );
+        var result = Build(Base().Identity("20:1", "O_Soldier_F", "EAST", "Other").At(9).Row(4, "3:1", "20:1", "20:1", "2:1", ""));
 
         result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Indirect = 1 });
         result.Players["P1"].KillsByWeapon.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_uncredited_attacker_uses_the_death_time_ace_damage_source_when_the_instigator_is_empty()
+    {
+        var result = Build(Base().Identity("20:1", "O_Soldier_F", "EAST", "Other").At(9).Row(4, "3:1", "20:1", "20:1", "", "2:1"));
+
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Indirect = 1 });
+        result.Players["P1"].KillsByWeapon.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_old_player_wound_without_a_death_time_ace_player_is_not_a_kill()
+    {
+        var result = Build(
+            Base()
+                .Identity("20:1", "O_Soldier_F", "EAST", "Other")
+                .At(1)
+                .Row(5, "3:1", "", "2:1", "explosive", "Body", 0.6)
+                .At(9)
+                .Row(4, "3:1", "20:1", "20:1", "", "")
+        );
+
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats());
+    }
+
+    [Fact]
+    public void A_building_destroyed_by_a_player_is_one_structure_kill_and_not_a_casualty_or_vehicle()
+    {
+        var result = Build(
+            Base()
+                .Identity("30:1", "Land_Cargo_House_V1_F", "CIV")
+                .Class("Land_Cargo_House_V1_F", "CfgVehicles", "structure")
+                .At(1)
+                .Row(4, "30:1", "2:1", "2:1")
+        );
+
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
+        result.Players["P1"].KillsByTargetType.Keys.Should().Equal("structure");
+        result.Players["P1"].KillsByTargetType["structure"].Count.Should().Be(1);
+        result.Players["P1"].KillsByTargetType["structure"].Types.Should().Equal(new Dictionary<string, int> { ["Land_Cargo_House_V1_F"] = 1 });
+        result.Mission.VehiclesDestroyed.Should().Be(0);
+        result.Mission.CasualtiesBySide.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_ammo_box_destroyed_by_a_player_is_not_a_kill()
+    {
+        var result = Build(Base().Identity("30:1", "Box_NATO_Ammo_F", "CIV").Class("Box_NATO_Ammo_F", "CfgVehicles", "").At(1).Row(4, "30:1", "2:1", "2:1"));
+
+        result.Players.Should().NotContainKey("P1");
+        result.Mission.VehiclesDestroyed.Should().Be(0);
+        result.Mission.CasualtiesBySide.Should().BeEmpty();
     }
 
     [Fact]

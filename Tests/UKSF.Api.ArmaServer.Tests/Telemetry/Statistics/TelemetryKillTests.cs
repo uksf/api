@@ -73,7 +73,7 @@ public class TelemetryKillTests
                 .Identity("7:1", "B_UAV_AI", "WEST")
                 .Row(9, "7:1", "6:1", "turret", new[] { "0" })
                 .At(1)
-                .Shot("7:1", 1, "missiles_SCALPEL", "6Rnd_LG_scalpel", "M_Scalpel_AT", Origin, "2:1")
+                .Shot("7:1", 1, "missiles_SCALPEL", "6Rnd_LG_scalpel", "M_Scalpel_AT", Origin, "2:1", "6:1")
                 .Hit(1, "3:1", Target, "spine3")
                 .Row(4, "3:1", "6:1", "7:1")
         );
@@ -149,5 +149,58 @@ public class TelemetryKillTests
         stats.KillsByWeapon["ace_hellfire_launcher_drone"].Count.Should().Be(1);
         stats.KillsByWeapon["ace_hellfire_launcher_drone"].Ammo["ACE_Hellfire_AGM114K_drone"].Should().Be(1);
         result.Mission.VehiclesDestroyed.Should().Be(1);
+    }
+
+    [Fact]
+    public void A_uav_kill_uses_the_launch_stamp_after_the_crew_leaves()
+    {
+        var result = Build(
+            Base()
+                .Identity("6:1", "B_UAV_02_dynamicLoadout_F", "WEST")
+                .Identity("7:1", "B_UAV_AI", "WEST")
+                .Identity("12:1", "B_Soldier_F", "WEST", "Relief", "P2")
+                .Row(9, "7:1", "6:1", "turret", new[] { "0" })
+                .At(1)
+                .Shot("7:1", 1, "missiles_SCALPEL", "6Rnd_LG_scalpel", "M_Scalpel_AT", Origin, "2:1", "6:1")
+                .At(2)
+                .Row(10, "7:1")
+                .At(3)
+                .Hit(1, "3:1", Target, "spine3")
+                .Row(28, "12:1", "6:1", 3)
+                .At(4)
+                .Row(4, "3:1", "6:1", "6:1")
+        );
+
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
+        result.Players["P1"].KillsByWeapon["missiles_SCALPEL"].Ammo.Should().Equal(new Dictionary<string, int> { ["M_Scalpel_AT"] = 1 });
+        result.Players.Should().NotContainKey("P2");
+    }
+
+    [Fact]
+    public void A_uav_stamp_does_not_credit_a_different_hull()
+    {
+        var result = Build(
+            Base()
+                .Identity("6:1", "B_UAV_02_dynamicLoadout_F", "WEST")
+                .Identity("8:1", "B_UAV_01_F", "WEST")
+                .Class("B_UAV_01_F", "CfgVehicles", "0")
+                .Identity("7:1", "B_UAV_AI", "WEST")
+                .Identity("12:1", "B_Soldier_F", "WEST", "Relief", "P2")
+                .Row(9, "7:1", "6:1", "turret", new[] { "0" })
+                .At(1)
+                .Shot("7:1", 1, "missiles_SCALPEL", "6Rnd_LG_scalpel", "M_Scalpel_AT", Origin, "2:1", "6:1")
+                .At(2)
+                .Row(10, "7:1")
+                .At(3)
+                .Hit(1, "3:1", Target, "spine3")
+                .Row(28, "12:1", "8:1", 3)
+                .At(4)
+                .Row(4, "3:1", "8:1", "8:1")
+        );
+
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats());
+        result.Players["P1"].KillsByWeapon.Should().BeEmpty();
+        result.Players["P2"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
+        result.Players["P2"].KillsByWeapon.Should().BeEmpty();
     }
 }

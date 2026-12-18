@@ -15,7 +15,8 @@ public sealed record TelemetryShot(
     double[] Origin,
     string Controller,
     long Time,
-    int Rtt
+    int Rtt,
+    string Uav
 );
 
 public sealed record TelemetryClass(string Root, string Category, string Extra);
@@ -94,7 +95,8 @@ public sealed class TelemetryRun
                         [row.Number(7), row.Number(8), row.Number(9)],
                         row.Id(13),
                         row.Time,
-                        row.Rtt
+                        row.Rtt,
+                        row.Id(14)
                     ); break;
                 case 4: CloseSeat(openSeats, row.Id(0), row.Time); break;
                 case 9:
@@ -137,7 +139,11 @@ public sealed class TelemetryRun
 
     public string TargetType(string id) =>
         Men.Contains(id) ? "infantry" :
-        IsVehicle(id)    ? "vehicle" : null;
+        IsVehicle(id)    ? "vehicle" :
+        IsStructure(id)  ? "structure" : null;
+
+    private bool IsStructure(string id) =>
+        _identities.TryGetValue(id, out var list) && list.Any(x => Classes.TryGetValue(x.Class, out var facts) && facts.Extra == "structure");
 
     public bool IsVehicle(string id) =>
         !Men.Contains(id) &&

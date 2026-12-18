@@ -6,7 +6,6 @@ internal sealed class TelemetryKills
 
     private readonly TelemetryStatistics _statistics;
     private readonly Dictionary<string, LastHit> _lastHits = [];
-    private readonly Dictionary<string, TelemetryRow> _lastWounds = [];
 
     public TelemetryKills(TelemetryStatistics statistics) => _statistics = statistics;
 
@@ -20,7 +19,6 @@ internal sealed class TelemetryKills
             {
                 case 2 or 3: NoteHit(row); break;
                 case 4:      Death(row); break;
-                case 5:      _lastWounds[row.Id(0)] = row; break;
             }
         }
     }
@@ -39,7 +37,7 @@ internal sealed class TelemetryKills
         if (targetType is null) return;
         var target = Run.Identity(victim, death.Time);
         if (targetType == "vehicle") _statistics.Mission.VehiclesDestroyed++;
-        else TelemetryStatistics.Casualties(_statistics.Mission, target?.Side).Killed++;
+        else if (targetType == "infantry") TelemetryStatistics.Casualties(_statistics.Mission, target?.Side).Killed++;
 
         var (uid, indirect) = Killer(death, instigator.Length > 0 ? instigator : killer);
         if (_statistics.Player(uid) is not { } stats) return;
@@ -66,14 +64,14 @@ internal sealed class TelemetryKills
         if (attacker.Length > 0)
         {
             if (_lastHits.TryGetValue(death.Id(0), out var hit) &&
+                hit.Shot.Uav.Length > 0 &&
                 hit.Shot.Controller.Length > 0 &&
                 death.Time - hit.Time < UavKillWindow &&
-                VehicleOf(hit.Shot.Shooter, hit.Time) == VehicleOf(attacker, death.Time)) return (hit.Uid, false);
+                VehicleOf(attacker, death.Time) == hit.Shot.Uav) return (hit.Uid, false);
             if (Credit(attacker, death) is { } uid) return (uid, false);
         }
 
-        if (!_lastWounds.TryGetValue(death.Id(0), out var wound)) return (null, false);
-        var ace = wound.Id(2).Length > 0 ? wound.Id(2) : wound.Id(1);
+        var ace = death.Id(3).Length > 0 ? death.Id(3) : death.Id(4);
         return ace.Length > 0 && Credit(ace, death) is { } indirectUid ? (indirectUid, true) : (null, false);
     }
 
