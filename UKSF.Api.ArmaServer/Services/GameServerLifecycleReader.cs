@@ -57,8 +57,24 @@ public sealed class GameServerLifecycleReader(IGameServersContext gameServersCon
         foreach (var server in gameServersContext.Get())
         {
             var session = await LatestSessionAsync(server);
-            var report = reports.GetValueOrDefault(server.ApiPort) ?? new ServerLifecycleReport { Run = null, Goal = null };
-            var current = report.Phases.LastOrDefault();
+            if (!SessionBelongsToProcess(server, session))
+            {
+                session = null;
+            }
+
+            var stored = reports.GetValueOrDefault(server.ApiPort);
+            var report = ReportBelongsToProcess(server, stored) ? stored : null;
+            if (report is not null &&
+                session is not null &&
+                session.SessionId != report.Run &&
+                session.Started is { } sessionStarted &&
+                sessionStarted > report.RunAt)
+            {
+                report = null;
+            }
+
+            var uploadRun = report?.Run is { Length: > 0 } run ? run : session?.SessionId;
+            var current = report?.Phases.LastOrDefault();
             result.Add(
                 new GameServerLifecycle(
                     server.Id,
@@ -70,19 +86,47 @@ public sealed class GameServerLifecycleReader(IGameServersContext gameServersCon
                     server.LastSaveReport,
                     session,
                     await LastSaveAsync(server.ApiPort, session?.SessionId),
-                    session is null ? [] : await ProducersAsync(session.SessionId),
-                    report.Run,
-                    report.Goal,
+                    uploadRun is null ? [] : await ProducersAsync(uploadRun),
+                    report?.Run,
+                    report?.Goal,
                     current?.Phase,
                     current?.At,
-                    report.Phases.Select(phase => new ReportedPhase(phase.Goal, phase.Phase, phase.At)).ToList(),
-                    report.Producers.Select(producer => new ReportedProducer(producer.Id, producer.Role, producer.Seal, producer.DepartedSequence is not null))
-                          .ToList()
+                    report?.Phases.Select(phase => new ReportedPhase(phase.Goal, phase.Phase, phase.At)).ToList() ?? [],
+                    report?.Producers.Select(producer => new ReportedProducer(producer.Id, producer.Role, producer.Seal, producer.DepartedSequence is not null))
+                          .ToList() ??
+                    []
                 )
             );
         }
 
         return result;
+    }
+
+    private static bool ReportBelongsToProcess(DomainGameServer server, ServerLifecycleReport report) =>
+        report is not null &&
+        report.Run is { Length: > 0 } &&
+        server.ProcessId is not null &&
+        server.ProcessStartedAt is { } started &&
+        report.RunAt >= started;
+
+    private static bool SessionBelongsToProcess(DomainGameServer server, LifecycleSession session)
+    {
+        if (session is null)
+        {
+            return false;
+        }
+
+        if (server.ProcessId is null)
+        {
+            return true;
+        }
+
+        if (server.ProcessStartedAt is not { } started)
+        {
+            return false;
+        }
+
+        return session.Started is not { } sessionStarted || sessionStarted >= started;
     }
 
     private async Task<LifecycleSession> LatestSessionAsync(DomainGameServer server)
