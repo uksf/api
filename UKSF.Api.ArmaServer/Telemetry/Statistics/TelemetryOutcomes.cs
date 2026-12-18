@@ -12,6 +12,7 @@ internal sealed record TelemetryDeathOutcome(
 internal sealed class TelemetryOutcomes
 {
     private static readonly string[] CollisionTypes = ["collision", "vehiclecrash"];
+    private const long ControlLead = 1000;
 
     private readonly TelemetryStatistics _statistics;
     private readonly Dictionary<string, List<TelemetryRow>> _unconscious = [];
@@ -106,7 +107,7 @@ internal sealed class TelemetryOutcomes
         var killer = death.Id(1);
         var instigator = death.Id(2);
         if (!Run.IsVehicle(killer) || instigator.Length == 0) return credit;
-        var control = Run.ControlOf(killer, impact.Shot.Time, impact.Shot.Rtt, mode => mode > TelemetryRun.ControlMode);
+        var control = Run.ControlOf(killer, impact.Shot.Time, impact.Shot.Rtt, mode => mode > TelemetryRun.ControlMode, ControlLead);
         return control is not null && control.Player == instigator ? new TelemetryCredit(Run.Uid(instigator, impact.Shot.Time), "uavOperator") : credit;
     }
 

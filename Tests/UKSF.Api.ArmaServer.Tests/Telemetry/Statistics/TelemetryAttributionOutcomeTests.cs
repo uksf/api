@@ -243,4 +243,44 @@ public class TelemetryAttributionOutcomeTests
         result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1, AsUavOperator = 1 });
         result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["uavOperator"] = 1, ["armedUnverified"] = 1 });
     }
+
+    [Fact]
+    public void A_uav_control_row_opening_just_after_the_shot_still_credits_the_operator()
+    {
+        var result = Build(
+            Base()
+                .Identity("6:1", "B_UAV_02_dynamicLoadout_F", "WEST")
+                .Class("B_UAV_02_dynamicLoadout_F", "CfgVehicles", "99")
+                .Class("M_Scalpel_AT", "CfgAmmo", "shotMissile")
+                .At(1)
+                .Shot("2:1", 1, "missiles_SCALPEL", "6Rnd_LG_scalpel", "M_Scalpel_AT", Origin)
+                .Hit(1, "3:1", Target, "spine3")
+                .At(1, 250)
+                .Row(28, "2:1", "6:1", 3)
+                .Row(4, "3:1", "6:1", "2:1")
+        );
+
+        result.Players["P1"].Kills.AsUavOperator.Should().Be(1);
+        result.Mission.KillsByMethod.Should().ContainKey("uavOperator").WhoseValue.Should().Be(1);
+    }
+
+    [Fact]
+    public void A_uav_control_row_opening_seconds_after_the_shot_does_not_steal_the_kill()
+    {
+        var result = Build(
+            Base()
+                .Identity("6:1", "B_UAV_02_dynamicLoadout_F", "WEST")
+                .Class("B_UAV_02_dynamicLoadout_F", "CfgVehicles", "99")
+                .Class("M_Scalpel_AT", "CfgAmmo", "shotMissile")
+                .At(1)
+                .Shot("2:1", 1, "missiles_SCALPEL", "6Rnd_LG_scalpel", "M_Scalpel_AT", Origin)
+                .Hit(1, "3:1", Target, "spine3")
+                .Row(4, "3:1", "6:1", "2:1")
+                .At(6)
+                .Row(28, "2:1", "6:1", 3)
+        );
+
+        result.Players["P1"].Kills.AsUavOperator.Should().Be(0);
+        result.Players["P1"].Kills.Direct.Should().Be(1);
+    }
 }

@@ -161,21 +161,21 @@ public sealed class TelemetryRun
     public string DriverCovering(string vehicle, long time) =>
         Seats.LastOrDefault(x => x.Vehicle == vehicle && x.Role == "driver" && x.From <= time && time <= x.To)?.Unit;
 
-    public TelemetryControl ControlOf(string controlled, long time, int rtt, Func<int, bool> mode)
+    public TelemetryControl ControlOf(string controlled, long time, int rtt, Func<int, bool> mode, long lead = 0)
     {
-        var covering = Covering(controlled, time, rtt, mode);
+        var covering = Covering(controlled, time, rtt, mode, lead);
         return covering.Select(x => x.Player).Distinct().Count() == 1 ? covering[0] : null;
     }
 
     public bool ControlAmbiguous(string controlled, long time, int rtt, Func<int, bool> mode) =>
-        Covering(controlled, time, rtt, mode).Select(x => x.Player).Distinct().Count() > 1;
+        Covering(controlled, time, rtt, mode, 0).Select(x => x.Player).Distinct().Count() > 1;
 
-    private List<TelemetryControl> Covering(string controlled, long time, int rtt, Func<int, bool> mode) =>
-        Controls.Where(x => x.Controlled == controlled && mode(x.Mode) && Covers(x, time, rtt)).ToList();
+    private List<TelemetryControl> Covering(string controlled, long time, int rtt, Func<int, bool> mode, long lead) =>
+        Controls.Where(x => x.Controlled == controlled && mode(x.Mode) && Covers(x, time, rtt, lead)).ToList();
 
-    private static bool Covers(TelemetryControl control, long time, int rtt)
+    private static bool Covers(TelemetryControl control, long time, int rtt, long lead)
     {
-        if (time < control.From - control.Rtt - rtt) return false;
+        if (time < control.From - control.Rtt - rtt - lead) return false;
         if (control.To == long.MaxValue) return true;
         return time <= control.To + control.Rtt + rtt;
     }
