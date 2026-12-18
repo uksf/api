@@ -240,10 +240,10 @@ public class TelemetryKillTests
         );
 
         var stats = result.Players["P1"];
-        stats.ExplosiveHits.Should().Be(1);
-        stats.TotalHits.Should().Be(1);
-        stats.HitsByTargetType["vehicle"].Should().Be(1);
-        stats.WeaponBreakdown["ace_hellfire_launcher_drone"].Hits.Should().Be(1);
+        stats.ExplosiveHits.Should().Be(2);
+        stats.TotalHits.Should().Be(2);
+        stats.HitsByTargetType["vehicle"].Should().Be(2);
+        stats.WeaponBreakdown["ace_hellfire_launcher_drone"].Hits.Should().Be(2);
         stats.KillsByWeapon["ace_hellfire_launcher_drone"].Count.Should().Be(1);
         stats.KillsByWeapon["ace_hellfire_launcher_drone"].Ammo["ACE_Hellfire_AGM114K_drone"].Should().Be(1);
         result.Mission.VehiclesDestroyed.Should().Be(1);

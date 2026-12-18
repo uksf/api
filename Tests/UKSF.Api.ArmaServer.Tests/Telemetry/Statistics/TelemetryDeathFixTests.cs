@@ -32,7 +32,7 @@ public class TelemetryDeathFixTests
     }
 
     [Fact]
-    public void A_hit_that_matches_the_wound_still_suppresses_a_collision()
+    public void A_hit_inside_a_crash_wound_does_not_overrule_the_collision()
     {
         var result = TelemetryKillTests.Build(
             TelemetryKillTests.Base()
@@ -47,10 +47,9 @@ public class TelemetryDeathFixTests
                               .Row(4, "3:1", "9:1", "2:1")
         );
 
-        result.Players["P1"].Kills.Collisions.Should().Be(0);
-        result.Players["P1"].Kills.AsVehicleCrew.Should().Be(1);
-        result.Players["P1"].KillsByWeapon["arifle_MX_F"].Count.Should().Be(1);
-        result.Mission.KillsByMethod.Should().NotContainKey("collision");
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Collisions = 1 });
+        result.Players["P1"].KillsByWeapon.Should().BeEmpty();
+        result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["collision"] = 1 });
     }
 
     [Fact]
