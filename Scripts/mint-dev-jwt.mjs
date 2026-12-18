@@ -130,7 +130,7 @@ function main(argv) {
         const index = argv.indexOf(name);
         if (index === -1) return undefined;
         const value = argv[index + 1];
-        if (value === undefined || valueOptions.includes(value) || value === '--force') fail(`${name} needs a value. Run with --help for usage.`);
+        if (value === undefined || value === '' || valueOptions.includes(value) || value === '--force') fail(`${name} needs a value. Run with --help for usage.`);
         return value;
     };
 
@@ -138,6 +138,7 @@ function main(argv) {
     if (checkSource !== undefined) return check(checkSource);
 
     const out = option('--out');
+    if (out && process.platform === 'win32') fail('--out cannot make an owner-only file on Windows. Omit --out to print the token.');
     const hours = Number(option('--hours') ?? 24);
     if (!(hours > 0)) fail('--hours must be a positive number');
     const token = mint(readTokenKey(findSettings(option('--settings'))), hours);

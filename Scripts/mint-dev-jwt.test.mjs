@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -97,7 +97,7 @@ test('cli reports unreadable or invalid settings by path only', () => {
     });
 });
 
-test('--out creates a 0600 file, refuses an existing file, and --force replaces it as 0600', () => {
+test('--out creates a 0600 file, refuses an existing file, and --force replaces it as 0600', { skip: process.platform === 'win32' }, () => {
     withRepo(({ root, dev, run }) => {
         writeFileSync(dev, settingsJson);
         const out = join(root, 'token.txt');
@@ -107,7 +107,8 @@ test('--out creates a 0600 file, refuses an existing file, and --force replaces 
         assert.equal(readFileSync(out, 'utf8').split('.').length, 3);
         assert.equal(statSync(out).mode & 0o777, 0o600);
 
-        writeFileSync(out, 'keep me', { mode: 0o644 });
+        writeFileSync(out, 'keep me');
+        chmodSync(out, 0o644);
         const refused = run('--out', out);
         assert.equal(refused.status, 1);
         assert.match(refused.stderr, /already exists\. Add --force to replace it\./);
@@ -122,7 +123,7 @@ test('--out creates a 0600 file, refuses an existing file, and --force replaces 
 
 test('an option without a value fails before the settings are read', () => {
     withRepo(({ run }) => {
-        for (const args of [['--check'], ['--out'], ['--hours'], ['--settings'], ['--check', '--out', 'x'], ['--out', '--force']]) {
+        for (const args of [['--check'], ['--out'], ['--hours'], ['--settings'], ['--check', '--out', 'x'], ['--out', '--force'], ['--out', '']]) {
             const result = run(...args);
             assert.equal(result.status, 1, args.join(' '));
             assert.match(result.stderr, /^--\w+ needs a value\. Run with --help for usage\.\n$/, args.join(' '));
