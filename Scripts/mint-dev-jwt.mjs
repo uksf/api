@@ -1,30 +1,37 @@
 #!/usr/bin/env node
 import { createHmac } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const usage = `Mint a local admin JWT for the UKSF API (http://127.0.0.1:5500).
 
 Usage:
-  node Scripts/mint-dev-jwt.mjs [--out <file>] [--hours <n>] [--settings <file>]
+  node Scripts/mint-dev-jwt.mjs [--out <file> [--force]] [--hours <n>] [--settings <file>]
   node Scripts/mint-dev-jwt.mjs --check <token-file | ->
 
 Default: print the token to stdout and its expiry to stderr. Send it as "Authorization: Bearer <token>".
---out <file>      write the token to <file> instead of stdout
+--out <file>      write the token to a new file <file> with mode 0600 instead of stdout
+--force           with --out, replace an existing <file>
 --hours <n>       lifetime in hours (default 24)
---settings <file> use another appsettings.Development.json (default: the repo's, else the main checkout's)
+--settings <file> the UKSF.Api/appsettings.Development.json of this checkout or the main checkout (default: this checkout's, else the main checkout's)
 --check <file>    print the claims, expiry, and whether the token has expired. "-" reads stdin.
 
+The token carries the claims of a normal admin login: MEMBER, ADMIN, COMMAND, NCO, RECRUITER, RECRUITER_LEAD, PERSONNEL, SERVERS.
 An expired token gets 401 with JSON {"statusCode":401,"message":"...Lifetime validation failed. The token is expired..."}.
 A valid token without the needed role gets 403. A 401 with no expiry message means a wrong key: remint after the API restarts with this settings file.`;
 
 const claim = {
     email: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress',
     sid: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/sid',
+    nameIdentifier: 'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier',
     role: 'http://schemas.microsoft.com/ws/2008/06/identity/claims/role'
 };
+const adminAccountId = '59e38f10594c603b78aa9dbd';
+const adminRoles = ['MEMBER', 'ADMIN', 'COMMAND', 'NCO', 'RECRUITER', 'RECRUITER_LEAD', 'PERSONNEL', 'SERVERS'];
+const settingsRelative = join('UKSF.Api', 'appsettings.Development.json');
+const valueOptions = ['--out', '--hours', '--settings', '--check'];
 
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const fail = (message) => {
@@ -35,8 +42,9 @@ const fail = (message) => {
 export function mint(tokenKey, hours = 24, now = Math.floor(Date.now() / 1000)) {
     const payload = {
         [claim.email]: 'contact.tim.here@gmail.com',
-        [claim.sid]: '59e38f10594c603b78aa9dbd',
-        [claim.role]: ['ADMIN', 'COMMAND', 'SERVERS', 'NCO'],
+        [claim.sid]: adminAccountId,
+        [claim.nameIdentifier]: adminAccountId,
+        [claim.role]: adminRoles,
         iss: 'uksf-issuer',
         aud: 'uksf-audience',
         nbf: now,
@@ -55,25 +63,36 @@ export function decode(token) {
 
 function mainCheckout(repoRoot) {
     try {
-        const listing = execFileSync('git', ['-C', repoRoot, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' });
+        const listing = execFileSync('git', ['-C', repoRoot, 'worktree', 'list', '--porcelain'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
         return listing.split('\n')[0].replace(/^worktree /, '');
     } catch {
         return repoRoot;
     }
 }
 
+const samePath = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+
 function findSettings(explicit) {
     const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-    const relative = join('UKSF.Api', 'appsettings.Development.json');
-    const candidates = explicit ? [resolve(explicit)] : [join(repoRoot, relative), join(mainCheckout(repoRoot), relative)];
+    const allowed = [...new Set([repoRoot, mainCheckout(repoRoot)])]
+        .filter((root) => existsSync(root))
+        .map((root) => join(realpathSync(root), settingsRelative));
+    const candidates = explicit ? [resolve(explicit)] : allowed;
     const found = candidates.find((candidate) => existsSync(candidate));
     if (!found) fail(`No appsettings.Development.json found. Looked in: ${candidates.join(', ')}`);
-    if (basename(found) !== 'appsettings.Development.json') fail(`Refusing to read ${found}: only appsettings.Development.json is allowed.`);
-    return found;
+    const real = realpathSync(found);
+    if (!allowed.some((path) => samePath(path, real))) fail(`Refusing to read ${found}: only ${allowed.join(' or ')} is allowed.`);
+    return real;
 }
 
 function readTokenKey(file) {
-    const tokenKey = JSON.parse(readFileSync(file, 'utf8'))?.appSettings?.secrets?.tokenKey;
+    let settings;
+    try {
+        settings = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+        fail(`Cannot read ${file} as JSON.`);
+    }
+    const tokenKey = settings?.appSettings?.secrets?.tokenKey;
     if (typeof tokenKey !== 'string' || tokenKey.length === 0) fail(`appSettings.secrets.tokenKey is missing in ${file}`);
     return tokenKey;
 }
@@ -85,26 +104,44 @@ function describe(token) {
     return { header, payload, expiresAt: expiresAt.toISOString(), expired: secondsLeft <= 0, secondsLeft };
 }
 
+function check(source) {
+    let info;
+    try {
+        info = describe(readFileSync(source === '-' ? 0 : source, 'utf8'));
+    } catch {
+        fail(`Cannot read a JWT from ${source === '-' ? 'stdin' : source}.`);
+    }
+    console.log(JSON.stringify(info, null, 2));
+    process.exit(info.expired ? 2 : 0);
+}
+
+function writeToken(out, token, force) {
+    if (force) rmSync(out, { force: true });
+    try {
+        writeFileSync(out, token, { flag: 'wx', mode: 0o600 });
+    } catch (error) {
+        fail(error.code === 'EEXIST' ? `${out} already exists. Add --force to replace it.` : `Cannot write ${out} (${error.code}).`);
+    }
+}
+
 function main(argv) {
+    if (argv.includes('--help') || argv.includes('-h')) return console.log(usage);
     const option = (name) => {
         const index = argv.indexOf(name);
-        return index === -1 ? undefined : argv[index + 1];
+        if (index === -1) return undefined;
+        const value = argv[index + 1];
+        if (value === undefined || valueOptions.includes(value) || value === '--force') fail(`${name} needs a value. Run with --help for usage.`);
+        return value;
     };
-    if (argv.includes('--help') || argv.includes('-h')) return console.log(usage);
 
     const checkSource = option('--check');
-    if (checkSource !== undefined) {
-        const token = checkSource === '-' ? readFileSync(0, 'utf8') : readFileSync(checkSource, 'utf8');
-        const info = describe(token);
-        console.log(JSON.stringify({ header: info.header, payload: info.payload, expiresAt: info.expiresAt, expired: info.expired, secondsLeft: info.secondsLeft }, null, 2));
-        process.exit(info.expired ? 2 : 0);
-    }
+    if (checkSource !== undefined) return check(checkSource);
 
+    const out = option('--out');
     const hours = Number(option('--hours') ?? 24);
     if (!(hours > 0)) fail('--hours must be a positive number');
     const token = mint(readTokenKey(findSettings(option('--settings'))), hours);
-    const out = option('--out');
-    if (out) writeFileSync(out, token);
+    if (out) writeToken(out, token, argv.includes('--force'));
     else console.log(token);
     console.error(`token expires ${describe(token).expiresAt} (${hours} h)${out ? `, written to ${out}` : ''}`);
 }
