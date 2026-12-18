@@ -122,12 +122,15 @@ function main(argv) {
         if (value === undefined || value === '' || valueOptions.includes(value)) fail(`${name} needs a value. Run with --help for usage.`);
         return value;
     };
+    argv.forEach((arg, index) => {
+        if (!valueOptions.includes(arg) && !valueOptions.includes(argv[index - 1])) fail(`Unknown argument ${arg}. Run with --help for usage.`);
+    });
 
     const checkSource = option('--check');
     if (checkSource !== undefined) return check(checkSource);
 
     const hours = Number(option('--hours') ?? 24);
-    if (!(hours > 0)) fail('--hours must be a positive number');
+    if (!(hours > 0 && hours <= 720)) fail('--hours must be a number above 0 and at most 720');
     const token = mint(readTokenKey(findSettings(option('--settings'))), hours);
     console.log(token);
     console.error(`token expires ${describe(token).expiresAt} (${hours} h)`);

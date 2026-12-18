@@ -108,6 +108,19 @@ test('an option without a value fails before the settings are read', () => {
     });
 });
 
+test('unknown arguments and an out-of-range lifetime fail with no token printed', () => {
+    withRepo(({ dev, run }) => {
+        writeFileSync(dev, settingsJson);
+        for (const [args, message] of [[['--out', ''], /^Unknown argument --out\./], [['--out', 'x.txt', '--force'], /^Unknown argument --out\./], [['extra'], /^Unknown argument extra\./], [['--hours', '1e12'], /^--hours must be/], [['--hours', '0'], /^--hours must be/]]) {
+            const result = run(...args);
+            assert.equal(result.status, 1, args.join(' '));
+            assert.match(result.stderr, message, args.join(' '));
+            assert.equal(result.stdout, '', args.join(' '));
+        }
+        assert.equal(run('--hours', '720').status, 0);
+    });
+});
+
 test('--check reports an expired token with exit code 2', () => {
     withRepo(({ root, run }) => {
         const file = join(root, 'old.txt');
