@@ -220,4 +220,32 @@ public class TelemetryKillTests
         result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Collisions = 1 });
         result.Mission.KillsByMethod.Should().Equal(new Dictionary<string, int> { ["collision"] = 1 });
     }
+
+    [Fact]
+    public void A_vehicle_kill_with_no_wound_keeps_one_explosive_hit_and_its_weapon()
+    {
+        var impact = new double[] { 400, 300, 0 };
+        var result = Build(
+            Base()
+                .Identity("5:1", "O_MBT_02_cannon_F", "EAST")
+                .Class("O_MBT_02_cannon_F", "CfgVehicles", "99")
+                .Class("ace_hellfire_launcher_drone", "CfgWeapons", "MissileLauncher")
+                .Class("ACE_Hellfire_AGM114K_drone", "CfgAmmo", "shotMissile")
+                .At(1)
+                .Shot("2:1", 1, "ace_hellfire_launcher_drone", "PylonRack", "ACE_Hellfire_AGM114K_drone", Origin)
+                .Hit(1, "5:1", impact, "otochlaven")
+                .Hit(1, "5:1", impact, "otochlaven")
+                .Hit(1, "5:1", impact, "otocvez")
+                .Row(4, "5:1", "7:1", "2:1")
+        );
+
+        var stats = result.Players["P1"];
+        stats.ExplosiveHits.Should().Be(1);
+        stats.TotalHits.Should().Be(1);
+        stats.HitsByTargetType["vehicle"].Should().Be(1);
+        stats.WeaponBreakdown["ace_hellfire_launcher_drone"].Hits.Should().Be(1);
+        stats.KillsByWeapon["ace_hellfire_launcher_drone"].Count.Should().Be(1);
+        stats.KillsByWeapon["ace_hellfire_launcher_drone"].Ammo["ACE_Hellfire_AGM114K_drone"].Should().Be(1);
+        result.Mission.VehiclesDestroyed.Should().Be(1);
+    }
 }

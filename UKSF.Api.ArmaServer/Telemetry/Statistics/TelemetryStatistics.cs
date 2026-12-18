@@ -16,6 +16,7 @@ public sealed class TelemetryStatistics
         "shotShell", "shotMissile", "shotRocket", "shotGrenade", "shotSubmunitions", "shotMine", "shotBoundingMine", "shotDirectionalBomb", "shotTimeBomb"
     ];
 
+    private readonly HashSet<(int Producer, long Seq, string Target)> _explosiveVehicleHits = [];
     private readonly Dictionary<string, PlayerMissionStats> _players = [];
     private readonly MissionStats _mission = new();
 
@@ -149,6 +150,7 @@ public sealed class TelemetryStatistics
         var targetType = Run.TargetType(target);
         if (targetType is null || target == shot.Shooter) return;
         if (Player(Credit(shot.Shooter, shot.Time, shot.Rtt, shot.Controller).Uid) is not { } stats) return;
+        if (Category(shot.Ammo) == "explosive" && targetType == "vehicle" && !_explosiveVehicleHits.Add((row.Producer, (long)row.Number(0), target))) return;
         var distance = Math.Round(Math.Sqrt(Math.Pow(row.Number(2) - shot.Origin[0], 2) + Math.Pow(row.Number(3) - shot.Origin[1], 2)));
         var bodyPart = row.Kind == 2 && targetType == "infantry" ? BodyPart(row.List(5)) : "";
 

@@ -177,12 +177,13 @@ internal sealed class TelemetryKills
     private TelemetryShot KillingShot(string victim, string attacker, long time)
     {
         if (Matched(victim, time) is { } matched && SameAttacker(matched.Hit, attacker)) return matched.Hit.Shot;
-        return _hits.GetValueOrDefault(victim, [])
-                    .LastOrDefault(x => x.Time <= time &&
-                                        SameAttacker(x, attacker) &&
-                                        _wounds.GetValueOrDefault(victim, []).Any(wound => wound.Time <= time && MatchesWound(x, wound))
-                    )
-                    .Shot;
+        var hits = _hits.GetValueOrDefault(victim, []);
+        var wounded = hits.LastOrDefault(x => x.Time <= time &&
+                                              SameAttacker(x, attacker) &&
+                                              _wounds.GetValueOrDefault(victim, []).Any(wound => wound.Time <= time && MatchesWound(x, wound))
+        );
+        if (wounded.Shot is not null) return wounded.Shot;
+        return hits.LastOrDefault(x => x.Time <= time && time - x.Time <= TelemetryRun.HitWindow + x.Shot.Rtt && SameAttacker(x, attacker)).Shot;
     }
 
     private (TelemetryRow Wound, (long Time, TelemetryShot Shot) Hit)? Matched(string victim, long time)
