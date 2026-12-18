@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const usage = `Mint a local admin JWT for the UKSF API (http://127.0.0.1:5500).
 
@@ -12,7 +13,7 @@ Usage:
   node Scripts/mint-dev-jwt.mjs --check <token-file | ->
 
 Print the token to stdout and its expiry to stderr. Send it as "Authorization: Bearer <token>".
---hours <n>       lifetime in hours (default 24)
+--hours <n>       lifetime in whole hours, 1 to 720 (default 24)
 --settings <file> the UKSF.Api/appsettings.Development.json of this checkout or the main checkout (default: this checkout's, else the main checkout's)
 --check <file>    print the claims, expiry, and whether the token has expired. "-" reads stdin.
 
@@ -29,7 +30,6 @@ const claim = {
 const adminAccountId = '59e38f10594c603b78aa9dbd';
 const adminRoles = ['MEMBER', 'ADMIN', 'COMMAND', 'NCO', 'RECRUITER', 'RECRUITER_LEAD', 'PERSONNEL', 'SERVERS'];
 const settingsRelative = join('UKSF.Api', 'appsettings.Development.json');
-const valueOptions = ['--hours', '--settings', '--check'];
 
 const b64 = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 const fail = (message) => {
@@ -107,31 +107,33 @@ function check(source) {
     try {
         info = describe(readFileSync(source === '-' ? 0 : source, 'utf8'));
     } catch {
-        fail(`Cannot read a JWT from ${source === '-' ? 'stdin' : source}.`);
+        fail('Cannot read a JWT from the --check source.');
     }
     console.log(JSON.stringify(info, null, 2));
     process.exit(info.expired ? 2 : 0);
 }
 
+function parse(argv) {
+    const options = { hours: { type: 'string' }, settings: { type: 'string' }, check: { type: 'string' }, help: { type: 'boolean', short: 'h' } };
+    try {
+        const { values, tokens } = parseArgs({ args: argv, options, strict: true, allowPositionals: false, tokens: true });
+        const names = tokens.filter((token) => token.kind === 'option').map((token) => token.name);
+        const valid = new Set(names).size === names.length
+            && ['hours', 'settings', 'check'].every((name) => values[name] !== '')
+            && !(values.check !== undefined && (values.hours !== undefined || values.settings !== undefined));
+        if (valid) return values;
+    } catch {}
+    fail('Invalid arguments. Run with --help for usage.');
+}
+
 function main(argv) {
-    if (argv.includes('--help') || argv.includes('-h')) return console.log(usage);
-    const option = (name) => {
-        const index = argv.indexOf(name);
-        if (index === -1) return undefined;
-        const value = argv[index + 1];
-        if (value === undefined || value === '' || valueOptions.includes(value)) fail(`${name} needs a value. Run with --help for usage.`);
-        return value;
-    };
-    argv.forEach((arg, index) => {
-        if (!valueOptions.includes(arg) && !valueOptions.includes(argv[index - 1])) fail(`Unknown argument ${arg}. Run with --help for usage.`);
-    });
+    const values = parse(argv);
+    if (values.help) return console.log(usage);
+    if (values.check !== undefined) return check(values.check);
 
-    const checkSource = option('--check');
-    if (checkSource !== undefined) return check(checkSource);
-
-    const hours = Number(option('--hours') ?? 24);
-    if (!(hours > 0 && hours <= 720)) fail('--hours must be a number above 0 and at most 720');
-    const token = mint(readTokenKey(findSettings(option('--settings'))), hours);
+    const hours = Number(values.hours ?? 24);
+    if (!(/^\d+$/.test(values.hours ?? '24') && hours >= 1 && hours <= 720)) fail('--hours must be a whole number from 1 to 720');
+    const token = mint(readTokenKey(findSettings(values.settings)), hours);
     console.log(token);
     console.error(`token expires ${describe(token).expiresAt} (${hours} h)`);
 }

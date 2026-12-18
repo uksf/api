@@ -97,25 +97,23 @@ test('cli reports unreadable or invalid settings by path only', () => {
     });
 });
 
-test('an option without a value fails before the settings are read', () => {
-    withRepo(({ run }) => {
-        for (const args of [['--check'], ['--hours'], ['--settings'], ['--check', '--hours', 'x'], ['--hours', ''], ['--settings', '']]) {
-            const result = run(...args);
-            assert.equal(result.status, 1, args.join(' '));
-            assert.match(result.stderr, /^--\w+ needs a value\. Run with --help for usage\.\n$/, args.join(' '));
-            assert.equal(result.stdout, '');
-        }
-    });
-});
-
-test('unknown arguments and an out-of-range lifetime fail with no token printed', () => {
+test('bad arguments fail with no token printed and no argument echoed', () => {
     withRepo(({ dev, run }) => {
         writeFileSync(dev, settingsJson);
-        for (const [args, message] of [[['--out', ''], /^Unknown argument --out\./], [['--out', 'x.txt', '--force'], /^Unknown argument --out\./], [['extra'], /^Unknown argument extra\./], [['--hours', '1e12'], /^--hours must be/], [['--hours', '0'], /^--hours must be/]]) {
+        const invalid = /^Invalid arguments\. Run with --help for usage\.\n$/;
+        const range = /^--hours must be a whole number from 1 to 720\n$/;
+        const cases = [
+            [['--check'], invalid], [['--hours'], invalid], [['--settings'], invalid], [['--hours', ''], invalid], [['--settings', ''], invalid], [['--check', '']],
+            [['--check', 'x', '--hours', '2'], invalid], [['--hours', '24', '--hours'], invalid], [['--hours', '24', '--hours', '1e12'], invalid], [['--hours', '--out'], invalid],
+            [['--out', 'x.txt', '--force'], invalid], [['pasted-secret-marker'], invalid],
+            [['--hours', '1e12'], range], [['--hours', '0'], range], [['--hours', '0.00001'], range], [['--hours', '721'], range]
+        ].map(([args, message]) => [args, message ?? invalid]);
+        for (const [args, message] of cases) {
             const result = run(...args);
             assert.equal(result.status, 1, args.join(' '));
             assert.match(result.stderr, message, args.join(' '));
             assert.equal(result.stdout, '', args.join(' '));
+            assertNoLeak(result, 'pasted-secret-marker');
         }
         assert.equal(run('--hours', '720').status, 0);
     });
@@ -140,7 +138,7 @@ test('--check rejects a missing or malformed token without quoting it', () => {
         for (const source of [file, join(root, 'missing.txt')]) {
             const result = run('--check', source);
             assert.equal(result.status, 1, source);
-            assert.equal(result.stderr, `Cannot read a JWT from ${source}.\n`);
+            assert.equal(result.stderr, 'Cannot read a JWT from the --check source.\n');
             assertNoLeak(result, 'secret-looking-garbage');
         }
     });
