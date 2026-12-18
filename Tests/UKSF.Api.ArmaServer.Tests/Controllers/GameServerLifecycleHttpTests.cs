@@ -64,11 +64,12 @@ public sealed class GameServerLifecycleHttpTests : IAsyncLifetime
                            new LifecycleSession("run-a", "op.Altis", At, null),
                            new LifecycleSave("campaign", "save-1", At, true),
                            [new LifecycleProducer(1, "server", false, 3, 2, 300, At)],
+                           "run-a",
                            "end",
                            "capture",
                            At,
                            [new ReportedPhase("end", "capture", At)],
-                           [new ReportedProducer(1, "server", "done")]
+                           [new ReportedProducer(1, "server", "done", false), new ReportedProducer(3, "hc", "", true)]
                        )
                    ]
                );
@@ -113,9 +114,14 @@ public sealed class GameServerLifecycleHttpTests : IAsyncLifetime
         server.GetProperty("goal").GetString().Should().Be("end");
         server.GetProperty("phase").GetString().Should().Be("capture");
         server.GetProperty("phases").EnumerateArray().Single().GetProperty("phase").GetString().Should().Be("capture");
-        var reported = server.GetProperty("reportedProducers").EnumerateArray().Single();
-        (reported.GetProperty("id").GetInt32(), reported.GetProperty("role").GetString(), reported.GetProperty("seal").GetString()).Should()
-            .Be((1, "server", "done"));
+        server.GetProperty("run").GetString().Should().Be("run-a");
+        server.GetProperty("reportedProducers")
+              .EnumerateArray()
+              .Select(reported =>
+                          $"{reported.GetProperty("id").GetInt32()}:{reported.GetProperty("role").GetString()}:{reported.GetProperty("seal").GetString()}:{reported.GetProperty("departed").GetBoolean()}"
+              )
+              .Should()
+              .Equal("1:server:done:False", "3:hc::True");
     }
 
     public async Task DisposeAsync()
@@ -124,7 +130,7 @@ public sealed class GameServerLifecycleHttpTests : IAsyncLifetime
         await _app.DisposeAsync();
     }
 
-    private sealed class RoleHeaderHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
+    internal sealed class RoleHeaderHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
         : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
     {
         public const string Scheme = "RoleHeader";

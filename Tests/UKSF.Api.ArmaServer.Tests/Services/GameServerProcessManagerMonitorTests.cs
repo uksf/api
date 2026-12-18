@@ -50,55 +50,6 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
     }
 
     [Fact]
-    public async Task Monitor_WhenProcessGone_ClearsLifecycleAndPublishesTheEmptyRow()
-    {
-        var server = new DomainGameServer
-        {
-            Id = "s1",
-            Name = "Test",
-            ProcessId = 1234,
-            ProcessStartedAt = HeadlessClientStart,
-            HeadlessClients = [],
-            LifecycleGoal = "shutdown",
-            LifecyclePhase = "drain",
-            LifecyclePhaseAt = HeadlessClientStart,
-            LifecyclePhases =
-            [
-                new ServerLifecyclePhase
-                {
-                    Goal = "shutdown",
-                    Phase = "drain",
-                    At = HeadlessClientStart
-                }
-            ],
-            LifecycleProducers =
-            [
-                new ServerLifecycleProducer
-                {
-                    Id = 1,
-                    Role = "server",
-                    Seal = "done"
-                }
-            ],
-            Status = new GameServerStatus { Running = true }
-        };
-        _servers.Add(server);
-        _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns((Process)null);
-        TestProcess.Sight();
-
-        await _sut.CheckServer(server);
-
-        server.LifecycleGoal.Should().BeNull();
-        server.LifecyclePhase.Should().BeNull();
-        server.LifecyclePhases.Should().BeEmpty();
-        server.LifecycleProducers.Should().BeEmpty();
-        _mockServersClient.Verify(
-            x => x.ReceiveServerUpdate(It.Is<GameServerUpdate>(u => u.Server.LifecycleGoal == null && u.Server.LifecycleProducers.Count == 0)),
-            Times.Once
-        );
-    }
-
-    [Fact]
     public async Task Monitor_WhenNoServersAndNoOrphanedProcesses_ExitsAndPushesZeroCount()
     {
         _mockContext.Setup(x => x.Get()).Returns(() => new List<DomainGameServer>());

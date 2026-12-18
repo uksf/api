@@ -198,12 +198,11 @@ public partial class GameServerProcessManager
         SetServerProcess(server, null);
         server.LaunchedBy = null;
         server.Status = new GameServerStatus();
-        ClearLifecycle(server, DateTime.UtcNow);
         _shutdownRequests.TryRemove(server.Id, out _);
         _watchdogWarned.TryRemove(server.Id, out _);
         _orphanWarned.TryRemove(server.Id, out _);
 
-        await gameServersContext.Update(server.Id, GameServerUpdates.ProcessOffline(server));
+        await gameServersContext.Update(server.Id, GameServerUpdates.ProcessState(server));
     }
 
     private async Task HandleProcessGone(DomainGameServer server)

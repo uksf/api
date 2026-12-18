@@ -34,6 +34,7 @@ public abstract class GameServerMongoHarness : IDisposable
     protected readonly IMongoDatabase Database;
     protected readonly MongoDB.Driver.IMongoCollection<DomainGameServer> Stored;
     protected readonly List<GameServerUpdate> Published = [];
+    protected readonly List<GameServersUpdate> PublishedAll = [];
 
     protected GameServerMongoHarness()
     {
@@ -73,6 +74,16 @@ public abstract class GameServerMongoHarness : IDisposable
                       lock (Published)
                       {
                           Published.Add(update);
+                      }
+                  }
+              )
+              .Returns(Task.CompletedTask);
+        client.Setup(x => x.ReceiveServersUpdate(It.IsAny<GameServersUpdate>()))
+              .Callback<GameServersUpdate>(update =>
+                  {
+                      lock (PublishedAll)
+                      {
+                          PublishedAll.Add(update);
                       }
                   }
               )

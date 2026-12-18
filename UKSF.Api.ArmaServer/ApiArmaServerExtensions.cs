@@ -91,6 +91,7 @@ public static class ApiArmaServerExtensions
                            )
                            .AddSingleton<IGameServersService, GameServersService>()
                            .AddSingleton<IGameServerLifecycleReader, GameServerLifecycleReader>()
+                           .AddSingleton<IGameServerLifecycleReports, GameServerLifecycleReports>()
                            .AddSingleton<IMissionsService, MissionsService>()
                            .AddSingleton<IPersistenceSessionsService, PersistenceSessionsService>()
                            .AddSingleton<ILogSubscriptionService, LogSubscriptionService>()

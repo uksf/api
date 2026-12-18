@@ -29,7 +29,8 @@ public partial class GameServerEventHandler(
     IUksfLogger logger,
     INpcBrokerService npcBrokerService,
     IMissionSessionCaptureService missionSessionCaptureService,
-    INpcTraceMissions npcTraceMissions = null
+    INpcTraceMissions npcTraceMissions = null,
+    IGameServerLifecycleReports lifecycleReports = null
 ) : IGameServerEventHandler
 {
     public static bool IsAcknowledged(string type) => type is "persistence_save" or "mission_ended" || type.StartsWith("shutdown_");
@@ -60,13 +61,16 @@ public partial class GameServerEventHandler(
                     await RecordShutdownSaveAsync(gameServerEvent.ApiPort, gameServerEvent.Data);
                     if (!hasNoGameServerRow) await processManager.HandleStopStoppingAsync(gameServerEvent.ApiPort, EnqueueTime(gameServerEvent.Data));
                     break;
-                case "lifecycle":
-                    if (!hasNoGameServerRow)
-                        await processManager.HandleLifecycleAsync(gameServerEvent.ApiPort, gameServerEvent.Data, EnqueueTime(gameServerEvent.Data));
-                    break;
+                case "lifecycle_goal":
+                case "lifecycle_phase":
                 case "lifecycle_producer":
-                    if (!hasNoGameServerRow)
-                        await processManager.HandleLifecycleProducerAsync(gameServerEvent.ApiPort, gameServerEvent.Data, EnqueueTime(gameServerEvent.Data));
+                    if (!hasNoGameServerRow && lifecycleReports is not null)
+                        await lifecycleReports.RecordAsync(
+                            gameServerEvent.ApiPort,
+                            gameServerEvent.Type,
+                            gameServerEvent.Data,
+                            EnqueueTime(gameServerEvent.Data) ?? DateTime.UtcNow
+                        );
                     break;
                 case "mission_stats":   await HandleMissionStatsEvent(gameServerEvent.Data); break;
                 case "mission_started": await HandleMissionLifecycleEvent(gameServerEvent.ApiPort, gameServerEvent.Data, true, hasNoGameServerRow); break;

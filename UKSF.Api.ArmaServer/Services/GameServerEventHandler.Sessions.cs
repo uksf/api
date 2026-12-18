@@ -44,6 +44,10 @@ public partial class GameServerEventHandler
             {
                 await start();
             }
+            else if (lifecycleReports is not null)
+            {
+                await lifecycleReports.StartRunAsync(apiPort, sessionId, EnqueueTimeOr(data, now));
+            }
         }
         else
         {

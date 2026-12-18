@@ -14,7 +14,7 @@ public sealed record LifecycleSave(string Key, string SaveId, DateTime SavedAt, 
 
 public sealed record ReportedPhase(string Goal, string Phase, DateTime At);
 
-public sealed record ReportedProducer(int Id, string Role, string Seal);
+public sealed record ReportedProducer(int Id, string Role, string Seal, bool Departed);
 
 public sealed record GameServerLifecycle(
     string ServerId,
@@ -27,6 +27,7 @@ public sealed record GameServerLifecycle(
     LifecycleSession Session,
     LifecycleSave LastSave,
     IReadOnlyList<LifecycleProducer> Producers,
+    string Run = null,
     string Goal = null,
     string Phase = null,
     DateTime? PhaseAt = null,
@@ -47,13 +48,17 @@ public sealed class GameServerLifecycleReader(IGameServersContext gameServersCon
     private readonly IMongoCollection<TelemetryEntry> _segments = database.GetCollection<TelemetryEntry>("telemetrySegments");
     private readonly IMongoCollection<TelemetryToken> _tokens = database.GetCollection<TelemetryToken>("telemetryTokens");
     private readonly IMongoCollection<DomainPersistenceSession> _saves = database.GetCollection<DomainPersistenceSession>("persistenceSessions");
+    private readonly IMongoCollection<ServerLifecycleReport> _reports = database.GetCollection<ServerLifecycleReport>(GameServerLifecycleReports.Collection);
 
     public async Task<List<GameServerLifecycle>> ReadAsync()
     {
         var result = new List<GameServerLifecycle>();
+        var reports = (await _reports.Find(FilterDefinition<ServerLifecycleReport>.Empty).ToListAsync()).ToDictionary(report => report.ApiPort);
         foreach (var server in gameServersContext.Get())
         {
             var session = await LatestSessionAsync(server);
+            var report = reports.GetValueOrDefault(server.ApiPort) ?? new ServerLifecycleReport { Run = null, Goal = null };
+            var current = report.Phases.LastOrDefault();
             result.Add(
                 new GameServerLifecycle(
                     server.Id,
@@ -66,11 +71,13 @@ public sealed class GameServerLifecycleReader(IGameServersContext gameServersCon
                     session,
                     await LastSaveAsync(server.ApiPort, session?.SessionId),
                     session is null ? [] : await ProducersAsync(session.SessionId),
-                    server.LifecycleGoal,
-                    server.LifecyclePhase,
-                    server.LifecyclePhaseAt,
-                    (server.LifecyclePhases ?? []).Select(phase => new ReportedPhase(phase.Goal, phase.Phase, phase.At)).ToList(),
-                    (server.LifecycleProducers ?? []).Select(producer => new ReportedProducer(producer.Id, producer.Role, producer.Seal)).ToList()
+                    report.Run,
+                    report.Goal,
+                    current?.Phase,
+                    current?.At,
+                    report.Phases.Select(phase => new ReportedPhase(phase.Goal, phase.Phase, phase.At)).ToList(),
+                    report.Producers.Select(producer => new ReportedProducer(producer.Id, producer.Role, producer.Seal, producer.DepartedSequence is not null))
+                          .ToList()
                 )
             );
         }

@@ -1,186 +1,118 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Net.Http;
 using System.Threading.Tasks;
 using FluentAssertions;
-using MassTransit;
-using MongoDB.Driver;
-using Moq;
 using UKSF.Api.ArmaServer.Models;
-using UKSF.Api.ArmaServer.Npc.Services;
-using UKSF.Api.ArmaServer.Services;
-using UKSF.Api.Core;
-using UKSF.Api.Core.Processes;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Integration;
 
-public sealed class GameServerLifecycleReportMongoTests : GameServerMongoHarness
+public sealed class GameServerLifecycleReportMongoTests : GameServerLifecycleReportHarness
 {
-    private static readonly DateTime Started = new(2026, 12, 18, 17, 0, 0, DateTimeKind.Utc);
-    private static readonly DateTime CaptureAt = new(2026, 12, 18, 18, 0, 1, DateTimeKind.Utc);
-    private static readonly DateTime DrainAt = new(2026, 12, 18, 18, 0, 8, DateTimeKind.Utc);
-    private static readonly DateTime OpenAt = new(2026, 12, 18, 18, 0, 2, DateTimeKind.Utc);
-    private static readonly DateTime SealAt = new(2026, 12, 18, 18, 0, 9, DateTimeKind.Utc);
-    private static readonly DateTime MissionAt = new(2026, 12, 18, 18, 5, 0, DateTimeKind.Utc);
+    private static readonly DateTime EntryAt = new(2026, 12, 18, 18, 0, 1, DateTimeKind.Utc);
+    private static readonly DateTime DrainAt = new(2026, 12, 18, 18, 0, 9, DateTimeKind.Utc);
 
-    [Fact]
-    public async Task Lifecycle_StoresTheGoalAndOrderedPhasesAndPublishesThem()
+    [Theory]
+    [InlineData("entry", "goal", "drain")]
+    [InlineData("goal", "entry", "drain")]
+    [InlineData("drain", "goal", "entry")]
+    public async Task GoalUpgrade_BeforeOrAfterTheEntry_LeavesOneRestartShutdownThenShutdownDrain(string first, string second, string third)
     {
-        var (handler, reader, server) = await Start();
-
-        await handler.HandleEventAsync(Event("lifecycle", "2026-12-18T18:00:00.000Z", ("goal", "end"), ("phase", "")));
-        await handler.HandleEventAsync(Event("lifecycle", "2026-12-18T18:00:08.000Z", ("goal", "end"), ("phase", "drain")));
-        await handler.HandleEventAsync(Event("lifecycle", "2026-12-18T18:00:01.000Z", ("goal", "end"), ("phase", "capture")));
-
-        var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
-        stored.LifecycleGoal.Should().Be("end");
-        stored.LifecyclePhase.Should().Be("drain");
-        stored.LifecyclePhaseAt.Should().Be(DrainAt);
-        stored.LifecyclePhases.Select(phase => $"{phase.Goal}:{phase.Phase}").Should().Equal("end:capture", "end:drain");
-        var published = Published.Last().Server;
-        published.LifecycleGoal.Should().Be("end");
-        published.LifecyclePhase.Should().Be("drain");
-        published.LifecyclePhaseAt.Should().Be(DrainAt);
-        var read = (await reader.ReadAsync()).Single();
-        read.Goal.Should().Be("end");
-        read.Phase.Should().Be("drain");
-        read.PhaseAt.Should().Be(DrainAt);
-        read.Phases.Select(phase => $"{phase.Goal}:{phase.Phase}").Should().Equal("end:capture", "end:drain");
-    }
-
-    [Fact]
-    public async Task Lifecycle_SamePhaseGoalChangeDoesNotAddAPhaseOrResetItsTime()
-    {
-        var (handler, _, server) = await Start();
-
-        await handler.HandleEventAsync(Event("lifecycle", "2026-12-18T18:00:01.000Z", ("goal", "restart"), ("phase", "shutdown")));
-        await handler.HandleEventAsync(Event("lifecycle", "2026-12-18T18:00:08.000Z", ("goal", "shutdown"), ("phase", "shutdown")));
-
-        var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
-        stored.LifecycleGoal.Should().Be("shutdown");
-        stored.LifecyclePhase.Should().Be("shutdown");
-        stored.LifecyclePhaseAt.Should().Be(CaptureAt);
-        stored.LifecyclePhases.Select(phase => $"{phase.Goal}:{phase.Phase}").Should().Equal("restart:shutdown");
-    }
-
-    [Fact]
-    public async Task LifecycleProducer_StoresRoleThenSealAndPublishesBoth()
-    {
-        var (handler, reader, server) = await Start();
-
-        await handler.HandleEventAsync(Event("lifecycle_producer", "2026-12-18T18:00:02.000Z", ("id", 1L), ("role", "server")));
-        await handler.HandleEventAsync(Event("lifecycle_producer", "2026-12-18T18:00:09.000Z", ("id", 1.0d), ("seal", "done")));
-        await handler.HandleEventAsync(Event("lifecycle_producer", "2026-12-18T18:00:03.000Z", ("id", 3L), ("role", "hc")));
-
-        var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
-        stored.LifecycleProducers.Select(producer => $"{producer.Id}:{producer.Role}:{producer.Seal}").Should().Equal("1:server:done", "3:hc:");
-        var published = Published.Last().Server.LifecycleProducers.Select(producer => $"{producer.Id}:{producer.Role}:{producer.Seal}");
-        published.Should().Equal("1:server:done", "3:hc:");
-        var read = (await reader.ReadAsync()).Single().ReportedProducers.Select(producer => $"{producer.Id}:{producer.Role}:{producer.Seal}");
-        read.Should().Equal("1:server:done", "3:hc:");
-        stored.LifecycleProducers.Single(producer => producer.Id == 1).At.Should().Be(SealAt);
-        stored.LifecycleProducers.Single(producer => producer.Id == 3).At.Should().Be(new DateTime(2026, 12, 18, 18, 0, 3, DateTimeKind.Utc));
-    }
-
-    [Fact]
-    public async Task MissionStarted_ClearsLifecycleAndDropsAnOlderEvent()
-    {
-        var (handler, reader, server) = await Start();
-        await handler.HandleEventAsync(Event("lifecycle", "2026-12-18T18:00:01.000Z", ("goal", "end"), ("phase", "capture")));
-        await handler.HandleEventAsync(Event("lifecycle_producer", "2026-12-18T18:00:02.000Z", ("id", 2L), ("role", "client"), ("seal", "done")));
-
-        await handler.HandleEventAsync(Event("mission_started", "2026-12-18T18:05:00.000Z", ("sessionId", "run-b"), ("mission", "op"), ("map", "Altis")));
-        await handler.HandleEventAsync(Event("lifecycle", "2026-12-18T18:00:01.000Z", ("goal", "restart"), ("phase", "freeze")));
-
-        var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
-        stored.LifecycleGoal.Should().BeNull();
-        stored.LifecyclePhase.Should().BeNull();
-        stored.LifecyclePhases.Should().BeEmpty();
-        stored.LifecycleProducers.Should().BeEmpty();
-        stored.LifecycleEpoch.Should().Be(MissionAt);
-        Published.Last().Server.LifecyclePhase.Should().BeNull();
-        (await reader.ReadAsync()).Single().Phases.Should().BeEmpty();
-
-        await handler.HandleEventAsync(Event("lifecycle", "2026-12-18T18:05:01.000Z", ("goal", "shutdown"), ("phase", "admitStop")));
-
-        stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
-        stored.LifecycleGoal.Should().Be("shutdown");
-        stored.LifecyclePhase.Should().Be("admitStop");
-        stored.LifecyclePhases.Select(phase => phase.Phase).Should().Equal("admitStop");
-    }
-
-    [Fact]
-    public async Task OldModpack_ShutdownStopping_LeavesLifecycleEmptyAndStillStoresTheSave()
-    {
-        var (handler, reader, server) = await Start();
-
-        await handler.HandleEventAsync(
-            new GameServerEvent
-            {
-                Type = "shutdown_stopping",
-                ApiPort = 2303,
-                Data = new Dictionary<string, object> { { "saveOutcome", "delivered" } }
-            }
-        );
-
-        var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
-        stored.LastSaveReport.Outcome.Should().Be("delivered");
-        stored.LifecycleGoal.Should().BeNull();
-        stored.LifecyclePhase.Should().BeNull();
-        stored.LifecyclePhases.Should().BeNullOrEmpty();
-        stored.LifecycleProducers.Should().BeNullOrEmpty();
-        var read = (await reader.ReadAsync()).Single();
-        read.Goal.Should().BeNull();
-        read.Phase.Should().BeNull();
-        read.ReportedProducers.Should().BeEmpty();
-        read.LastSaveReport.Outcome.Should().Be("delivered");
-    }
-
-    private async Task<(GameServerEventHandler Handler, GameServerLifecycleReader Reader, DomainGameServer Server)> Start()
-    {
-        var context = CreateContext();
-        var server = new DomainGameServer
+        var harness = await Start();
+        var events = new Dictionary<string, GameServerEvent>
         {
-            Name = "Main",
-            ApiPort = 2303,
-            ProcessId = 4100,
-            ProcessStartedAt = Started,
-            Status = new GameServerStatus { Running = true }
+            ["entry"] = Phase("run-a", 7, "2026-12-18T18:00:01.000Z", "restart", "shutdown"),
+            ["goal"] = Goal("run-a", 8, "2026-12-18T18:00:05.000Z", "shutdown"),
+            ["drain"] = Phase("run-a", 9, "2026-12-18T18:00:09.000Z", "shutdown", "drain")
         };
-        await context.Add(server);
-        var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
-        var stats = new Mock<IMissionStatsService>();
-        stats.Setup(x => x.HandleMissionStartedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()))
-             .Returns(Task.CompletedTask);
-        var handler = new GameServerEventHandler(
-            manager,
-            context,
-            Mock.Of<IPublishEndpoint>(),
-            stats.Object,
-            Mock.Of<IPerformanceService>(),
-            Mock.Of<IPersistenceSessionsService>(),
-            Mock.Of<IUksfLogger>(),
-            Mock.Of<INpcBrokerService>(),
-            Mock.Of<IMissionSessionCaptureService>()
-        );
-        return (handler, new GameServerLifecycleReader(context, Database), server);
-    }
 
-    private static GameServerEvent Event(string type, string at, params (string Key, object Value)[] fields)
-    {
-        var data = new Dictionary<string, object> { { "enqueueAt", at } };
-        foreach (var (key, value) in fields)
+        foreach (var name in new[] { first, second, third })
         {
-            data[key] = value;
+            await harness.Handler.HandleEventAsync(events[name]);
         }
 
-        return new GameServerEvent
-        {
-            Type = type,
-            ApiPort = 2303,
-            Data = data
-        };
+        var read = (await harness.Reader.ReadAsync()).Single();
+        read.Phases.Select(phase => $"{phase.Goal}:{phase.Phase}:{phase.At:HH:mm:ss}").Should().Equal("restart:shutdown:18:00:01", "shutdown:drain:18:00:09");
+        (read.Run, read.Goal, read.Phase, read.PhaseAt).Should().Be(("run-a", "shutdown", "drain", DrainAt));
+    }
+
+    [Fact]
+    public async Task SameTimestampEntries_KeepSourceOrder_AndADuplicateIsIgnored()
+    {
+        var harness = await Start();
+        const string At = "2026-12-18T18:00:01.000Z";
+
+        await harness.Handler.HandleEventAsync(Phase("run-a", 4, At, "end", "drain"));
+        await harness.Handler.HandleEventAsync(Phase("run-a", 2, At, "end", "freeze"));
+        await harness.Handler.HandleEventAsync(Phase("run-a", 3, At, "end", "capture"));
+        await harness.Handler.HandleEventAsync(Phase("run-a", 2, At, "end", "freeze"));
+
+        var read = (await harness.Reader.ReadAsync()).Single();
+        read.Phases.Select(phase => phase.Phase).Should().Equal("freeze", "capture", "drain");
+        (read.Phase, read.PhaseAt).Should().Be(("drain", EntryAt));
+        LifecycleSignals.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task NewRunProducerOpen_BeforeItsMissionStarted_Survives()
+    {
+        var harness = await Start();
+        await harness.Handler.HandleEventAsync(Phase("run-a", 1, "2026-12-18T18:00:01.000Z", "restart", "admitStop"));
+
+        await harness.Handler.HandleEventAsync(Producer("run-b", 1, "2026-12-18T18:05:02.000Z", 1, "role", "server"));
+        await harness.Handler.HandleEventAsync(MissionStarted("run-b", "2026-12-18T18:05:00.000Z"));
+
+        var read = (await harness.Reader.ReadAsync()).Single();
+        read.Run.Should().Be("run-b");
+        read.Phases.Should().BeEmpty();
+        read.ReportedProducers.Select(producer => $"{producer.Id}:{producer.Role}:{producer.Seal}:{producer.Departed}").Should().Equal("1:server::False");
+    }
+
+    [Fact]
+    public async Task NewRunPhase_BeforeItsMissionStarted_Survives()
+    {
+        var harness = await Start();
+        await harness.Handler.HandleEventAsync(Producer("run-a", 1, "2026-12-18T18:00:01.000Z", 1, "role", "server"));
+
+        await harness.Handler.HandleEventAsync(Goal("run-b", 1, "2026-12-18T18:05:01.000Z", "shutdown"));
+        await harness.Handler.HandleEventAsync(Phase("run-b", 2, "2026-12-18T18:05:01.000Z", "shutdown", "admitStop"));
+        await harness.Handler.HandleEventAsync(MissionStarted("run-b", "2026-12-18T18:05:00.000Z"));
+
+        var read = (await harness.Reader.ReadAsync()).Single();
+        (read.Run, read.Goal, read.Phase).Should().Be(("run-b", "shutdown", "admitStop"));
+        read.ReportedProducers.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task OldRunPhaseAndProducerUpdate_AfterTheSwitch_ChangeNothing()
+    {
+        var harness = await Start();
+        await harness.Handler.HandleEventAsync(Producer("run-a", 1, "2026-12-18T18:00:01.000Z", 1, "role", "server"));
+        await harness.Handler.HandleEventAsync(MissionStarted("run-b", "2026-12-18T18:05:00.000Z"));
+        await harness.Handler.HandleEventAsync(Producer("run-b", 1, "2026-12-18T18:05:02.000Z", 1, "role", "server"));
+        var signals = LifecycleSignals;
+
+        await harness.Handler.HandleEventAsync(Phase("run-a", 9, "2026-12-18T18:00:30.000Z", "end", "drain"));
+        await harness.Handler.HandleEventAsync(Producer("run-a", 10, "2026-12-18T18:00:31.000Z", 1, "seal", "failed"));
+        await harness.Handler.HandleEventAsync(MissionStarted("run-a", "2026-12-18T18:00:00.000Z"));
+
+        var read = (await harness.Reader.ReadAsync()).Single();
+        (read.Run, read.Goal).Should().Be(("run-b", ""));
+        read.Phase.Should().BeNull();
+        read.Phases.Should().BeEmpty();
+        read.ReportedProducers.Select(producer => $"{producer.Id}:{producer.Role}:{producer.Seal}").Should().Equal("1:server:");
+        LifecycleSignals.Should().Be(signals);
+    }
+
+    [Fact]
+    public async Task GoalChanges_KeepTheHighestSequence()
+    {
+        var harness = await Start();
+
+        await harness.Handler.HandleEventAsync(Goal("run-a", 5, "2026-12-18T18:00:05.000Z", "shutdown"));
+        await harness.Handler.HandleEventAsync(Goal("run-a", 2, "2026-12-18T18:00:02.000Z", "restart"));
+
+        (await harness.Reader.ReadAsync()).Single().Goal.Should().Be("shutdown");
     }
 }

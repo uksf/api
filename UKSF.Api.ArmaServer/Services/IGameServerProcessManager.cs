@@ -17,8 +17,6 @@ public interface IGameServerProcessManager
     Task HandleStopStoppingAsync(int apiPort, DateTime? enqueuedAt = null);
     Task<bool> RecordMissionSessionAsync(int apiPort, string sessionId, bool started, DateTime? enqueuedAt, Func<Task> effects);
     Task HandleServerStatusAsync(int apiPort, Dictionary<string, object> data, DateTime? enqueuedAt = null);
-    Task HandleLifecycleAsync(int apiPort, Dictionary<string, object> data, DateTime? enqueuedAt = null);
-    Task HandleLifecycleProducerAsync(int apiPort, Dictionary<string, object> data, DateTime? enqueuedAt = null);
     Task PushServerUpdateAsync(DomainGameServer server);
     Task PushAllServersUpdateAsync();
     void EnsureMonitorRunning();
