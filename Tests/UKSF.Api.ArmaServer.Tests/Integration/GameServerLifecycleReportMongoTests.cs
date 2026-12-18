@@ -51,6 +51,21 @@ public sealed class GameServerLifecycleReportMongoTests : GameServerMongoHarness
     }
 
     [Fact]
+    public async Task Lifecycle_SamePhaseGoalChangeDoesNotAddAPhaseOrResetItsTime()
+    {
+        var (handler, _, server) = await Start();
+
+        await handler.HandleEventAsync(Event("lifecycle", "2026-12-18T18:00:01.000Z", ("goal", "restart"), ("phase", "shutdown")));
+        await handler.HandleEventAsync(Event("lifecycle", "2026-12-18T18:00:08.000Z", ("goal", "shutdown"), ("phase", "shutdown")));
+
+        var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
+        stored.LifecycleGoal.Should().Be("shutdown");
+        stored.LifecyclePhase.Should().Be("shutdown");
+        stored.LifecyclePhaseAt.Should().Be(CaptureAt);
+        stored.LifecyclePhases.Select(phase => $"{phase.Goal}:{phase.Phase}").Should().Equal("restart:shutdown");
+    }
+
+    [Fact]
     public async Task LifecycleProducer_StoresRoleThenSealAndPublishesBoth()
     {
         var (handler, reader, server) = await Start();

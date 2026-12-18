@@ -68,6 +68,12 @@ public partial class GameServerProcessManager
             return;
         }
 
+        var current = server.LifecyclePhases.Where(item => item.At <= at).MaxBy(item => item.At);
+        if (current is not null && current.Phase == phase)
+        {
+            return;
+        }
+
         var transitionGoal = goal.Length > 0 ? goal : server.LifecycleGoal ?? "";
         if (server.LifecyclePhases.Any(item => item.Goal == transitionGoal && item.Phase == phase && item.At == at))
         {
