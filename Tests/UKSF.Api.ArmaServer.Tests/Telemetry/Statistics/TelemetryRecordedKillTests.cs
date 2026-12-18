@@ -30,4 +30,23 @@ public class TelemetryRecordedKillTests
         result.Mission.KillsByMethod["civilians"].Should().Be(1);
         result.Mission.KillsByMethod["collision"].Should().Be(1);
     }
+
+    [Fact]
+    public void Recorded_mission_rows_keep_the_hellfire_on_the_tank_kill_and_count_each_missile_once()
+    {
+        var rows = TelemetryRows.Parse(new StringReader(File.ReadAllText("TestData/parity-mission-rows.txt"))).ToList();
+        var result = TelemetryStatistics.Build([rows]);
+        var stats = result.Players["76561198041153310"];
+
+        stats.Kills.Direct.Should().Be(2);
+        stats.Kills.Civilians.Should().Be(1);
+        stats.KillsByWeapon["ace_hellfire_launcher_drone"].Count.Should().Be(1);
+        stats.KillsByWeapon["ace_hellfire_launcher_drone"].Ammo["ACE_Hellfire_AGM114K_drone"].Should().Be(1);
+        stats.KillsByWeaponType["MissileLauncher"].Should().Be(1);
+        stats.KillsByTargetType["vehicle"].Types["O_MBT_02_cannon_F"].Should().Be(1);
+        stats.ExplosiveHits.Should().Be(2);
+        stats.HitsByTargetType["vehicle"].Should().Be(2);
+        stats.TotalHits.Should().Be(14);
+        result.Mission.VehiclesDestroyed.Should().Be(2);
+    }
 }
