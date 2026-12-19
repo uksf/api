@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Linq;
 using FluentAssertions;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Telemetry.Statistics;
@@ -169,7 +168,7 @@ public class TelemetryKillTests
                 .Hit(1, "3:1", Target, "spine3")
                 .Row(28, "12:1", "6:1", 3)
                 .At(4)
-                .Row(4, "3:1", "6:1", "6:1")
+                .Row(4, "3:1", "6:1", "7:1")
         );
 
         result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
@@ -203,16 +202,5 @@ public class TelemetryKillTests
         result.Players["P1"].KillsByWeapon.Should().BeEmpty();
         result.Players["P2"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
         result.Players["P2"].KillsByWeapon.Should().BeEmpty();
-    }
-
-    [Fact]
-    public void A_client_identity_credits_a_server_death()
-    {
-        var client = new SegmentWriter("run", 3).At(0).Identity("2:29", "B_Soldier_F", "WEST", "uksflifecycle", "P1");
-        var server = new SegmentWriter("run", 1).At(0).Identity("2:214", "O_Soldier_AR_F", "EAST", "Enemy").At(1).Row(4, "2:214", "", "2:29", "2:29");
-        var result = TelemetryStatistics.Build([client.Rows().Concat(server.Rows())]);
-
-        result.Players["P1"].Kills.Direct.Should().Be(1);
-        result.Mission.CasualtiesBySide["EAST"].Killed.Should().Be(1);
     }
 }

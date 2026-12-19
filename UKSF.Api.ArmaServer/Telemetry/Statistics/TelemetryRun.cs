@@ -1,6 +1,6 @@
 namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 
-public sealed record TelemetryIdentity(long Time, string Class, string Side, string Name, string Uid, bool Captive);
+public sealed record TelemetryIdentity(long Time, string Class, string Side, string Name, string Uid, bool Captive, int Producer);
 
 public sealed record TelemetrySeat(string Unit, string Vehicle, string Role, long From, long To);
 
@@ -27,6 +27,7 @@ public sealed class TelemetryRun
     private const int ManPoseFields = 16;
 
     private readonly Dictionary<string, List<TelemetryIdentity>> _identities = [];
+    private readonly Dictionary<string, List<(long Time, int Producer, int Order)>> _claims = [];
     private readonly Dictionary<string, int> _entities = [];
     private string[] _names = [];
 
@@ -132,7 +133,16 @@ public sealed class TelemetryRun
     public TelemetryIdentity Identity(string id, long time)
     {
         if (id.Length == 0 || !_identities.TryGetValue(id, out var list)) return null;
-        return list.LastOrDefault(x => x.Time <= time) ?? list[0];
+        var end = list.FindLastIndex(x => x.Time <= time);
+        if (end < 0) return list[0];
+        for (var index = end; index >= 0; index--)
+        {
+            var identity = list[index];
+            if (identity.Uid.Length > 0) return identity;
+            if (Owner(id, identity.Time) == identity.Producer) return identity;
+        }
+
+        return list[end];
     }
 
     public string Uid(string id, long time) => Identity(id, time)?.Uid is { Length: > 0 } uid ? uid : null;
@@ -183,6 +193,12 @@ public sealed class TelemetryRun
 
     private void Note(TelemetryRow row)
     {
+        if (row.Kind == 12 && row.Id(0).Length > 0)
+        {
+            if (!_claims.TryGetValue(row.Id(0), out var claims)) _claims[row.Id(0)] = claims = [];
+            claims.Add((row.Time, row.Producer, row.Order));
+        }
+
         Producers.Add(row.Producer);
         if (row.Producer != 1) return;
         SawServer = true;
@@ -207,10 +223,23 @@ public sealed class TelemetryRun
 
     private void AddIdentity(TelemetryRow row)
     {
-        var identity = new TelemetryIdentity(row.Time, row.Text(1), row.Text(2), row.Text(4), row.Text(5), row.Text(7) == "1");
+        var identity = new TelemetryIdentity(row.Time, row.Text(1), row.Text(2), row.Text(4), row.Text(5), row.Text(7) == "1", row.Producer);
         if (!_identities.TryGetValue(row.Id(0), out var list)) _identities[row.Id(0)] = list = [];
         list.Add(identity);
         if (identity.Name.Length > 0) Men.Add(row.Id(0));
+    }
+
+    private int? Owner(string id, long time)
+    {
+        if (!_claims.TryGetValue(id, out var claims)) return null;
+        (long Time, int Producer, int Order)? best = null;
+        foreach (var claim in claims)
+        {
+            if (claim.Time > time) continue;
+            if (best is null || claim.Time > best.Value.Time || (claim.Time == best.Value.Time && claim.Order > best.Value.Order)) best = claim;
+        }
+
+        return best?.Producer;
     }
 
     private void CloseSeat(Dictionary<string, (string Vehicle, string Role, long From)> open, string unit, long time)

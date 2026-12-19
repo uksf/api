@@ -25,8 +25,7 @@ internal sealed class TelemetryKills
 
     private void NoteHit(TelemetryRow row)
     {
-        if (!Run.Shots.TryGetValue((row.Producer, (long)row.Number(0)), out var shot) || row.Id(1) == shot.Shooter) return;
-        if (_statistics.Credit(shot.Shooter, shot.Time, shot.Rtt, shot.Controller) is { } uid) _lastHits[row.Id(1)] = new LastHit(shot, uid, row.Time);
+        if (Impact(row) is { } hit) _lastHits[row.Id(1)] = hit;
     }
 
     private void Death(TelemetryRow death)
@@ -39,7 +38,8 @@ internal sealed class TelemetryKills
         if (targetType == "vehicle") _statistics.Mission.VehiclesDestroyed++;
         else if (targetType == "infantry") TelemetryStatistics.Casualties(_statistics.Mission, target?.Side).Killed++;
 
-        var (uid, indirect) = Killer(death, instigator.Length > 0 ? instigator : killer);
+        var launch = LaunchHit(death);
+        var (uid, indirect) = Killer(death, instigator.Length > 0 ? instigator : killer, launch);
         if (_statistics.Player(uid) is not { } stats) return;
         if (indirect) stats.Kills.Indirect++;
         else stats.Kills.Direct++;
@@ -49,7 +49,8 @@ internal sealed class TelemetryKills
         var targetClass = TelemetryStatistics.Key(target?.Class);
         bucket.Types[targetClass] = bucket.Types.GetValueOrDefault(targetClass) + 1;
 
-        if (!_lastHits.TryGetValue(victim, out var hit) || hit.Uid != uid) return;
+        var hit = launch?.Uid == uid ? launch : _lastHits.GetValueOrDefault(victim);
+        if (hit is null || hit.Uid != uid) return;
         var weapon = TelemetryStatistics.Key(hit.Shot.Weapon);
         var ammo = TelemetryStatistics.Key(hit.Shot.Ammo);
         if (!stats.KillsByWeapon.TryGetValue(weapon, out var weaponBucket)) stats.KillsByWeapon[weapon] = weaponBucket = new();
@@ -59,20 +60,53 @@ internal sealed class TelemetryKills
         stats.KillsByWeaponType[weaponType] = stats.KillsByWeaponType.GetValueOrDefault(weaponType) + 1;
     }
 
-    private (string Uid, bool Indirect) Killer(TelemetryRow death, string attacker)
+    private (string Uid, bool Indirect) Killer(TelemetryRow death, string attacker, LastHit launch)
     {
         if (attacker.Length > 0)
         {
-            if (_lastHits.TryGetValue(death.Id(0), out var hit) &&
-                hit.Shot.Uav.Length > 0 &&
-                hit.Shot.Controller.Length > 0 &&
-                death.Time - hit.Time < UavKillWindow &&
-                VehicleOf(attacker, death.Time) == hit.Shot.Uav) return (hit.Uid, false);
+            if (launch is not null) return (launch.Uid, false);
             if (Credit(attacker, death) is { } uid) return (uid, false);
         }
 
         var ace = death.Id(3).Length > 0 ? death.Id(3) : death.Id(4);
         return ace.Length > 0 && Credit(ace, death) is { } indirectUid ? (indirectUid, true) : (null, false);
+    }
+
+    private LastHit LaunchHit(TelemetryRow death)
+    {
+        LastHit found = _lastHits.TryGetValue(death.Id(0), out var prior) && Accepts(death, prior) ? prior : null;
+        foreach (var row in Run.Rows)
+        {
+            if (row.Order <= death.Order || row.Time != death.Time || row.Producer == death.Producer) continue;
+            if (row.Kind is not (2 or 3) || row.Id(1) != death.Id(0)) continue;
+            if (Impact(row) is { } hit && Accepts(death, hit)) found = hit;
+        }
+
+        return found;
+    }
+
+    private bool Accepts(TelemetryRow death, LastHit hit) =>
+        hit.Shot.Uav.Length > 0 &&
+        hit.Shot.Controller.Length > 0 &&
+        hit.Time <= death.Time &&
+        death.Time - hit.Time < UavKillWindow &&
+        UavEvidence(death, hit.Shot.Uav);
+
+    private bool UavEvidence(TelemetryRow death, string uav)
+    {
+        foreach (var unit in new[] { death.Id(1), death.Id(2) })
+        {
+            if (unit.Length == 0) continue;
+            if (unit == uav || VehicleOf(unit, death.Time) == uav) return true;
+        }
+
+        return false;
+    }
+
+    private LastHit Impact(TelemetryRow row)
+    {
+        if (!Run.Shots.TryGetValue((row.Producer, (long)row.Number(0)), out var shot) || row.Id(1) == shot.Shooter) return null;
+        return _statistics.Credit(shot.Shooter, shot.Time, shot.Rtt, shot.Controller) is { } uid ? new LastHit(shot, uid, row.Time) : null;
     }
 
     private string Credit(string unit, TelemetryRow death)

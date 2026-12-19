@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using EphemeralMongo;
@@ -156,5 +157,57 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
         await on.StopAsync(CancellationToken.None);
         (await Players.CountDocumentsAsync(FilterDefinition<PlayerMissionStats>.Empty)).Should().Be(1);
         logger.Verify(x => x.LogInfo("Telemetry statistics are on and legacy statistics processing is off"), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_base_format_marker_rebuilds_once_with_corrected_totals_and_both_stamps()
+    {
+        var writer = ServerSegment("stale");
+        var bytes = writer.Sealed();
+        var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        await File.WriteAllBytesAsync(Path.Combine(_archive, hash), bytes);
+        await _database.GetCollection<TelemetryEntry>("telemetrySegments")
+        .InsertOneAsync(
+            new TelemetryEntry
+            {
+                RunId = "stale",
+                ProducerId = 1,
+                SegNo = 1,
+                Sha256 = hash,
+                ReceivedAt = Received
+            }
+        );
+        var marker = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"1/1/{hash}")));
+        await _database.GetCollection<TelemetryStatisticsBuild>("telemetryStatisticsBuilds")
+                       .InsertOneAsync(
+                           new TelemetryStatisticsBuild
+                           {
+                               RunId = "stale",
+                               Fingerprint = marker,
+                               Players = ["P1"],
+                               BuiltAt = Received
+                           }
+                       );
+        await Players.InsertOneAsync(
+            new PlayerMissionStats
+            {
+                MissionSessionId = "stale",
+                PlayerUid = "P1",
+                TotalShots = 0,
+                Kills = new KillStats()
+            }
+        );
+        await _database.GetCollection<MissionStats>("missionStats").InsertOneAsync(new MissionStats { MissionSessionId = "stale", VehiclesDestroyed = 4 });
+
+        (await _pass.Run(Received.AddMinutes(3), CancellationToken.None)).Should().Equal("stale");
+        var stats = await Players.Find(x => x.MissionSessionId == "stale" && x.PlayerUid == "P1").SingleAsync();
+        stats.Kills.Direct.Should().Be(1);
+        stats.TotalShots.Should().Be(1);
+        var mission = await _database.GetCollection<MissionStats>("missionStats").Find(x => x.MissionSessionId == "stale").SingleAsync();
+        mission.VehiclesDestroyed.Should().Be(0);
+        mission.TelemetryRun.Should().Be("stale");
+        mission.TelemetrySegments.Should().Be(1);
+
+        (await _pass.Run(Received.AddMinutes(4), CancellationToken.None)).Should().BeEmpty();
     }
 }

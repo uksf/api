@@ -8,6 +8,7 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
 {
     public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(2);
     public static readonly TimeSpan Lookback = TimeSpan.FromDays(7);
+    private const string FingerprintVersion = "2";
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _waiting;
 
@@ -88,7 +89,9 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
     }
 
     private static string Fingerprint(IEnumerable<TelemetryEntry> segments) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', segments.Select(x => $"{x.ProducerId}/{x.SegNo}/{x.Sha256}")))));
+        Convert.ToHexStringLower(
+            SHA256.HashData(Encoding.UTF8.GetBytes(FingerprintVersion + "\n" + string.Join('\n', segments.Select(x => $"{x.ProducerId}/{x.SegNo}/{x.Sha256}"))))
+        );
 
     private async Task Enter(CancellationToken cancellationToken)
     {
