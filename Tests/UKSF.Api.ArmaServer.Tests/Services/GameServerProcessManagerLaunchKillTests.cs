@@ -30,6 +30,7 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
     [Fact]
     public async Task KillServerAsync_ClearsStateAndPersistsAndPushes()
     {
+        var hostReads = HostSightings.SpyReportingEveryPidLive();
         var server = new DomainGameServer
         {
             Id = "s1",
@@ -49,6 +50,7 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
         server.Status.Running.Should().BeFalse();
         _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.Is<GameServerUpdate>(u => u.Server.Id == "s1")), Times.Once);
+        hostReads.Should().BeEmpty();
     }
 
     [Fact]
