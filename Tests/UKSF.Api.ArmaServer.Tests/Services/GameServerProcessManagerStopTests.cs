@@ -75,6 +75,7 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
     [Fact]
     public async Task StopServerAsync_WhenLaunchingWithoutIdentityAndWithEmptyMission_ClearsTheRow()
     {
+        var hostReads = HostSightings.SpyReportingEveryPidLive();
         var server = new DomainGameServer
         {
             Id = "s1",
@@ -96,5 +97,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         server.ProcessId.Should().BeNull();
         server.Status.Running.Should().BeFalse();
         server.Status.Launching.Should().BeFalse();
+        hostReads.Should().BeEmpty();
     }
 }

@@ -79,6 +79,8 @@ public sealed class GameServerHeadlessClientRowTests : GameServerProcessManagerT
         }
     }
 
+    private void HideRowsFromTheMonitor() => _mockContext.Setup(x => x.Get()).Returns(() => []);
+
     private Func<Task> Launch() => () => _sut.LaunchServerAsync(_server, null, "tester", 1);
 
     private void ExpectNoLaunch() =>
@@ -111,6 +113,7 @@ public sealed class GameServerHeadlessClientRowTests : GameServerProcessManagerT
     [InlineData(false)]
     public async Task LaunchOverASurvivingHeadlessClient_IsRefusedUntilItIsProvenGone(bool readable)
     {
+        HideRowsFromTheMonitor();
         Sight(Survivor.ProcessId, readable ? ProcessSight.Present : ProcessSight.Unreadable, Survivor);
         _server.HeadlessClients = [Survivor];
 

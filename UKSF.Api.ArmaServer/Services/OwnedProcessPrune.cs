@@ -89,9 +89,9 @@ public static partial class OwnedProcesses
         return sighting.StartTicks == tracked.StartTicks ? OwnedProcessState.Matches : OwnedProcessState.Gone;
     }
 
-    private static ProcessSighting ReadSighting(int processId) =>
-        SightingReader.Value is { } read ? read(processId) :
-        OperatingSystem.IsLinux()        ? ReadLinux(processId) : ReadWindows(processId);
+    private static ProcessSighting ReadSighting(int processId) => SightingReader.Value is { } read ? read(processId) : ReadHost(processId);
+
+    internal static ProcessSighting ReadHost(int processId) => OperatingSystem.IsLinux() ? ReadLinux(processId) : ReadWindows(processId);
 
     private static ProcessSighting ReadLinux(int processId) => SightingFrom(LinuxProcessStartTime.Probe(processId));
 

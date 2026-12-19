@@ -29,7 +29,7 @@ public sealed class OwnedProcessSignalTests : IDisposable
     [Fact]
     public void KillOwned_SignalsTheConfirmedProcessAndLeavesItsUnconfirmedChildRunning()
     {
-        var signalled = new ProcessUtilities().KillOwned(OwnedProcesses.Track(_parent.Id));
+        var signalled = new ProcessUtilities().KillOwned(TestProcess.Of(_parent));
 
         signalled.Should().NotBeNull();
         _parent.WaitForExit(TimeSpan.FromSeconds(10)).Should().BeTrue();

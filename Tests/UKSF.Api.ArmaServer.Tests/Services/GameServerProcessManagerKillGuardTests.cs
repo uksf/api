@@ -54,6 +54,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
     [Fact]
     public async Task KillServer_WhileSavingWithConfirmation_ResetsTheServer()
     {
+        var hostReads = HostSightings.SpyReportingEveryPidLive();
         var current = Server(StopPhase.Saving);
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(current);
 
@@ -62,6 +63,7 @@ public class GameServerProcessManagerKillGuardTests : GameServerProcessManagerTe
         current.ProcessId.Should().BeNull();
         current.Status.StopPhase.Should().Be(StopPhase.None);
         _mockContext.Verify(x => x.Update(current.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
+        hostReads.Should().BeEmpty();
     }
 
     [Fact]
