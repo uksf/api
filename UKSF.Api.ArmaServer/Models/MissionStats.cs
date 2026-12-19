@@ -9,6 +9,8 @@ public class MissionStats : MongoObject
     public Dictionary<string, int> KillsByMethod { get; set; } = new();
     public Dictionary<string, CasualtyStats> CasualtiesBySide { get; set; } = new();
     public List<StatisticsGap> Gaps { get; set; } = [];
+    public string TelemetryRun { get; set; }
+    public int TelemetrySegments { get; set; }
 }
 
 public class CasualtyStats

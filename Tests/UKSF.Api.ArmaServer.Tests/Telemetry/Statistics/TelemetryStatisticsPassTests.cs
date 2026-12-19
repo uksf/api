@@ -106,6 +106,8 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
         rebuilt[0].TimesUnconscious.Should().Be(1);
         rebuilt[0].FpsMin.Should().Be(40);
         var mission = await _database.GetCollection<MissionStats>("missionStats").Find(x => x.MissionSessionId == "run").SingleAsync();
+        mission.TelemetryRun.Should().Be("run");
+        mission.TelemetrySegments.Should().Be(2);
         mission.Gaps.Should().BeEmpty();
     }
 

@@ -20,7 +20,12 @@ public class ProcessMissionStatsBatchConsumer(
 
     public async Task Consume(ConsumeContext<ProcessMissionStatsBatch> context)
     {
-        if (mode?.Enabled == true) return;
+        if (mode?.Enabled == true)
+        {
+            await rawEventStore.StoreAsync(context.Message.SessionId, context.Message.Events.Select(BsonDocument.Parse).ToList());
+            return;
+        }
+
         var message = context.Message;
 
         var events = message.Events.Select(BsonDocument.Parse).ToList();

@@ -12,12 +12,6 @@ internal sealed class TelemetryStartup(TelemetryService service, IVariablesServi
     public override Task StartAsync(CancellationToken cancellationToken)
     {
         if (OperatingSystem.IsWindows()) logger?.LogWarning("Telemetry receipts are not power-loss durable on Windows");
-        if (service.StatisticsEnabled())
-        {
-            var reason = service.ArchiveRefusal();
-            if (reason is not null) throw new InvalidOperationException(reason);
-        }
-
         service.Start(InstallationRoots());
         try
         {

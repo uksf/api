@@ -49,6 +49,8 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
                     if ((await store.Build(runId, cancellationToken))?.Fingerprint == fingerprint) continue;
                     step = "building statistics";
                     var result = From(segments);
+                    result.Mission.TelemetryRun = runId;
+                    result.Mission.TelemetrySegments = segments.Count;
                     step = "saving statistics";
                     await store.Save(runId, fingerprint, result, cancellationToken);
                     rebuilt.Add(runId);

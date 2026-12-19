@@ -20,7 +20,7 @@ namespace UKSF.Api.ArmaServer.Tests.Telemetry.Statistics;
 public class TelemetryStatisticsSwitchTests
 {
     [Fact]
-    public async Task Enabled_statistics_drop_the_legacy_batch_and_a_missing_setting_still_processes_it()
+    public async Task Enabled_statistics_keep_the_raw_batch_and_a_missing_setting_still_processes_it()
     {
         var service = new Mock<IMissionStatsService>();
         var raw = new Mock<IRawEventStore>();
@@ -60,7 +60,7 @@ public class TelemetryStatisticsSwitchTests
         await missing.Consume(Batch());
 
         service.Verify(x => x.GetOrCreateSessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Exactly(2));
-        raw.Verify(x => x.StoreAsync("run", It.IsAny<List<BsonDocument>>()), Times.Exactly(2));
+        raw.Verify(x => x.StoreAsync("run", It.IsAny<List<BsonDocument>>()), Times.Exactly(3));
         processor.Verify(x => x.ProcessForPlayer(It.IsAny<BsonDocument>(), It.IsAny<PlayerMissionStats>()), Times.Exactly(2));
     }
 

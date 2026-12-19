@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using MongoDB.Bson;
 using Moq;
 using UKSF.Api.ArmaServer.Consumers;
+using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Telemetry.Statistics;
@@ -27,51 +27,24 @@ public sealed class TelemetryStatisticsStartupTests : IDisposable
     public void Dispose() => Directory.Delete(_root, true);
 
     [Fact]
-    public async Task Statistics_mode_with_usable_roots_starts_and_consumes_no_legacy_batch()
+    public async Task Statistics_on_with_no_usable_archive_keeps_the_raw_batch_and_writes_no_legacy_totals()
     {
         var archive = Path.Combine(_root, "archive");
-        var state = Path.Combine(_root, "state");
-        Directory.CreateDirectory(archive);
-        Directory.CreateDirectory(state);
-        var config = Config(archive, state, "true");
+        File.WriteAllText(archive, "not a directory");
+        var config = Config(archive, "", "true");
         var startup = new TelemetryStartup(new TelemetryService(new TelemetryMemoryIndex(), config));
         var raw = new Mock<IRawEventStore>();
+        raw.Setup(x => x.StoreAsync(It.IsAny<string>(), It.IsAny<List<BsonDocument>>())).Returns(Task.CompletedTask);
         var stats = TelemetryStatisticsModeSupport.StatsThatAcceptABatch();
 
         await startup.StartAsync(CancellationToken.None);
         await Consume(config, raw, stats);
         await startup.StopAsync(CancellationToken.None);
 
-        raw.Verify(x => x.StoreAsync(It.IsAny<string>(), It.IsAny<List<BsonDocument>>()), Times.Never);
+        raw.Verify(x => x.StoreAsync("run", It.Is<List<BsonDocument>>(events => events.Count == 1)), Times.Once);
         stats.Verify(x => x.GetOrCreateSessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
-    }
-
-    [Theory]
-    [InlineData("storage")]
-    [InlineData("state")]
-    [InlineData("overlap")]
-    public async Task Statistics_mode_refuses_an_unusable_archive_and_consumes_no_batch(string fault)
-    {
-        var archive = Path.Combine(_root, fault, "archive");
-        var state = fault == "overlap" ? Path.Combine(archive, "state") : Path.Combine(_root, fault, "state");
-        if (fault == "storage") Directory.CreateDirectory(state);
-        else if (fault == "overlap") Directory.CreateDirectory(state);
-        else Directory.CreateDirectory(archive);
-        var config = Config(fault == "storage" ? "" : archive, fault == "state" ? "" : state, "true");
-        var startup = new TelemetryStartup(new TelemetryService(new TelemetryMemoryIndex(), config));
-        var raw = new Mock<IRawEventStore>();
-        var stats = TelemetryStatisticsModeSupport.StatsThatAcceptABatch();
-
-        var refused = fault switch
-        {
-            "storage" => "Telemetry:StorageRoot is missing",
-            "state"   => "Telemetry:StateRoot is missing",
-            _         => "Telemetry archive overlaps the telemetry state root"
-        };
-        (await FluentActions.Awaiting(() => startup.StartAsync(CancellationToken.None)).Should().ThrowAsync<InvalidOperationException>()).Which.Message.Should()
-            .Be(refused);
-        raw.Verify(x => x.StoreAsync(It.IsAny<string>(), It.IsAny<List<BsonDocument>>()), Times.Never);
-        stats.Verify(x => x.GetOrCreateSessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+        stats.Verify(x => x.UpdatePlayerStatsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PlayerMissionStats>()), Times.Never);
+        stats.Verify(x => x.UpdateMissionStatsAsync(It.IsAny<string>(), It.IsAny<MissionStats>()), Times.Never);
     }
 
     [Theory]
@@ -89,6 +62,7 @@ public sealed class TelemetryStatisticsStartupTests : IDisposable
         await startup.StopAsync(CancellationToken.None);
 
         raw.Verify(x => x.StoreAsync("run", It.IsAny<List<BsonDocument>>()), Times.Once);
+        stats.Verify(x => x.GetOrCreateSessionAsync("run", "op", "Altis", It.IsAny<DateTime>()), Times.Once);
     }
 
     private static Task Consume(IConfiguration config, Mock<IRawEventStore> raw, Mock<IMissionStatsService> stats) =>

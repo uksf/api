@@ -66,7 +66,7 @@ public sealed class TelemetryStatisticsModeTests : IDisposable
         await ActivatorUtilities.CreateInstance<ProcessMissionStatsBatchConsumer>(provider).Consume(TelemetryStatisticsModeSupport.Batch());
 
         saved.Kills.Direct.Should().Be(1);
-        raw.Verify(x => x.StoreAsync(It.IsAny<string>(), It.IsAny<List<BsonDocument>>()), Times.Never);
+        raw.Verify(x => x.StoreAsync("run", It.IsAny<List<BsonDocument>>()), Times.Once);
         stats.Verify(x => x.GetOrCreateSessionAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
         stats.Verify(x => x.UpdatePlayerStatsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PlayerMissionStats>()), Times.Never);
         stats.Verify(x => x.UpdateMissionStatsAsync(It.IsAny<string>(), It.IsAny<MissionStats>()), Times.Never);
@@ -116,7 +116,7 @@ public sealed class TelemetryStatisticsModeTests : IDisposable
             await worker.StopAsync(CancellationToken.None);
             await ActivatorUtilities.CreateInstance<ProcessMissionStatsBatchConsumer>(on).Consume(TelemetryStatisticsModeSupport.Batch());
             saved.Kills.Direct.Should().Be(1);
-            onRaw.Verify(x => x.StoreAsync(It.IsAny<string>(), It.IsAny<List<BsonDocument>>()), Times.Never);
+            onRaw.Verify(x => x.StoreAsync("run", It.IsAny<List<BsonDocument>>()), Times.Once);
             onStats.Verify(x => x.UpdatePlayerStatsAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<PlayerMissionStats>()), Times.Never);
         }
 

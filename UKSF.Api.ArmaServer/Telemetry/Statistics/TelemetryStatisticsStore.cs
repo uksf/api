@@ -48,6 +48,8 @@ public class TelemetryStatisticsStore(IMongoDatabase database)
             Builders<MissionStats>.Update.SetOnInsert(x => x.MissionSessionId, runId)
                                   .Set(x => x.VehiclesDestroyed, mission.VehiclesDestroyed)
                                   .Set(x => x.CasualtiesBySide, mission.CasualtiesBySide)
+                                  .Set(x => x.TelemetryRun, mission.TelemetryRun)
+                                  .Set(x => x.TelemetrySegments, mission.TelemetrySegments)
                                   .Set(x => x.Gaps, mission.Gaps),
             new UpdateOptions { IsUpsert = true },
             cancellationToken

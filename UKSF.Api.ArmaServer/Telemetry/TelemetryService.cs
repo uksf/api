@@ -1,7 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
 using UKSF.Api.ArmaServer.Services;
-using UKSF.Api.ArmaServer.Telemetry.Statistics;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
 
@@ -61,27 +60,6 @@ public sealed partial class TelemetryService
         {
             Logger?.LogError("Telemetry is disabled because its archive or state path is invalid", exception);
             return null;
-        }
-    }
-
-    internal bool StatisticsEnabled() => _configuration.GetValue<bool>(TelemetryStatisticsMode.Key);
-
-    internal string ArchiveRefusal()
-    {
-        var storage = _configuration[StorageRootKey];
-        var state = _configuration[StateRootKey];
-        if (string.IsNullOrWhiteSpace(storage)) return $"{StorageRootKey} is missing";
-        if (string.IsNullOrWhiteSpace(state)) return $"{StateRootKey} is missing";
-        try
-        {
-            var archive = Path.GetFullPath(storage);
-            var statePath = Path.GetFullPath(state);
-            if (TelemetryPaths.Overlap(archive, statePath)) return "Telemetry archive overlaps the telemetry state root";
-            return null;
-        }
-        catch (Exception exception)
-        {
-            return exception.Message;
         }
     }
 
