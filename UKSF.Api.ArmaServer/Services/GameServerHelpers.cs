@@ -152,6 +152,8 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
 
     public string FormatGameServerLaunchArguments(DomainGameServer gameServer)
     {
+        var serverMods = FormatGameServerServerMods(gameServer);
+        var mods = FormatGameServerMods(gameServer);
         return $"-config=\"{GetGameServerConfigPath(gameServer)}\"" +
                $" -profiles=\"{GetGameServerProfilesPath(gameServer.Name)}\"" +
                $" -cfg=\"{GetGameServerPerfConfigPath()}\"" +
@@ -159,19 +161,20 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
                $" -port={gameServer.Port}" +
                $" -apiport=\"{gameServer.ApiPort}\"" +
                $" -apiUrl=\"{ApiUrl}\"" +
-               $" {(string.IsNullOrEmpty(FormatGameServerServerMods(gameServer)) ? "" : $"\"-serverMod={FormatGameServerServerMods(gameServer)}\"")}" +
-               $" {(string.IsNullOrEmpty(FormatGameServerMods(gameServer)) ? "" : $"\"-mod={FormatGameServerMods(gameServer)}\"")}" +
+               $" {(string.IsNullOrEmpty(serverMods) ? "" : $"\"-serverMod={serverMods}\"")}" +
+               $" {(string.IsNullOrEmpty(mods) ? "" : $"\"-mod={mods}\"")}" +
                " -bandwidthAlg=2 -hugepages -loadMissionToMemory -filePatching -limitFPS=200";
     }
 
     public string FormatHeadlessClientLaunchArguments(DomainGameServer gameServer, int index)
     {
+        var mods = FormatGameServerMods(gameServer);
         return $"-profiles=\"{GetGameServerProfilesPath($"{gameServer.Name}{GetHeadlessClientName(index)}")}\"" +
                $" -name={GetHeadlessClientName(index)}" +
                $" -port={gameServer.Port}" +
                $" -apiport=\"{gameServer.ApiPort + index + 1}\"" +
                $" -apiUrl=\"{ApiUrl}\"" +
-               $" {(string.IsNullOrEmpty(FormatGameServerMods(gameServer)) ? "" : $"\"-mod={FormatGameServerMods(gameServer)}\"")}" +
+               $" {(string.IsNullOrEmpty(mods) ? "" : $"\"-mod={mods}\"")}" +
                $" -password={gameServer.Password}" +
                " -localhost=127.0.0.1 -connect=localhost -client -hugepages -filePatching -limitFPS=200";
     }
