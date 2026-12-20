@@ -9,10 +9,6 @@ using System.Text.Json.Nodes;
 
 namespace UKSF.Api.Tests.Services;
 
-/// <summary>
-///     A minimal WebAuthn platform authenticator. It reads options as browser JSON and returns responses as browser JSON,
-///     so tests exercise the same wire format the web client sends.
-/// </summary>
 public sealed class SoftwareAuthenticator(string rpId, string origin)
 {
     private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -21,7 +17,6 @@ public sealed class SoftwareAuthenticator(string rpId, string origin)
     public byte[] CredentialId { get; } = RandomNumberGenerator.GetBytes(32);
     public byte[] UserHandle { get; private set; }
 
-    // 0x45 = user present, user verified, attested credential data
     public string Register(string optionsJson, byte flags = 0x45)
     {
         var options = JsonNode.Parse(optionsJson)!;

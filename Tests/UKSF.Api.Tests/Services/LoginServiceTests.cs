@@ -41,7 +41,6 @@ public class LoginServiceTests
         _mockPermissionsService = new Mock<IPermissionsService>();
         _mockHttpContextService = new Mock<IHttpContextService>();
 
-        // Set up security key for token generation via reflection (private setter)
         typeof(AuthExtensions).GetProperty(nameof(AuthExtensions.SecurityKey), BindingFlags.Public | BindingFlags.Static)!.SetValue(
             null,
             new SymmetricSecurityKey(Encoding.UTF8.GetBytes("test-key-that-is-definitely-long-enough-for-hmac-sha-256-algorithm-minimum-128-bits!"))
