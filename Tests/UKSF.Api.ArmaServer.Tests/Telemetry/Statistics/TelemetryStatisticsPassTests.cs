@@ -110,8 +110,19 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
         mission.TelemetryRun.Should().Be("run");
         mission.TelemetrySegments.Should().Be(2);
         mission.Gaps.Should().BeEmpty();
-        var buildIndexes = (await _database.GetCollection<TelemetryStatisticsBuild>("telemetryStatisticsBuilds").Indexes.ListAsync()).ToList();
-        buildIndexes.Single(x => x["name"] == "ix_run_id")["unique"].AsBoolean.Should().BeTrue();
+        var buildIndexes = await _database.GetCollection<TelemetryStatisticsBuild>("telemetryStatisticsBuilds").Indexes.ListAsync();
+        var uniqueRunIndex = false;
+        while (await buildIndexes.MoveNextAsync())
+        {
+            foreach (var index in buildIndexes.Current)
+            {
+                if (index["name"].AsString != "ix_run_id") continue;
+                index["unique"].AsBoolean.Should().BeTrue();
+                uniqueRunIndex = true;
+            }
+        }
+
+        uniqueRunIndex.Should().BeTrue();
     }
 
     [Fact]
