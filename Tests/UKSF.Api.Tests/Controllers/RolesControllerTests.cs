@@ -38,7 +38,6 @@ public class RolesControllerTests
     [Fact]
     public void GetRoles_Should_Return_All_Roles_When_No_Id_Provided()
     {
-        // Arrange
         var roles = new List<DomainRole>
         {
             new() { Id = "1", Name = "Rifleman" },
@@ -48,10 +47,8 @@ public class RolesControllerTests
 
         _mockRolesContext.Setup(x => x.Get()).Returns(roles);
 
-        // Act
         var result = _controller.GetRoles();
 
-        // Assert
         result.Should().NotBeNull();
         result.Roles.Should().HaveCount(3);
         result.Roles.Should().Contain(x => x.Name == "Rifleman");
@@ -62,7 +59,6 @@ public class RolesControllerTests
     [Fact]
     public void GetRoles_Should_Return_Roles_Excluding_Account_Role_When_Id_Provided()
     {
-        // Arrange
         var accountId = "account123";
         var account = new DomainAccount { Id = accountId, RoleAssignment = "Rifleman" };
         var filteredRoles = new List<DomainRole> { new() { Id = "2", Name = "Marksman" }, new() { Id = "3", Name = "Medic" } };
@@ -70,10 +66,8 @@ public class RolesControllerTests
         _mockAccountContext.Setup(x => x.GetSingle(accountId)).Returns(account);
         _mockRolesContext.Setup(x => x.Get(It.IsAny<Func<DomainRole, bool>>())).Returns(filteredRoles);
 
-        // Act
         var result = _controller.GetRoles(accountId);
 
-        // Assert
         result.Should().NotBeNull();
         result.Roles.Should().HaveCount(2);
         result.Roles.Should().NotContain(x => x.Name == "Rifleman");
@@ -84,50 +78,41 @@ public class RolesControllerTests
     [Fact]
     public void CheckRole_Should_Return_Null_When_Check_Is_Empty()
     {
-        // Act
         var result = _controller.CheckRole("");
 
-        // Assert
         result.Should().BeNull();
     }
 
     [Fact]
     public void CheckRole_Should_Return_Role_With_Same_Name_When_No_Role_Provided()
     {
-        // Arrange
         var roleName = "Rifleman";
         var expectedRole = new DomainRole { Id = "1", Name = roleName };
 
         _mockRolesContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainRole, bool>>())).Returns(expectedRole);
 
-        // Act
         var result = _controller.CheckRole(roleName);
 
-        // Assert
         result.Should().Be(expectedRole);
     }
 
     [Fact]
     public void CheckRole_Should_Return_Role_With_Same_Name_Excluding_Given_Role_When_Role_Provided()
     {
-        // Arrange
         var roleName = "Rifleman";
         var existingRole = new DomainRole { Id = "1", Name = "Marksman" };
         var expectedRole = new DomainRole { Id = "2", Name = roleName };
 
         _mockRolesContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainRole, bool>>())).Returns(expectedRole);
 
-        // Act
         var result = _controller.CheckRole(roleName, existingRole);
 
-        // Assert
         result.Should().Be(expectedRole);
     }
 
     [Fact]
     public async Task AddRole_Should_Add_Role_And_Return_All_Roles()
     {
-        // Arrange
         var newRole = new DomainRole { Id = "1", Name = "Engineer" };
         var allRoles = new List<DomainRole>
         {
@@ -138,10 +123,8 @@ public class RolesControllerTests
 
         _mockRolesContext.Setup(x => x.Get()).Returns(allRoles);
 
-        // Act
         var result = await _controller.AddRole(newRole);
 
-        // Assert
         result.Should().NotBeNull();
         result.Roles.Should().HaveCount(3);
         result.Roles.Should().Contain(x => x.Name == "Engineer");
@@ -152,7 +135,6 @@ public class RolesControllerTests
     [Fact]
     public async Task EditRole_Should_Update_Role_And_Account_Assignments()
     {
-        // Arrange
         var roleId = "role123";
         var oldRole = new DomainRole { Id = roleId, Name = "OldRoleName" };
         var updatedRole = new DomainRole { Id = roleId, Name = "NewRoleName" };
@@ -166,10 +148,8 @@ public class RolesControllerTests
         _mockAccountContext.Setup(x => x.Get(It.IsAny<Func<DomainAccount, bool>>())).Returns(accounts);
         _mockRolesContext.Setup(x => x.Get()).Returns(allRoles);
 
-        // Act
         var result = await _controller.EditRole(updatedRole);
 
-        // Assert
         result.Should().NotBeNull();
         result.Roles.Should().HaveCount(1);
         result.Roles.Should().Contain(x => x.Name == "NewRoleName");
@@ -178,7 +158,6 @@ public class RolesControllerTests
     [Fact]
     public async Task DeleteRole_Should_Delete_Role_And_Update_Account_Assignments()
     {
-        // Arrange
         var roleId = "role123";
         var roleToDelete = new DomainRole { Id = roleId, Name = "RoleToDelete" };
         var accounts = new List<DomainAccount>
@@ -190,10 +169,8 @@ public class RolesControllerTests
         _mockAccountContext.Setup(x => x.Get(It.IsAny<Func<DomainAccount, bool>>())).Returns(accounts);
         _mockRolesContext.Setup(x => x.Get()).Returns(new List<DomainRole>());
 
-        // Act
         var result = await _controller.DeleteRole(roleId);
 
-        // Assert
         result.Should().NotBeNull();
         result.Roles.Should().BeEmpty();
 
