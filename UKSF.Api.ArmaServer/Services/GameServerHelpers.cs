@@ -192,7 +192,7 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
 
     public TimeSpan StripMilliseconds(TimeSpan time)
     {
-        return new TimeSpan(time.Hours, time.Minutes, time.Seconds);
+        return new TimeSpan(time.Days, time.Hours, time.Minutes, time.Seconds);
     }
 
     public IReadOnlyList<ProcessCommandLineInfo> GetArmaProcessesWithCommandLine()
