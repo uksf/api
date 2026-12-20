@@ -16,7 +16,7 @@ public class PboTools : IPboTools
         return Task.CompletedTask;
     }
 
-    public Task MakePbo(string folderPath, string pboPath, string workingDirectory)
+    public Task MakePbo(string folderPath, string pboPath)
     {
         PboWriter.Pack(folderPath, pboPath, MissionExcludePatterns);
         return Task.CompletedTask;

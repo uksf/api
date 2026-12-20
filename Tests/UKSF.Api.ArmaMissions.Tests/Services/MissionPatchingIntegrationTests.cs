@@ -109,7 +109,7 @@ public class MissionPatchingIntegrationTests : IDisposable
         result.Success.Should().BeFalse();
         result.Reports.Should().Contain(r => r.Error && r.Title.Contains("description.ext"));
 
-        _fixture.PboTools.Verify(x => x.MakePbo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _fixture.PboTools.Verify(x => x.MakePbo(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public class MissionPatchingIntegrationTests : IDisposable
         result.Success.Should().BeFalse();
         result.Reports.Should().Contain(r => r.Error && r.Title.Contains("cba_settings.sqf"));
 
-        _fixture.PboTools.Verify(x => x.MakePbo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _fixture.PboTools.Verify(x => x.MakePbo(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
