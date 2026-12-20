@@ -41,7 +41,7 @@ public partial class GameServerProcessManager
 
     public Task PushServerUpdateAsync(DomainGameServer server) => PublishServerAsync(server, GetInstanceCount());
 
-    private Task PublishWithKnownCountAsync(DomainGameServer server) => PublishServerAsync(server, _knownInstanceCount);
+    private Task PublishWithKnownCountAsync(DomainGameServer server) => PublishServerAsync(server, ReadInstanceCount().Count);
 
     internal static void PopulateServerView(DomainGameServer server, IRptLogService rptLogService, IMissionFileAoService missionFileAoService)
     {

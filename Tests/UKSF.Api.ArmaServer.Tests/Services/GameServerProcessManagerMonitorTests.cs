@@ -50,6 +50,21 @@ public class GameServerProcessManagerMonitorTests : GameServerProcessManagerTest
     }
 
     [Fact]
+    public async Task Monitor_WhenProcessGone_PublishesTheCountAfterTheExit()
+    {
+        var server = Running("s1", 7001);
+        _servers.Add(server);
+        _mockContext.Setup(x => x.Get()).Returns(() => _servers);
+        _sut.GetInstanceCount().Should().Be(1);
+        _mockProcessUtilities.Setup(x => x.FindProcessById(7001)).Returns((Process)null);
+        TestProcess.Sight();
+
+        await _sut.CheckServer(server);
+
+        _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.Is<GameServerUpdate>(u => u.Server.Id == "s1" && u.InstanceCount == 0)), Times.Once);
+    }
+
+    [Fact]
     public async Task Monitor_WhenNoServersAndNoOrphanedProcesses_ExitsAndPushesZeroCount()
     {
         _mockContext.Setup(x => x.Get()).Returns(() => new List<DomainGameServer>());
