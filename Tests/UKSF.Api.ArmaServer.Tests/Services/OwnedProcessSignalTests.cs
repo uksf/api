@@ -45,8 +45,7 @@ public sealed class OwnedProcessSignalTests : IDisposable
         var tracked = TestProcess.Of(_parent);
         var process = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { UseShellExecute = false, CreateNoWindow = true });
         process.WaitForExit();
-        var disposed = false;
-        process.Disposed += (_, _) => disposed = true;
+        process.HasExited.Should().BeTrue();
         var probes = 0;
         var previousReader = OwnedProcesses.SightingReader.Value;
         OwnedProcesses.SightingReader.Value = pid =>
@@ -64,7 +63,7 @@ public sealed class OwnedProcessSignalTests : IDisposable
             var result = utilities.Object.KillOwned(tracked);
 
             result.Should().BeNull();
-            disposed.Should().BeTrue();
+            FluentActions.Invoking(() => process.HasExited).Should().Throw<InvalidOperationException>();
             utilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
         }
         finally
