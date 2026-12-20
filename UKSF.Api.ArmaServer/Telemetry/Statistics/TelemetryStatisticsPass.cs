@@ -16,6 +16,7 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
 
     public async Task<TelemetryStatisticsResult> Compute(IEnumerable<string> runIds, CancellationToken cancellationToken)
     {
+        if (archive() is null) return null;
         await Enter(cancellationToken);
         try
         {

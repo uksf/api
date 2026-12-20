@@ -123,6 +123,17 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
     }
 
     [Fact]
+    public async Task On_demand_endpoint_returns_503_while_telemetry_has_no_archive()
+    {
+        await Store("run", 1, ServerSegment(), Received);
+        var withoutArchive = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => null, Moq.Mock.Of<IUksfLogger>());
+
+        var response = await new TelemetryStatisticsController(withoutArchive).Compute(["run"]);
+
+        response.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(503);
+    }
+
+    [Fact]
     public async Task On_demand_endpoint_sums_the_runs_of_one_mission_and_writes_nothing()
     {
         await Store("first", 1, ServerSegment("first"), Received);

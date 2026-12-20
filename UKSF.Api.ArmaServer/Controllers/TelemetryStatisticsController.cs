@@ -13,6 +13,7 @@ public sealed class TelemetryStatisticsController(TelemetryStatisticsPass pass) 
     public async Task<IActionResult> Compute([FromQuery] string[] run, CancellationToken cancellationToken = default)
     {
         if (run is not { Length: > 0 } || !run.All(TelemetryService.ValidIdentity)) return BadRequest();
-        return Ok(await pass.Compute(run, cancellationToken));
+        var result = await pass.Compute(run, cancellationToken);
+        return result is null ? StatusCode(503) : Ok(result);
     }
 }
