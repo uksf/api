@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Management;
+using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.Core.Processes;
 
@@ -22,7 +23,7 @@ public interface IProcessUtilities
 [ExcludeFromCodeCoverage]
 public class ProcessUtilities : IProcessUtilities
 {
-    public LaunchUnits Units => OperatingSystem.IsLinux() ? LaunchUnits.System : null;
+    public LaunchUnits Units => OperatingSystem.IsLinux() && !VerifyMode.FromEnvironment().Enabled ? LaunchUnits.System : null;
 
     public int LaunchManagedProcess(string executable, string arguments, ProcessPriorityClass priority, IReadOnlyDictionary<string, string> environment = null)
     {

@@ -22,6 +22,10 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="UKSF.Api.Core.Tests"/>
+    </ItemGroup>
+
+    <ItemGroup>
         <Content Include="EmailHtmlTemplates\Premailed\**">
             <CopyToOutputDirectory>Always</CopyToOutputDirectory>
         </Content>

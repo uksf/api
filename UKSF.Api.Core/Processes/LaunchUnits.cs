@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.Core.Processes;
 
@@ -9,14 +10,14 @@ public enum LaunchUnitState
     Unknown
 }
 
-public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, string specDirectory)
+public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, string specDirectory, Func<bool> disabled = null)
 {
     private const string Template = "uksf-arma@";
     private const string Suffix = ".service";
 
-    public static LaunchUnits System { get; } = new(RunSystemctl, "/run/uksf-arma");
+    public static LaunchUnits System { get; } = new(RunSystemctl, "/run/uksf-arma", () => VerifyMode.FromEnvironment().Enabled);
 
-    public bool Available => Directory.Exists(specDirectory);
+    public bool Available => !(disabled?.Invoke() ?? false) && Directory.Exists(specDirectory);
 
     public static string NewUnit(DateTime now) => Named(LinuxProcesses.UnitInstance(now, Guid.NewGuid()));
 
