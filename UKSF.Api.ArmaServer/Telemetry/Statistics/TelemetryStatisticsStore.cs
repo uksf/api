@@ -59,14 +59,16 @@ public class TelemetryStatisticsStore(IMongoDatabase database)
     {
         var previous = await Build(runId, cancellationToken);
         var cleared = (previous?.Players ?? []).Except(result.Players.Keys).Select(uid => new PlayerMissionStats { PlayerUid = uid });
-        foreach (var stats in result.Players.Values.Concat(cleared))
+        var writes = result.Players.Values.Concat(cleared)
+                           .Select(stats => (WriteModel<PlayerMissionStats>)new UpdateOneModel<PlayerMissionStats>(
+                                       Builders<PlayerMissionStats>.Filter.Where(x => x.MissionSessionId == runId && x.PlayerUid == stats.PlayerUid),
+                                       PlayerFields(runId, stats)
+                                   ) { IsUpsert = true }
+                           )
+                           .ToList();
+        if (writes.Count > 0)
         {
-            await _players.UpdateOneAsync(
-                x => x.MissionSessionId == runId && x.PlayerUid == stats.PlayerUid,
-                PlayerFields(runId, stats),
-                new UpdateOptions { IsUpsert = true },
-                cancellationToken
-            );
+            await _players.BulkWriteAsync(writes, cancellationToken: cancellationToken);
         }
 
         var mission = result.Mission;
