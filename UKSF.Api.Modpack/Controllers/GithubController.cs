@@ -8,7 +8,7 @@ using UKSF.Api.Modpack.Services;
 namespace UKSF.Api.Modpack.Controllers;
 
 [Route("[controller]")]
-public class GithubController(IModpackService modpackService, IGithubService githubService, IReleaseService releaseService) : ControllerBase
+public class GithubController(IModpackService modpackService, IGithubService githubService) : ControllerBase
 {
     private const string PushEvent = "push";
     private const string RepoName = "modpack";
@@ -50,13 +50,5 @@ public class GithubController(IModpackService modpackService, IGithubService git
     public async Task<List<string>> GetBranches()
     {
         return await githubService.GetBranches();
-    }
-
-    [HttpGet("populatereleases")]
-    [Permissions(Permissions.Admin)]
-    public async Task PopulateReleases()
-    {
-        var releases = await githubService.GetHistoricReleases();
-        await releaseService.AddHistoricReleases(releases);
     }
 }

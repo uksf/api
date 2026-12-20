@@ -81,11 +81,9 @@ public class BuildQueueService : IBuildQueueService
                                 $"Build {buildId} was cancelled but has not completed within {_cleanupDelaySeconds} seconds of cancelling. Task status: {task.Status}"
                             );
 
-                            // More aggressive cleanup - force remove the task
                             _buildTasks.TryRemove(buildId, out _);
                             _logger.LogWarning($"Forcibly removed build task {buildId} from tracking");
 
-                            // Log additional debug information
                             _logger.LogInfo($"Current build tasks count: {_buildTasks.Count}, Cancellation tokens count: {_cancellationTokenSources.Count}");
                         }
                     }
@@ -114,17 +112,26 @@ public class BuildQueueService : IBuildQueueService
     {
         await foreach (var build in _channel.Reader.ReadAllAsync())
         {
-            _queuedBuilds.TryRemove(build.Id, out _);
+            if (!_queuedBuilds.TryRemove(build.Id, out _))
+            {
+                continue;
+            }
 
-            CancellationTokenSource cancellationTokenSource = new();
+            using CancellationTokenSource cancellationTokenSource = new();
             _cancellationTokenSources.TryAdd(build.Id, cancellationTokenSource);
 
             var buildTask = _buildProcessorService.ProcessBuildWithErrorHandling(build, cancellationTokenSource);
             _buildTasks.TryAdd(build.Id, buildTask);
 
-            await buildTask;
-
-            _cancellationTokenSources.TryRemove(build.Id, out _);
+            try
+            {
+                await buildTask;
+            }
+            finally
+            {
+                _cancellationTokenSources.TryRemove(build.Id, out _);
+                _buildTasks.TryRemove(build.Id, out _);
+            }
         }
     }
 }

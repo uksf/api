@@ -1,6 +1,7 @@
 using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Modpack.Context;
 using UKSF.Api.Modpack.Models;
 
@@ -12,7 +13,6 @@ public interface IReleaseService
     Task UpdateDraft(DomainModpackRelease release);
     Task PublishRelease(string version);
     DomainModpackRelease GetRelease(string version);
-    Task AddHistoricReleases(IEnumerable<DomainModpackRelease> releases);
 }
 
 public class ReleaseService(
@@ -48,6 +48,17 @@ public class ReleaseService(
 
     public async Task UpdateDraft(DomainModpackRelease release)
     {
+        var existing = releasesContext.GetSingle(release.Id);
+        if (existing is null)
+        {
+            throw new NotFoundException($"Release {release.Version} does not exist");
+        }
+
+        if (!existing.IsDraft)
+        {
+            throw new BadRequestException($"Release {existing.Version} is not a draft");
+        }
+
         await releasesContext.Update(release.Id, Builders<DomainModpackRelease>.Update.Set(x => x.Changelog, release.Changelog));
     }
 
@@ -73,14 +84,5 @@ public class ReleaseService(
             Builders<DomainModpackRelease>.Update.Set(x => x.Timestamp, DateTime.UtcNow).Set(x => x.IsDraft, false).Set(x => x.Changelog, release.Changelog)
         );
         await githubService.PublishRelease(release);
-    }
-
-    public async Task AddHistoricReleases(IEnumerable<DomainModpackRelease> releases)
-    {
-        var existingReleases = releasesContext.Get();
-        foreach (var release in releases.Where(x => existingReleases.All(y => y.Version != x.Version)))
-        {
-            await releasesContext.Add(release);
-        }
     }
 }

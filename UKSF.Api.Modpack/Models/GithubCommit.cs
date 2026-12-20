@@ -8,4 +8,17 @@ public class GithubCommit
     public string Before { get; set; }
     public string Branch { get; set; }
     public string Message { get; set; }
+
+    public GithubCommit Clone()
+    {
+        return new GithubCommit
+        {
+            After = After,
+            Author = Author,
+            BaseBranch = BaseBranch,
+            Before = Before,
+            Branch = Branch,
+            Message = Message
+        };
+    }
 }
