@@ -20,6 +20,7 @@ public sealed class GameServerKillScopeTests : GameServerProcessManagerTestBase,
     private readonly Dictionary<int, ProcessSighting> _sightings = [];
     private readonly List<int> _signalled = [];
     private readonly List<Process> _sleepers = [];
+    private readonly List<int> _sleeperIds = [];
 
     private readonly DomainGameServer _server = new()
     {
@@ -46,6 +47,7 @@ public sealed class GameServerKillScopeTests : GameServerProcessManagerTestBase,
         Sight(tracked.ProcessId, Present(tracked));
         var sleeper = Process.Start(OperatingSystem.IsWindows() ? new ProcessStartInfo("ping", "-n 30 127.0.0.1") : new ProcessStartInfo("sleep", "30"))!;
         _sleepers.Add(sleeper);
+        _sleeperIds.Add(sleeper.Id);
         _mockProcessUtilities.Setup(x => x.FindProcessById(tracked.ProcessId)).Returns(sleeper);
         _mockProcessUtilities.Setup(x => x.KillProcess(sleeper))
                              .Callback(() =>
@@ -200,15 +202,23 @@ public sealed class GameServerKillScopeTests : GameServerProcessManagerTestBase,
 
     public void Dispose()
     {
-        foreach (var sleeper in _sleepers) StopIfLive(sleeper);
+        for (var index = 0; index < _sleepers.Count; index++) StopIfLive(_sleepers[index], _sleeperIds[index]);
     }
 
-    private static void StopIfLive(Process sleeper)
+    private static void StopIfLive(Process sleeper, int processId)
     {
         try
         {
             if (!sleeper.HasExited) sleeper.Kill();
+            return;
         }
         catch (InvalidOperationException) { }
+
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            if (!process.HasExited) process.Kill();
+        }
+        catch (Exception exception) when (exception is ArgumentException or InvalidOperationException) { }
     }
 }

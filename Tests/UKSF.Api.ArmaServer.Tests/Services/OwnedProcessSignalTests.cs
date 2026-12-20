@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
 using FluentAssertions;
 using Moq;
@@ -71,6 +72,22 @@ public sealed class OwnedProcessSignalTests : IDisposable
             OwnedProcesses.SightingReader.Value = previousReader;
             process.Dispose();
         }
+    }
+
+    [Fact]
+    public void KillOwned_DisposesProcessWhenKillThrows()
+    {
+        var tracked = TestProcess.Of(_parent);
+        var process = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { UseShellExecute = false, CreateNoWindow = true });
+        process.WaitForExit();
+        process.HasExited.Should().BeTrue();
+        var utilities = new Mock<IProcessUtilities>();
+        utilities.Setup(x => x.FindProcessById(tracked.ProcessId)).Returns(process);
+        utilities.Setup(x => x.KillProcess(process)).Throws(new Win32Exception(5));
+
+        FluentActions.Invoking(() => utilities.Object.KillOwned(tracked)).Should().Throw<Win32Exception>().Which.NativeErrorCode.Should().Be(5);
+
+        FluentActions.Invoking(() => process.HasExited).Should().Throw<InvalidOperationException>();
     }
 
     public void Dispose()
