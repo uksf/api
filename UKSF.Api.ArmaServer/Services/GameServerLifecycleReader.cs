@@ -40,7 +40,7 @@ public interface IGameServerLifecycleReader
     Task<List<GameServerLifecycle>> ReadAsync();
 }
 
-public sealed class GameServerLifecycleReader(IGameServersContext gameServersContext, IMongoDatabase database) : IGameServerLifecycleReader
+public sealed partial class GameServerLifecycleReader(IGameServersContext gameServersContext, IMongoDatabase database) : IGameServerLifecycleReader
 {
     private const int ServerProducerId = 1;
 
@@ -183,22 +183,6 @@ public sealed class GameServerLifecycleReader(IGameServersContext gameServersCon
         }
 
         return session.Started is not { } sessionStarted || sessionStarted >= started;
-    }
-
-    private async Task<List<SessionProjection>> LoadSessionsAsync(IReadOnlyCollection<DomainGameServer> servers)
-    {
-        var sessionIds = servers.Select(x => x.Status.CurrentMissionSessionId).Where(x => !string.IsNullOrEmpty(x)).Distinct().ToList();
-        var serverNames = servers.Where(x => string.IsNullOrEmpty(x.Status.CurrentMissionSessionId)).Select(x => x.Name).Distinct().ToList();
-        var filters = new List<FilterDefinition<MissionSession>>();
-        if (sessionIds.Count > 0) filters.Add(Builders<MissionSession>.Filter.In(x => x.SessionId, sessionIds));
-        if (serverNames.Count > 0) filters.Add(Builders<MissionSession>.Filter.In(x => x.Server, serverNames));
-        if (filters.Count == 0) return [];
-
-        return await _sessions.Find(Builders<MissionSession>.Filter.Or(filters))
-                              .SortByDescending(x => x.MissionStarted)
-                              .ThenByDescending(x => x.FirstBatchReceived)
-                              .Project(x => new SessionProjection(x.SessionId, x.Server, x.Mission, x.MissionStarted, x.FirstBatchReceived, x.MissionEnded))
-                              .ToListAsync();
     }
 
     private async Task<Dictionary<int, SaveProjection>> LoadLatestSavesAsync(IReadOnlyCollection<int> apiPorts)
