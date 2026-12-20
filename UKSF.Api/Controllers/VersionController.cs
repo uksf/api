@@ -1,6 +1,6 @@
-using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Signalr.Clients;
@@ -17,8 +17,8 @@ public class VersionController(IVariablesContext variablesContext, IHubContext<U
         return variablesContext.GetSingle("FRONTEND_VERSION").AsString();
     }
 
-    [HttpGet("update")]
-    [Authorize]
+    [HttpPost("update")]
+    [Permissions(Permissions.Admin)]
     public async Task UpdateFrontendVersion()
     {
         var version = variablesContext.GetSingle("FRONTEND_VERSION").AsInt();
