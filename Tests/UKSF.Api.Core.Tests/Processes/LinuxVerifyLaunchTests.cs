@@ -33,19 +33,19 @@ public class LinuxVerifyLaunchTests : IDisposable
     private string Executable => Path.Combine(_root, "arma3server_x64");
 
     [Fact]
-    public void LaunchUnits_Available_IsFalseInVerifyModeEvenWhenSpecDirectoryExists()
+    public void LaunchUnits_ForHost_ReturnsNullInVerifyModeOrOffLinux()
     {
-        var verifyUnits = new LaunchUnits(_systemctl.Run, _systemctl.SpecDirectory, () => true);
-        var productionUnits = new LaunchUnits(_systemctl.Run, _systemctl.SpecDirectory, () => false);
-
-        verifyUnits.Available.Should().BeFalse();
-        productionUnits.Available.Should().BeTrue();
+        LaunchUnits.ForHost(isLinux: true, verifyMode: true, _systemctl.Units).Should().BeNull();
+        LaunchUnits.ForHost(isLinux: false, verifyMode: false, _systemctl.Units).Should().BeNull();
+        LaunchUnits.ForHost(isLinux: false, verifyMode: true, _systemctl.Units).Should().BeNull();
+        LaunchUnits.ForHost(isLinux: true, verifyMode: false, _systemctl.Units).Should().BeSameAs(_systemctl.Units);
     }
 
     [Fact]
     public void ProductionMode_LaunchesAUnit()
     {
-        var pid = LinuxProcesses.LaunchDetached(Executable, "-port=2302", ProcessPriorityClass.Normal, Now, null, _systemctl.Units, false);
+        var units = LaunchUnits.ForHost(isLinux: true, verifyMode: false, _systemctl.Units);
+        var pid = LinuxProcesses.LaunchDetached(Executable, "-port=2302", ProcessPriorityClass.Normal, Now, null, units);
 
         pid.Should().Be(_systemctl.MainPid);
         _systemctl.Started.Should().ContainSingle().Which.Should().StartWith("uksf-arma@");
@@ -54,11 +54,12 @@ public class LinuxVerifyLaunchTests : IDisposable
     [Fact]
     public void VerifyMode_LaunchesAPlainChildAndCreatesNoUnit()
     {
+        var units = LaunchUnits.ForHost(isLinux: true, verifyMode: true, _systemctl.Units);
         Exception thrown = null;
         var pid = 0;
         try
         {
-            pid = LinuxProcesses.LaunchDetached(Executable, "-port=2302", ProcessPriorityClass.Normal, Now, null, _systemctl.Units, true);
+            pid = LinuxProcesses.LaunchDetached(Executable, "-port=2302", ProcessPriorityClass.Normal, Now, null, units);
         }
         catch (Exception exception)
         {

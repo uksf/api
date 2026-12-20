@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text;
-using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.Core.Processes;
 
@@ -16,7 +15,7 @@ public static class LinuxProcesses
         IReadOnlyDictionary<string, string> environment = null
     )
     {
-        return LaunchDetached(executable, arguments, priority, now, environment, LaunchUnits.System, VerifyMode.FromEnvironment().Enabled);
+        return LaunchDetached(executable, arguments, priority, now, environment, LaunchUnits.ForHost());
     }
 
     internal static int LaunchDetached(
@@ -25,11 +24,10 @@ public static class LinuxProcesses
         ProcessPriorityClass priority,
         DateTime now,
         IReadOnlyDictionary<string, string> environment,
-        LaunchUnits units,
-        bool plainChild
+        LaunchUnits units
     )
     {
-        if (!plainChild && units.Available)
+        if (units is { Available: true })
         {
             return units.Launch(LaunchUnits.NewUnit(now), executable, arguments, priority, now, environment);
         }

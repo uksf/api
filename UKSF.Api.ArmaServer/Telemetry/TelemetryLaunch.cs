@@ -2,7 +2,6 @@ using System.Diagnostics;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core.Processes;
-using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
@@ -32,22 +31,11 @@ public sealed class TelemetryLaunch
         ProcessPriorityClass priority,
         string slot,
         string unit = null
-    ) =>
-        Start(processes, executable, arguments, priority, slot, unit, VerifyMode.FromEnvironment().Enabled);
-
-    internal LaunchedProcess Start(
-        IProcessUtilities processes,
-        string executable,
-        string arguments,
-        ProcessPriorityClass priority,
-        string slot,
-        string unit,
-        bool plainChild
     )
     {
         var environment = SpoolRoot is null ? null : new Dictionary<string, string> { ["UKSF_TELEMETRY_DIR"] = SpoolRoot };
         var decorated = Decorate(arguments, slot);
-        if (!plainChild && SpoolRoot is not null && processes.Units is { Available: true } units)
+        if (SpoolRoot is not null && processes.Units is { Available: true } units)
         {
             unit ??= LaunchUnits.NewUnit(DateTime.Now);
             HandOff(unit, slot, () => units.Start(unit, executable, decorated, priority, DateTime.Now, environment));
@@ -55,7 +43,7 @@ public sealed class TelemetryLaunch
             return new LaunchedProcess(unitProcessId, OwnedProcesses.Track(unitProcessId));
         }
 
-        var processId = plainChild || unit is null
+        var processId = unit is null || processes.Units is null
             ? processes.LaunchManagedProcess(executable, decorated, priority, environment)
             : processes.Units.Launch(unit, executable, decorated, priority, DateTime.Now, environment);
         var tracked = OwnedProcesses.Track(processId);

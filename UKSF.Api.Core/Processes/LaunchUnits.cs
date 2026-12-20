@@ -10,14 +10,18 @@ public enum LaunchUnitState
     Unknown
 }
 
-public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, string specDirectory, Func<bool> disabled = null)
+public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, string specDirectory)
 {
     private const string Template = "uksf-arma@";
     private const string Suffix = ".service";
 
-    public static LaunchUnits System { get; } = new(RunSystemctl, "/run/uksf-arma", () => VerifyMode.FromEnvironment().Enabled);
+    public static LaunchUnits System { get; } = new(RunSystemctl, "/run/uksf-arma");
 
-    public bool Available => !(disabled?.Invoke() ?? false) && Directory.Exists(specDirectory);
+    public static LaunchUnits ForHost() => ForHost(OperatingSystem.IsLinux(), VerifyMode.FromEnvironment().Enabled, System);
+
+    internal static LaunchUnits ForHost(bool isLinux, bool verifyMode, LaunchUnits system) => isLinux && !verifyMode ? system : null;
+
+    public bool Available => Directory.Exists(specDirectory);
 
     public static string NewUnit(DateTime now) => Named(LinuxProcesses.UnitInstance(now, Guid.NewGuid()));
 

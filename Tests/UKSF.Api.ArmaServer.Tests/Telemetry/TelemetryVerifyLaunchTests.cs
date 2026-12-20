@@ -25,7 +25,6 @@ public sealed class TelemetryVerifyLaunchTests : IDisposable
     public TelemetryVerifyLaunchTests()
     {
         TestProcess.Sight(Spawned);
-        _processes.Setup(x => x.Units).Returns(_systemctl.Units);
         _processes.Setup(x => x.LaunchManagedProcess(
                              It.IsAny<string>(),
                              It.IsAny<string>(),
@@ -55,9 +54,10 @@ public sealed class TelemetryVerifyLaunchTests : IDisposable
     [InlineData("uksf-arma@synthetic-main.service")]
     public void VerifyMode_LaunchesAPlainChildAndRecordsProcessIdentity(string unit)
     {
+        _processes.Setup(x => x.Units).Returns((LaunchUnits)null);
         var launch = _spool.Service.Begin("srv", Executable);
 
-        var started = launch.Start(_processes.Object, Executable, "-port=2302", ProcessPriorityClass.Normal, "dedi", unit, true);
+        var started = launch.Start(_processes.Object, Executable, "-port=2302", ProcessPriorityClass.Normal, "dedi", unit);
 
         _systemctl.Started.Should().BeEmpty();
         Directory.EnumerateFiles(_systemctl.SpecDirectory).Should().BeEmpty();
@@ -76,11 +76,12 @@ public sealed class TelemetryVerifyLaunchTests : IDisposable
     [Fact]
     public void ProductionMode_LaunchesAUnitWithTheSameArguments()
     {
+        _processes.Setup(x => x.Units).Returns(_systemctl.Units);
         string spec = null;
         _systemctl.OnStart = startedUnit => spec = File.ReadAllText(Path.Combine(_systemctl.SpecDirectory, LaunchUnits.InstanceOf(startedUnit)));
         var launch = _spool.Service.Begin("srv", Executable);
 
-        launch.Start(_processes.Object, Executable, "-port=2302", ProcessPriorityClass.Normal, "dedi", null, false);
+        launch.Start(_processes.Object, Executable, "-port=2302", ProcessPriorityClass.Normal, "dedi");
 
         var unit = _systemctl.Started.Should().ContainSingle().Subject;
         unit.Should().StartWith("uksf-arma@");

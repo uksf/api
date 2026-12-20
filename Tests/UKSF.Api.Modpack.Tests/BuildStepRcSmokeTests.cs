@@ -112,12 +112,60 @@ public class BuildStepRcSmokeTests : IDisposable
         step.Logs.Should().Contain(log => log.Text.Contains("exit code 1"));
     }
 
+    [Fact]
+    public async Task Process_KeepsPathsWithSpacesAsSingleArguments()
+    {
+        var spacedArmaRun = Path.Combine(Path.GetTempPath(), $"uksf arma run {Guid.NewGuid():N}");
+        var spacedSources = Path.Combine(Path.GetTempPath(), $"uksf sources {Guid.NewGuid():N}");
+        string[] spacedMods =
+        [
+            Path.Combine(Path.GetTempPath(), "rc repo", "@ace"),
+            Path.Combine(Path.GetTempPath(), "rc repo", "@uksf")
+        ];
+        Directory.CreateDirectory(spacedArmaRun);
+        try
+        {
+            SetVariable("BUILD_PATH_ARMA_RUN", spacedArmaRun);
+            SetVariable("BUILD_PATH_SOURCES", spacedSources);
+            _gameServers.Setup(x => x.GetEnvironmentMods(GameEnvironment.Rc))
+                        .Returns(spacedMods.Select(path => new GameServerMod { Name = Path.GetFileName(path), Path = path }).ToList());
+            var step = CreateStep(out _);
+
+            await step.Setup();
+            await step.Process();
+
+            var args = _commands.Should().ContainSingle().Subject.Args;
+            LinuxProcesses.SplitArguments(args)
+                          .Should()
+                          .Equal(
+                              Path.Combine(spacedArmaRun, "app", "bin", "arma-run.js"),
+                              "suite",
+                              Path.Combine(spacedSources, "modpack", "tests", "rc-smoke"),
+                              "--config",
+                              Path.Combine(spacedArmaRun, "config.json"),
+                              "--mode",
+                              "api",
+                              "--deadline",
+                              "1020",
+                              "--mod",
+                              string.Join(',', spacedMods)
+                          );
+        }
+        finally
+        {
+            if (Directory.Exists(spacedArmaRun))
+            {
+                Directory.Delete(spacedArmaRun, true);
+            }
+        }
+    }
+
     private string ExpectedArguments()
     {
         var script = Path.Combine(_armaRun, "app", "bin", "arma-run.js");
         var suite = Path.Combine(_sources, "modpack", "tests", "rc-smoke");
         var config = Path.Combine(_armaRun, "config.json");
-        return $"{script} suite {suite} --config {config} --mode api --deadline 1020 --mod {string.Join(',', _mods)}";
+        return $"\"{script}\" suite \"{suite}\" --config \"{config}\" --mode api --deadline 1020 --mod \"{string.Join(',', _mods)}\"";
     }
 
     private (BuildProcessorService Processor, Mock<IBuildsService> Builds, DomainModpackBuild Build, ModpackBuildStep Step) Processor()

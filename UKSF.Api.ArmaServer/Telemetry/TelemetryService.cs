@@ -3,7 +3,6 @@ using System.Text;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
-using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.ArmaServer.Telemetry;
 
@@ -35,7 +34,7 @@ public sealed partial class TelemetryService
     internal TelemetryDailyGate Diagnostics { get; } = new();
     internal Lock RootLock { get; } = new();
     internal TimeSpan LaunchAttempt { get; set; } = TimeSpan.FromMinutes(2);
-    internal LaunchUnits Units { get; set; } = OperatingSystem.IsLinux() && !VerifyMode.FromEnvironment().Enabled ? LaunchUnits.System : null;
+    internal LaunchUnits Units { get; set; } = LaunchUnits.ForHost();
 
     private const string StorageRootKey = "Telemetry:StorageRoot";
     private const string StateRootKey = "Telemetry:StateRoot";

@@ -27,7 +27,7 @@ public class BuildStepRcSmoke : BuildStep
         var suitePath = Path.Combine(GetBuildSourcesPath(), "modpack", "tests", "rc-smoke");
         var configPath = Path.Combine(armaRunPath, "config.json");
         var mods = string.Join(',', _gameServersService.GetEnvironmentMods(GameEnvironment.Rc).Select(x => x.Path));
-        var arguments = $"{scriptPath} suite {suitePath} --config {configPath} --mode api --deadline {RunnerDeadlineSeconds} --mod {mods}";
+        var arguments = $"\"{scriptPath}\" suite \"{suitePath}\" --config \"{configPath}\" --mode api --deadline {RunnerDeadlineSeconds} --mod \"{mods}\"";
 
         StepLogger.Log($"Running RC smoke suite: node {arguments}");
         await RunProcess(armaRunPath, "node", arguments, (int)StepTimeout.TotalMilliseconds, log: true, redirectStderrToOutput: true);
