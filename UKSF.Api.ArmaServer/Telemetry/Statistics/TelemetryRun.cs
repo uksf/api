@@ -36,7 +36,6 @@ public sealed class TelemetryRun
     public TelemetryRun(IReadOnlyList<Func<IEnumerable<TelemetryRow>>> readers)
     {
         var kept = new List<TelemetryRow>();
-        var poses = 0;
         var order = 0;
         foreach (var read in readers)
         {
@@ -46,20 +45,16 @@ public sealed class TelemetryRun
                 Note(row);
                 if (row.Kind == 0)
                 {
-                    if (row.Fields.Length >= ManPoseFields) Men.Add(row.Id(0));
-                    if (row.Id(0).Length > 0)
-                    {
-                        Index(row.Id(0));
-                        poses++;
-                    }
-
+                    var id = row.Id(0);
+                    var man = row.Fields.Length >= ManPoseFields;
+                    if (man) Men.Add(id);
+                    if (id.Length > 0) Samples.Add(Pose(row, man, Index(id), row.Order));
                     continue;
                 }
 
                 if (row.Kind == 12 && row.Id(0).Length > 0)
                 {
-                    Index(row.Id(0));
-                    poses++;
+                    Samples.Add(Claim(row, Index(row.Id(0)), row.Order));
                 }
 
                 kept.Add(row);
@@ -68,17 +63,6 @@ public sealed class TelemetryRun
 
         _names = new string[_entities.Count];
         foreach (var (name, index) in _entities) _names[index] = name;
-        Samples = new List<PoseSample>(poses);
-        order = 0;
-        foreach (var read in readers)
-        {
-            foreach (var row in read())
-            {
-                var rowOrder = order++;
-                if (row.Kind == 0 && row.Id(0).Length > 0) Samples.Add(Pose(row, row.Fields.Length >= ManPoseFields, _entities[row.Id(0)], rowOrder));
-                if (row.Kind == 12 && row.Id(0).Length > 0) Samples.Add(Claim(row, _entities[row.Id(0)], rowOrder));
-            }
-        }
 
         Rows = kept.OrderBy(x => x.Time).ThenBy(x => x.Order).ToList();
         var openSeats = new Dictionary<string, (string Vehicle, string Role, long From)>();
@@ -206,9 +190,10 @@ public sealed class TelemetryRun
         if (row.Kind == 20) ServerEnded = true;
     }
 
-    private void Index(string name)
+    private int Index(string name)
     {
-        if (!_entities.ContainsKey(name)) _entities[name] = _entities.Count;
+        if (!_entities.TryGetValue(name, out var index)) _entities[name] = index = _entities.Count;
+        return index;
     }
 
     private static PoseSample Pose(TelemetryRow row, bool man, int entity, int order) =>

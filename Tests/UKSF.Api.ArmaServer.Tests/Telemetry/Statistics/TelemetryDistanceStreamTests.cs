@@ -46,4 +46,23 @@ public class TelemetryDistanceStreamTests
         retained.Rows.Should().NotBeEmpty();
         retained.Rows.Should().NotContain(x => x.Kind == 0);
     }
+
+    [Fact]
+    public void Readers_are_enumerated_only_once()
+    {
+        var calls = 0;
+        var rows = Base().Pose("2:1", 0, 0, 0).At(1).Pose("2:1", 3, 4, 0).Rows().ToList();
+
+        _ = new TelemetryRun(
+            [
+                () =>
+                {
+                    calls++;
+                    return rows;
+                }
+            ]
+        );
+
+        calls.Should().Be(1);
+    }
 }

@@ -6,6 +6,7 @@ internal sealed class TelemetryKills
 
     private readonly TelemetryStatistics _statistics;
     private readonly Dictionary<string, LastHit> _lastHits = [];
+    private readonly Dictionary<(string Victim, long Time), List<TelemetryRow>> _hitsByVictimAndTime = [];
 
     public TelemetryKills(TelemetryStatistics statistics) => _statistics = statistics;
 
@@ -13,6 +14,14 @@ internal sealed class TelemetryKills
 
     public void Apply()
     {
+        foreach (var row in Run.Rows)
+        {
+            if (row.Kind is not (2 or 3)) continue;
+            var key = (row.Id(1), row.Time);
+            if (!_hitsByVictimAndTime.TryGetValue(key, out var list)) _hitsByVictimAndTime[key] = list = [];
+            list.Add(row);
+        }
+
         foreach (var row in Run.Rows)
         {
             switch (row.Kind)
@@ -75,10 +84,10 @@ internal sealed class TelemetryKills
     private LastHit LaunchHit(TelemetryRow death)
     {
         LastHit found = _lastHits.TryGetValue(death.Id(0), out var prior) && Accepts(death, prior) ? prior : null;
-        foreach (var row in Run.Rows)
+        if (!_hitsByVictimAndTime.TryGetValue((death.Id(0), death.Time), out var hits)) return found;
+        foreach (var row in hits)
         {
-            if (row.Order <= death.Order || row.Time != death.Time || row.Producer == death.Producer) continue;
-            if (row.Kind is not (2 or 3) || row.Id(1) != death.Id(0)) continue;
+            if (row.Order <= death.Order || row.Producer == death.Producer) continue;
             if (Impact(row) is { } hit && Accepts(death, hit)) found = hit;
         }
 
