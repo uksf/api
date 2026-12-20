@@ -71,7 +71,7 @@ public class NpcVoiceReconcilerTests : IDisposable
 
         await _sut.StartAsync(CancellationToken.None);
 
-        _voices.Verify(x => x.Add(It.IsAny<DomainNpcVoice>()), Times.Once); // only the base voice
+        _voices.Verify(x => x.Add(It.IsAny<DomainNpcVoice>()), Times.Once);
     }
 
     [Fact]
