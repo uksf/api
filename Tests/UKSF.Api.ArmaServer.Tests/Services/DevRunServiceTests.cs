@@ -122,7 +122,7 @@ public partial class DevRunServiceTests : IDisposable
     }
 
     [Fact]
-    public void Trigger_persists_initial_record_then_launches()
+    public void Trigger_launches_then_persists_the_initial_record()
     {
         _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
                  .Returns(new SyntheticLaunchResult(TestProcess.Launched(1234), "profile", "mission"));
