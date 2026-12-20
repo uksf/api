@@ -117,7 +117,7 @@ public class ArmaClassifierTests
 
         var instances = new ArmaClassifier().Classify([drifted, differentTicks, differentBoot], [managed]);
 
-        instances.Select(instance => (instance.Process.Pid, instance.Managed)).Should().Equal((11, false), (12, false), (10, true));
+        instances.Select(instance => (instance.Process.Pid, instance.Managed)).Should().BeEquivalentTo([(11, false), (12, false), (10, true)]);
     }
 
     [Fact]

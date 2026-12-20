@@ -96,7 +96,16 @@ public sealed class GameServerKillSelectionTests : GameServerProcessManagerTestB
 
     public void Dispose()
     {
-        if (!_sleeper.HasExited) _sleeper.Kill();
+        StopIfLive(_sleeper);
         _sleeper.Dispose();
+    }
+
+    private static void StopIfLive(Process sleeper)
+    {
+        try
+        {
+            if (!sleeper.HasExited) sleeper.Kill();
+        }
+        catch (InvalidOperationException) { }
     }
 }

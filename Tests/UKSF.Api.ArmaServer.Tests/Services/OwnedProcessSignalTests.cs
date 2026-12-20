@@ -43,7 +43,8 @@ public sealed class OwnedProcessSignalTests : IDisposable
     public void KillOwned_DisposesProcessWhenSecondProbeFails()
     {
         var tracked = TestProcess.Of(_parent);
-        var process = new Process();
+        var process = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { UseShellExecute = false, CreateNoWindow = true });
+        process.WaitForExit();
         var disposed = false;
         process.Disposed += (_, _) => disposed = true;
         var probes = 0;

@@ -200,6 +200,15 @@ public sealed class GameServerKillScopeTests : GameServerProcessManagerTestBase,
 
     public void Dispose()
     {
-        foreach (var sleeper in _sleepers.Where(x => !x.HasExited)) sleeper.Kill();
+        foreach (var sleeper in _sleepers) StopIfLive(sleeper);
+    }
+
+    private static void StopIfLive(Process sleeper)
+    {
+        try
+        {
+            if (!sleeper.HasExited) sleeper.Kill();
+        }
+        catch (InvalidOperationException) { }
     }
 }
