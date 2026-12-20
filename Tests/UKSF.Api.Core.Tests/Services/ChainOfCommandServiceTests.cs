@@ -58,7 +58,7 @@ public class ChainOfCommandServiceTests
     [InlineData("2iC", 1)]
     [InlineData("3iC", 2)]
     [InlineData("NCOiC", 3)]
-    [InlineData("NonExistent", 0)] // Default value for key not found
+    [InlineData("NonExistent", int.MaxValue)]
     public void GetChainOfCommandPositionOrder_Should_Return_Correct_Order(string positionName, int expected)
     {
         // Act

@@ -1,6 +1,5 @@
 using MongoDB.Driver;
 using UKSF.Api.Extensions;
-using MoreLinq;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.ScheduledActions;
 using UKSF.Api.Core.Services;
@@ -19,7 +18,11 @@ public static class StartServices
     {
         public void StartUksfServices()
         {
-            serviceProvider.GetRequiredService<IEnumerable<IEventHandler>>().ForEach(x => x.EarlyInit());
+            foreach (var handler in serviceProvider.GetRequiredService<IEnumerable<IEventHandler>>())
+            {
+                handler.EarlyInit();
+            }
+
             serviceProvider.RunStartupMigrations();
             serviceProvider.GetRequiredService<IDataCacheService>().RefreshCachedData();
 
@@ -28,7 +31,10 @@ public static class StartServices
             serviceProvider.CreateSelfScheduledJobs();
 
             serviceProvider.GetRequiredService<IBuildStepService>().RegisterBuildSteps();
-            serviceProvider.GetRequiredService<IEnumerable<IEventHandler>>().ForEach(x => x.Init());
+            foreach (var handler in serviceProvider.GetRequiredService<IEnumerable<IEventHandler>>())
+            {
+                handler.Init();
+            }
 
             serviceProvider.StartIntegrations();
         }
@@ -58,7 +64,8 @@ public static class StartServices
                 return;
             }
 
-            serviceProvider.GetRequiredService<IEnumerable<ISelfCreatingScheduledAction>>().ForEach(x => x.CreateSelf());
+            var actions = serviceProvider.GetRequiredService<IEnumerable<ISelfCreatingScheduledAction>>();
+            Task.WhenAll(actions.Select(x => x.CreateSelf())).GetAwaiter().GetResult();
         }
 
         public void StartIntegrations()

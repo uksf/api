@@ -8,6 +8,7 @@ namespace UKSF.Api.Core.Context.Base;
 
 public class ContextCache<T> where T : MongoObject
 {
+    private readonly Lock _writeLock = new();
     private List<T> _data = [];
     private volatile bool _dataInitialized;
     public bool DataInitialized => _dataInitialized;
@@ -15,33 +16,46 @@ public class ContextCache<T> where T : MongoObject
 
     public void SetData(IEnumerable<T> newCollection)
     {
-        var newCache = newCollection.ToList();
-        Interlocked.Exchange(ref _data, newCache);
-
-        _dataInitialized = true;
+        lock (_writeLock)
+        {
+            var newCache = newCollection.ToList();
+            Interlocked.Exchange(ref _data, newCache);
+            _dataInitialized = true;
+        }
     }
 
-    public void UpdateItem(T item)
+    public void UpdateItem(T item, Func<IEnumerable<T>, IEnumerable<T>> reorder = null)
     {
-        var newList = new List<T>(_data);
-        var index = newList.FindIndex(x => x.Id == item.Id);
-        if (index >= 0)
+        lock (_writeLock)
         {
-            newList[index] = item;
-        }
-        else
-        {
-            newList.Add(item);
-        }
+            var newList = new List<T>(_data);
+            var index = newList.FindIndex(x => x.Id == item.Id);
+            if (index >= 0)
+            {
+                newList[index] = item;
+            }
+            else
+            {
+                newList.Add(item);
+            }
 
-        Interlocked.Exchange(ref _data, newList);
+            if (reorder is not null)
+            {
+                newList = reorder(newList).ToList();
+            }
+
+            Interlocked.Exchange(ref _data, newList);
+        }
     }
 
     public void RemoveItem(string id)
     {
-        var newList = new List<T>(_data);
-        newList.RemoveAll(x => x.Id == id);
-        Interlocked.Exchange(ref _data, newList);
+        lock (_writeLock)
+        {
+            var newList = new List<T>(_data);
+            newList.RemoveAll(x => x.Id == id);
+            Interlocked.Exchange(ref _data, newList);
+        }
     }
 }
 
@@ -222,13 +236,7 @@ public class CachedMongoContext<T> : MongoContextBase<T>, IMongoContext<T>, ICac
 
     private void UpdateCacheItem(T item)
     {
-        _cache.UpdateItem(item);
-        ReorderCache();
-    }
-
-    private void ReorderCache()
-    {
-        _cache.SetData(OrderCollection(_cache.Data));
+        _cache.UpdateItem(item, OrderCollection);
     }
 
     private bool UseCache()

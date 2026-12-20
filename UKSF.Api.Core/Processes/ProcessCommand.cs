@@ -1,16 +1,11 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using System.Threading.Channels;
 using CliWrap;
 using CliWrap.EventStream;
-using UKSF.Api.Core.Extensions;
 
 namespace UKSF.Api.Core.Processes;
 
-/// <summary>
-///     Represents a configurable and executable process command
-/// </summary>
 public class ProcessCommand(IUksfLogger logger, string executable, string workingDirectory, string arguments)
 {
     private readonly string _logContext = $"'{executable}' in '{workingDirectory}' with '{arguments}'";
@@ -50,25 +45,17 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
         return this;
     }
 
-    /// <summary>
-    ///     Executes the command and streams output in real-time
-    /// </summary>
     public async IAsyncEnumerable<ProcessOutputLine> ExecuteAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        // Create channel for streaming output
         var channel = Channel.CreateUnbounded<ProcessOutputLine>();
         var writer = channel.Writer;
         var reader = channel.Reader;
 
-        // Create timeout cancellation token and combine with provided token
         using var timeoutCts = new CancellationTokenSource(_timeout);
         using var combinedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
         var combinedToken = combinedCts.Token;
-
-        // Capture the timeout token to avoid disposal issues
         var timeoutToken = timeoutCts.Token;
 
-        // Start the process execution in a background task
         var executionTask = Task.Run(
             async () =>
             {
@@ -78,7 +65,6 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
                 }
                 catch (OperationCanceledException) when (timeoutToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 {
-                    // Handle timeout specifically
                     LogWarning($"Process execution timed out after {_timeout}");
                     await writer.WriteAsync(
                         new ProcessOutputLine
@@ -92,7 +78,6 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
-                    // Handle external cancellation
                     LogWarning("Process execution was cancelled");
                     await writer.WriteAsync(
                         new ProcessOutputLine
@@ -125,16 +110,11 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
             CancellationToken.None
         );
 
-        // Stream output as it becomes available
-        // Use only the caller's cancellation token (not the combined timeout token) so that
-        // process timeouts deliver error output lines instead of throwing OperationCanceledException.
-        // User cancellation still propagates correctly via the original cancellationToken.
-        await foreach (var outputLine in reader.ReadAllAsync(cancellationToken))
+        await foreach (var outputLine in reader.ReadAllAsync(CancellationToken.None))
         {
             yield return outputLine;
         }
 
-        // Wait for execution task to complete
         await executionTask;
     }
 
@@ -156,7 +136,6 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
                     case StartedCommandEvent started:
                         processId = started.ProcessId;
 
-                        // Register process with tracker if available
                         if (_processTracker != null && !string.IsNullOrEmpty(_processId))
                         {
                             var description = $"'{executable}' in '{workingDirectory}' with '{arguments}'";
@@ -180,12 +159,6 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
                             LogWarning($"Process exited with non-zero code {exited.ExitCode}: {_logContext}");
                         }
 
-                        // Unregister process from tracker if available
-                        if (_processTracker != null && processId > 0)
-                        {
-                            _processTracker.UnregisterProcess(processId);
-                        }
-
                         await writer.WriteAsync(
                             new ProcessOutputLine
                             {
@@ -201,6 +174,11 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
         }
         finally
         {
+            if (_processTracker != null && processId > 0)
+            {
+                _processTracker.UnregisterProcess(processId);
+            }
+
             stopwatch.Stop();
             if (exitCode != 0)
             {
@@ -231,7 +209,6 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
                 continue;
             }
 
-            // Always provide the output content for collection
             if (jsonParser.TryParseJsonOutput(trimmedLine, out var parsedMessages))
             {
                 foreach (var (text, color) in parsedMessages)
@@ -257,7 +234,7 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
 
     private void LogWarning(string message)
     {
-        if (ShouldLog())
+        if (_enableInternalLogging)
         {
             logger.LogWarning(message);
         }
@@ -265,96 +242,18 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
 
     private void LogError(string message, Exception exception = null)
     {
-        if (ShouldLog())
+        if (!_enableInternalLogging)
         {
-            if (exception != null)
-            {
-                logger.LogError(message, exception);
-            }
-            else
-            {
-                logger.LogError(message);
-            }
-        }
-    }
-
-    private bool ShouldLog()
-    {
-        return _enableInternalLogging;
-    }
-}
-
-/// <summary>
-///     Represents a line of output from the process with metadata
-/// </summary>
-public class ProcessOutputLine
-{
-    public ProcessOutputType Type { get; init; } = ProcessOutputType.Output;
-    public string Content { get; init; }
-    public string Color { get; init; }
-    public bool IsJson { get; init; }
-    public Exception Exception { get; set; }
-    public int ExitCode { get; init; }
-}
-
-/// <summary>
-///     Type of process output
-/// </summary>
-public enum ProcessOutputType
-{
-    Output,
-    Error,
-    ProcessCompleted,
-    ProcessCancelled
-}
-
-/// <summary>
-///     Handles parsing of JSON output from build processes
-/// </summary>
-public class JsonOutputParser
-{
-    /// <summary>
-    ///     Attempts to parse JSON output from a message line
-    /// </summary>
-    public bool TryParseJsonOutput(string message, out List<(string text, string color)> parsedMessages)
-    {
-        parsedMessages = [];
-
-        if (string.IsNullOrEmpty(message) || message.Length <= 5 || !message.StartsWith("JSON"))
-        {
-            return false;
+            return;
         }
 
-        try
+        if (exception != null)
         {
-            var parts = message.Split('}', '{');
-            if (parts.Length < 2)
-            {
-                return false;
-            }
-
-            var json = $"{{{parts[1].Escape().Replace(@"\\n", "\\n")}}}";
-            using var jsonDocument = JsonDocument.Parse(json);
-            var root = jsonDocument.RootElement;
-
-            var text = GetJsonProperty(root, "message");
-            var color = GetJsonProperty(root, "colour");
-
-            parsedMessages.Add((text, color));
-
-            // Handle additional parts
-            parsedMessages.AddRange(parts.Skip(2).Where(x => !string.IsNullOrEmpty(x)).Select(extraPart => (extraPart, "")));
-
-            return true;
+            logger.LogError(message, exception);
         }
-        catch (JsonException)
+        else
         {
-            return false;
+            logger.LogError(message);
         }
-    }
-
-    private static string GetJsonProperty(JsonElement element, string propertyName)
-    {
-        return element.TryGetProperty(propertyName, out var property) ? property.GetString() ?? "" : "";
     }
 }
