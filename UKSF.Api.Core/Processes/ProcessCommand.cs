@@ -110,12 +110,17 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
             CancellationToken.None
         );
 
-        await foreach (var outputLine in reader.ReadAllAsync(CancellationToken.None))
+        try
         {
-            yield return outputLine;
+            await foreach (var outputLine in reader.ReadAllAsync(cancellationToken))
+            {
+                yield return outputLine;
+            }
         }
-
-        await executionTask;
+        finally
+        {
+            await executionTask;
+        }
     }
 
     private async Task ExecuteProcessAsync(ChannelWriter<ProcessOutputLine> writer, CancellationToken cancellationToken)

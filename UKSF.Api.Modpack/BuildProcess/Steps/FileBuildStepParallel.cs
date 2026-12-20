@@ -45,30 +45,39 @@ public partial class FileBuildStep
         StepLogger.Log(getLog());
         foreach (var batch in files.Chunk(batchSize))
         {
-            await Parallel.ForEachAsync(
-                batch,
-                new ParallelOptions
-                {
-                    MaxDegreeOfParallelism = Math.Min(batchSize, Environment.ProcessorCount), CancellationToken = CancellationTokenSource.Token
-                },
-                async (fileInfo, _) =>
-                {
-                    try
+            Exception failure = null;
+            try
+            {
+                await Parallel.ForEachAsync(
+                    batch,
+                    new ParallelOptions
                     {
-                        await process(fileInfo);
-                        StepLogger.LogInline(getLog());
-                    }
-                    catch (OperationCanceledException)
+                        MaxDegreeOfParallelism = Math.Min(batchSize, Environment.ProcessorCount), CancellationToken = CancellationTokenSource.Token
+                    },
+                    async (fileInfo, _) =>
                     {
-                        throw;
+                        try
+                        {
+                            await process(fileInfo);
+                            StepLogger.LogInline(getLog());
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            throw;
+                        }
+                        catch (Exception exception)
+                        {
+                            failure = new Exception($"{error} '{fileInfo}'\n{exception.GetCompleteMessage()}", exception);
+                            await CancellationTokenSource.CancelAsync();
+                            throw failure;
+                        }
                     }
-                    catch (Exception exception)
-                    {
-                        await CancellationTokenSource.CancelAsync();
-                        throw new Exception($"{error} '{fileInfo}'\n{exception.GetCompleteMessage()}", exception);
-                    }
-                }
-            );
+                );
+            }
+            catch (Exception) when (failure is not null)
+            {
+                throw failure;
+            }
 
             StepLogger.LogInline(getLog());
             CancellationTokenSource.Token.ThrowIfCancellationRequested();

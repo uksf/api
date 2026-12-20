@@ -42,9 +42,10 @@ public class ProcessCommandTrackerCleanupTests
 
         var pid = await registered.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await cts.CancelAsync();
-        await consumeTask.WaitAsync(TimeSpan.FromSeconds(10));
+        var consume = async () => await consumeTask.WaitAsync(TimeSpan.FromSeconds(10));
 
-        lines.Should().Contain(x => x.Type == ProcessOutputType.ProcessCancelled);
+        await consume.Should().ThrowAsync<OperationCanceledException>();
+        lines.Should().NotContain(x => x.Type == ProcessOutputType.Error);
         mockTracker.Verify(x => x.UnregisterProcess(pid), Times.Once);
     }
 }
