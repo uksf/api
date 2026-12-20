@@ -27,17 +27,6 @@ public sealed class WindowsFactAttribute : FactAttribute
     }
 }
 
-public sealed class LinuxFactAttribute : FactAttribute
-{
-    public LinuxFactAttribute()
-    {
-        if (!OperatingSystem.IsLinux())
-        {
-            Skip = "Uses Linux path fixtures";
-        }
-    }
-}
-
 public sealed class WindowsTheoryAttribute : TheoryAttribute
 {
     public WindowsTheoryAttribute()

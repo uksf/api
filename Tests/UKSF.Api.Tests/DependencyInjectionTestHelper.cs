@@ -4,7 +4,7 @@ using System.Linq;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace UKSF.Api.Tests.Common;
+namespace UKSF.Api.Tests;
 
 public class DependencyInjectionTestHelper : IServiceProvider
 {

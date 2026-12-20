@@ -18,6 +18,7 @@ using Microsoft.Extensions.Options;
 using Moq;
 using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.Tests.Common;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Services;
@@ -36,8 +37,8 @@ public sealed class GameServersKillAllHttpTests : IAsyncLifetime
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.AddAuthentication(RoleHeaderHandler.Scheme)
-               .AddScheme<AuthenticationSchemeOptions, RoleHeaderHandler>(RoleHeaderHandler.Scheme, _ => { });
+        builder.Services.AddAuthentication(RoleHeaderHandler.SchemeName)
+               .AddScheme<AuthenticationSchemeOptions, RoleHeaderHandler>(RoleHeaderHandler.SchemeName, _ => { });
         builder.Services.AddAuthorization();
         builder.Services.AddSingleton(_processManager.Object);
         builder.Services.AddSingleton(Mock.Of<IGameServersService>());
@@ -99,19 +100,5 @@ public sealed class GameServersKillAllHttpTests : IAsyncLifetime
     {
         _client.Dispose();
         await _app.DisposeAsync();
-    }
-
-    private sealed class RoleHeaderHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
-        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
-    {
-        public const string Scheme = "RoleHeader";
-        public const string Header = "Test-Roles";
-
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-        {
-            var roles = Request.Headers[Header].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries);
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "tester"), .. roles.Select(role => new Claim(ClaimTypes.Role, role))], Scheme);
-            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme)));
-        }
     }
 }

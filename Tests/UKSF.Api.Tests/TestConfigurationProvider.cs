@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Configuration;
 
-namespace UKSF.Api.Tests.Common;
+namespace UKSF.Api.Tests;
 
 public static class TestConfigurationProvider
 {

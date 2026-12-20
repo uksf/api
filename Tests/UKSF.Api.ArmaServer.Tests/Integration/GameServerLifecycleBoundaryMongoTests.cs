@@ -16,6 +16,7 @@ using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Tests.Controllers;
+using UKSF.Api.Tests.Common;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Services;
 using Xunit;
@@ -74,11 +75,8 @@ public sealed class GameServerLifecycleBoundaryMongoTests : GameServerLifecycleR
     {
         var builder = WebApplication.CreateBuilder();
         builder.WebHost.UseTestServer();
-        builder.Services.AddAuthentication(GameServerLifecycleHttpTests.RoleHeaderHandler.Scheme)
-               .AddScheme<AuthenticationSchemeOptions, GameServerLifecycleHttpTests.RoleHeaderHandler>(
-                   GameServerLifecycleHttpTests.RoleHeaderHandler.Scheme,
-                   _ => { }
-               );
+        builder.Services.AddAuthentication(RoleHeaderHandler.SchemeName)
+               .AddScheme<AuthenticationSchemeOptions, RoleHeaderHandler>(RoleHeaderHandler.SchemeName, _ => { });
         builder.Services.AddAuthorization();
         var servers = new Mock<IGameServersService>();
         servers.Setup(x => x.GetServers()).Returns(() => harness.Context.Get().ToList());
@@ -106,7 +104,7 @@ public sealed class GameServerLifecycleBoundaryMongoTests : GameServerLifecycleR
     private static async Task<string> Send(HttpClient client, HttpMethod method, string path, string role)
     {
         var request = new HttpRequestMessage(method, path);
-        request.Headers.Add(GameServerLifecycleHttpTests.RoleHeaderHandler.Header, role);
+        request.Headers.Add(RoleHeaderHandler.Header, role);
         if (method == HttpMethod.Post)
         {
             request.Content = new StringContent("{}", Encoding.UTF8, "application/json");

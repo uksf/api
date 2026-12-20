@@ -1,6 +1,7 @@
 using System.Collections.Generic;
+using UKSF.Api.Tests.Common;
 
-namespace UKSF.Api.Tests.Common;
+namespace UKSF.Api.Core.Tests.Common;
 
 public class DomainTestComplexModel : DomainTestModel
 {

@@ -150,9 +150,10 @@ public class LoaServiceTests
 
         _mockLoaDataService.Setup(x => x.Get(It.IsAny<Func<DomainLoa, bool>>())).Returns<Func<DomainLoa, bool>>(pred => mockCollection.Where(pred).ToList());
 
-        var act = () => _loaService.Add(request, "recipient1", "reason");
+        var id = await _loaService.Add(request, "recipient1", "reason");
 
-        await act.Should().NotThrowAsync();
+        id.Should().NotBeNullOrEmpty();
+        _mockLoaDataService.Verify(x => x.Add(It.Is<DomainLoa>(loa => loa.Recipient == "recipient1" && loa.Reason == "reason")), Times.Once);
     }
 
     [Fact]
@@ -177,9 +178,10 @@ public class LoaServiceTests
 
         _mockLoaDataService.Setup(x => x.Get(It.IsAny<Func<DomainLoa, bool>>())).Returns<Func<DomainLoa, bool>>(pred => mockCollection.Where(pred).ToList());
 
-        var act = () => _loaService.Add(request, "recipient1", "reason");
+        var id = await _loaService.Add(request, "recipient1", "reason");
 
-        await act.Should().NotThrowAsync();
+        id.Should().NotBeNullOrEmpty();
+        _mockLoaDataService.Verify(x => x.Add(It.Is<DomainLoa>(loa => loa.Recipient == "recipient1" && loa.Start == request.Start)), Times.Once);
     }
 
     [Fact]
