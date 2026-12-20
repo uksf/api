@@ -10,6 +10,7 @@ using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Models.Request;
 using UKSF.Api.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.Tests.Services;
@@ -182,19 +183,17 @@ public class LoaServiceTests
     }
 
     [Fact]
-    public async Task SetLoaState_calls_update_with_correct_id()
+    public async Task SetLoaState_calls_update_with_correct_id_and_state()
     {
+        UpdateDefinition<DomainLoa> capturedUpdate = null;
+        _mockLoaDataService.Setup(x => x.Update("loa-id-123", It.IsAny<UpdateDefinition<DomainLoa>>()))
+                           .Callback<string, UpdateDefinition<DomainLoa>>((_, update) => capturedUpdate = update)
+                           .Returns(Task.CompletedTask);
+
         await _loaService.SetLoaState("loa-id-123", LoaReviewState.Approved);
 
-        _mockLoaDataService.Verify(x => x.Update("loa-id-123", It.IsAny<UpdateDefinition<DomainLoa>>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task SetLoaState_updates_state()
-    {
-        await _loaService.SetLoaState("loa-id-123", LoaReviewState.Rejected);
-
-        _mockLoaDataService.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainLoa>>()), Times.Once);
+        capturedUpdate.Should().NotBeNull();
+        capturedUpdate.RenderUpdate().Should().BeEquivalentTo(Builders<DomainLoa>.Update.Set(x => x.State, LoaReviewState.Approved).RenderUpdate());
     }
 
     [Fact]

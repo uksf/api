@@ -31,17 +31,24 @@ public class PerformanceServiceTests
     public async Task HandlePerformanceEvent_ShouldAppendServerFpsSamples()
     {
         var session = new MissionSession { SessionId = "session-1", MissionStarted = DateTime.UtcNow.AddMinutes(-5) };
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>())).Returns(session);
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns(session);
+        UpdateDefinition<MissionSession> captured = null;
+        _mockSessionsContext.Setup(x => x.Update(session.Id, It.IsAny<UpdateDefinition<MissionSession>>()))
+                            .Callback<string, UpdateDefinition<MissionSession>>((_, def) => captured = def)
+                            .Returns(Task.CompletedTask);
 
         await _subject.HandlePerformanceEventAsync("session-1", [48, 49, 47], [], []);
 
-        _mockSessionsContext.Verify(x => x.Update(session.Id, It.IsAny<UpdateDefinition<MissionSession>>()), Times.Once);
+        var json = captured.RenderUpdate().ToJson();
+        json.Should().Contain(Builders<MissionSession>.Update.PushEach(x => x.ServerFps, [48, 49, 47]).RenderUpdate().ToJson());
     }
 
     [Fact]
     public async Task HandlePerformanceEvent_WhenSessionNotFound_ShouldDoNothing()
     {
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>())).Returns((MissionSession)null);
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns((MissionSession)null);
 
         await _subject.HandlePerformanceEventAsync("nonexistent", [48], [], []);
 
@@ -57,13 +64,19 @@ public class PerformanceServiceTests
             MissionStarted = DateTime.UtcNow.AddMinutes(-5),
             HeadlessClientPerformance = [new HeadlessClientPerformance { Name = "HC1", Fps = [45, 46] }]
         };
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>())).Returns(session);
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns(session);
+        UpdateDefinition<MissionSession> captured = null;
+        _mockSessionsContext.Setup(x => x.Update(session.Id, It.IsAny<UpdateDefinition<MissionSession>>()))
+                            .Callback<string, UpdateDefinition<MissionSession>>((_, def) => captured = def)
+                            .Returns(Task.CompletedTask);
 
         var headlessClients = new List<HeadlessClientPerformance> { new() { Name = "HC1", Fps = [47, 48] } };
 
         await _subject.HandlePerformanceEventAsync("session-1", [50], headlessClients, []);
 
-        _mockSessionsContext.Verify(x => x.Update(session.Id, It.IsAny<UpdateDefinition<MissionSession>>()), Times.Once);
+        var expected = Builders<MissionSession>.Update.PushEach(x => x.HeadlessClientPerformance[0].Fps, [47, 48]).RenderUpdate();
+        captured.RenderUpdate().Should().BeEquivalentTo(expected);
     }
 
     [Fact]
@@ -75,13 +88,23 @@ public class PerformanceServiceTests
             MissionStarted = DateTime.UtcNow.AddMinutes(-5),
             HeadlessClientPerformance = []
         };
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>())).Returns(session);
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns(session);
+        var captured = new List<UpdateDefinition<MissionSession>>();
+        _mockSessionsContext.Setup(x => x.Update(session.Id, It.IsAny<UpdateDefinition<MissionSession>>()))
+                            .Callback<string, UpdateDefinition<MissionSession>>((_, def) => captured.Add(def))
+                            .Returns(Task.CompletedTask);
 
         var headlessClients = new List<HeadlessClientPerformance> { new() { Name = "HC1", Fps = [49, 50] } };
 
         await _subject.HandlePerformanceEventAsync("session-1", [50], headlessClients, []);
 
-        _mockSessionsContext.Verify(x => x.Update(session.Id, It.IsAny<UpdateDefinition<MissionSession>>()), Times.Exactly(2));
+        captured.Should().HaveCount(2);
+        captured[0]
+            .RenderUpdate()
+            .Should()
+            .BeEquivalentTo(Builders<MissionSession>.Update.PushEach(x => x.HeadlessClientPerformance, headlessClients).RenderUpdate());
+        captured[1].RenderUpdate().ToJson().Should().Contain("49").And.Contain("50");
     }
 
     [Fact]
@@ -93,7 +116,8 @@ public class PerformanceServiceTests
             MissionStarted = DateTime.UtcNow.AddMinutes(-5),
             PlayerPerformance = [new PlayerPerformance { Uid = "EXISTING", Fps = [60, 61] }]
         };
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>())).Returns(session);
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns(session);
 
         var capturedUpdates = new List<BsonValue>();
         var renderArgs = new RenderArgs<MissionSession>(BsonSerializer.SerializerRegistry.GetSerializer<MissionSession>(), BsonSerializer.SerializerRegistry);
@@ -121,11 +145,17 @@ public class PerformanceServiceTests
             MissionStarted = DateTime.UtcNow.AddMinutes(-5),
             PlayerPerformance = [new PlayerPerformance { Uid = "player1", Fps = [40, 45] }]
         };
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>())).Returns(session);
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns(session);
+        var captured = new List<UpdateDefinition<MissionSession>>();
+        _mockSessionsContext.Setup(x => x.Update(session.Id, It.IsAny<UpdateDefinition<MissionSession>>()))
+                            .Callback<string, UpdateDefinition<MissionSession>>((_, def) => captured.Add(def))
+                            .Returns(Task.CompletedTask);
 
         await _subject.HandlePerformanceEventAsync("session-1", [50], [], []);
 
-        _mockSessionsContext.Verify(x => x.Update(session.Id, It.IsAny<UpdateDefinition<MissionSession>>()), Times.Exactly(2));
+        captured.Should().HaveCount(2);
+        captured[1].RenderUpdate().Should().BeEquivalentTo(Builders<MissionSession>.Update.Push(x => x.PlayerPerformance[0].Fps, -5).RenderUpdate());
     }
 
     [Fact]
@@ -133,7 +163,8 @@ public class PerformanceServiceTests
     {
         var fpsSamples = Enumerable.Range(1, 100).Select(i => i).ToList();
         var session = new MissionSession { SessionId = "session-1", PlayerPerformance = [new PlayerPerformance { Uid = "player1", Fps = fpsSamples }] };
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>())).Returns(session);
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns(session);
 
         var expectedUpdate = Builders<PlayerMissionStats>.Update.SetOnInsert(x => x.MissionSessionId, "session-1")
                                                          .SetOnInsert(x => x.PlayerUid, "player1")
@@ -166,7 +197,8 @@ public class PerformanceServiceTests
             55
         };
         var session = new MissionSession { SessionId = "session-1", PlayerPerformance = [new PlayerPerformance { Uid = "player1", Fps = fps }] };
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>())).Returns(session);
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns(session);
 
         var expectedUpdate = Builders<PlayerMissionStats>.Update.SetOnInsert(x => x.MissionSessionId, "session-1")
                                                          .SetOnInsert(x => x.PlayerUid, "player1")
@@ -197,7 +229,8 @@ public class PerformanceServiceTests
             60
         };
         var session = new MissionSession { SessionId = "session-1", PlayerPerformance = [new PlayerPerformance { Uid = "player1", Fps = fps }] };
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>())).Returns(session);
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns(session);
 
         var expectedUpdate = Builders<PlayerMissionStats>.Update.SetOnInsert(x => x.MissionSessionId, "session-1")
                                                          .SetOnInsert(x => x.PlayerUid, "player1")
@@ -229,7 +262,8 @@ public class PerformanceServiceTests
             55
         };
         var session = new MissionSession { SessionId = "session-1", PlayerPerformance = [new PlayerPerformance { Uid = "player1", Fps = fps }] };
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>())).Returns(session);
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns(session);
 
         await _subject.ComputeFinalFpsStatsAsync("session-1");
 
