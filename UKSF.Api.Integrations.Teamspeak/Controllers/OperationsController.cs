@@ -29,29 +29,19 @@ public class OperationsController : ControllerBase
         return new TeamspeakReportsDataset { AcreData = acreData, Data = data };
     }
 
-    private static int[] GetReportData(IReadOnlyCollection<TeamspeakServerSnapshot> serverSnapshots, DateTime day, bool acre)
+    internal static int[] GetReportData(IReadOnlyCollection<TeamspeakServerSnapshot> serverSnapshots, DateTime day, bool acre)
     {
         List<int> dataset = [];
         for (var i = 0; i < 48; i++)
         {
-            var startdate = DateTime.UtcNow.Date.AddMinutes(30 * i);
-            var enddate = DateTime.UtcNow.Date.AddMinutes(30 * (i + 1));
-            try
+            var slotStart = day.AddMinutes(30 * i);
+            var slotEnd = day.AddMinutes(30 * (i + 1));
+            var serverSnapshot = serverSnapshots.FirstOrDefault(x => x.Timestamp >= slotStart && x.Timestamp < slotEnd);
+            if (serverSnapshot?.Users is not null)
             {
-                var serverSnapshot = serverSnapshots.FirstOrDefault(x => x.Timestamp.TimeOfDay > startdate.TimeOfDay &&
-                                                                         x.Timestamp.TimeOfDay < enddate.TimeOfDay &&
-                                                                         x.Timestamp.Date == day
-                );
-                if (serverSnapshot?.Users is not null)
-                {
-                    dataset.Add(acre ? serverSnapshot.Users.Count(x => x.ChannelName == "ACRE") : serverSnapshot.Users.Count);
-                }
-                else
-                {
-                    dataset.Add(0);
-                }
+                dataset.Add(acre ? serverSnapshot.Users.Count(x => x.ChannelName == "ACRE") : serverSnapshot.Users.Count);
             }
-            catch (InvalidOperationException)
+            else
             {
                 dataset.Add(0);
             }

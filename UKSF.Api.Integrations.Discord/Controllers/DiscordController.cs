@@ -13,7 +13,7 @@ public class DiscordController(IDiscordMembersService discordMembersService, IDi
     public async Task<string> GetRoles()
     {
         var roles = await discordMembersService.GetRoles();
-        return roles.OrderBy(x => x.Name).Select(x => $"{x.Name}: {x.Id}").Aggregate((x, y) => $"{x}\n{y}");
+        return string.Join("\n", roles.OrderBy(x => x.Name).Select(x => $"{x.Name}: {x.Id}"));
     }
 
     [HttpGet("updateuserroles")]
