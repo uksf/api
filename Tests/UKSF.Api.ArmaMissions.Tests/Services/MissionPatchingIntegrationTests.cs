@@ -11,11 +11,48 @@ using Xunit;
 
 namespace UKSF.Api.ArmaMissions.Tests.Services;
 
-public class MissionPatchingIntegrationTests : IDisposable
+public partial class MissionPatchingIntegrationTests : IDisposable
 {
     private readonly MissionPatchingFixture _fixture = new();
 
     public void Dispose() => _fixture.Dispose();
+
+    private static void AssertCallsignInSqm(List<string> sqmLines, string callsign)
+    {
+        sqmLines.Should().Contain(l => l.Contains($"value=\"{callsign}\""), $"expected callsign '{callsign}' in SQM");
+    }
+
+    private static int CountPlayable(List<string> sqmLines)
+    {
+        return sqmLines.Count(l => l.Trim().Replace(" ", "").Contains("isPlayable=1"));
+    }
+
+    private static int CountOccurrences(List<string> lines, string text)
+    {
+        return lines.Count(l => l.Contains(text));
+    }
+
+    private static void AssertSequentialItemIndices(List<string> sqmLines)
+    {
+        var entitiesIndex = sqmLines.FindIndex(l => l.Trim() == "class Entities");
+        if (entitiesIndex == -1) return;
+
+        var itemsCountLine = sqmLines.Skip(entitiesIndex).FirstOrDefault(l => l.Trim().StartsWith("items"));
+        if (itemsCountLine == null) return;
+
+        var countStr = itemsCountLine.Split('=')[1].Replace(";", "").Trim();
+        if (!int.TryParse(countStr, out var expectedCount)) return;
+
+        var itemLines = sqmLines.Skip(entitiesIndex)
+                                .Where(l => l.Trim().StartsWith("class Item") && !l.Trim().StartsWith("class ItemIDProvider"))
+                                .Select(l => l.Trim())
+                                .ToList();
+
+        for (var i = 0; i < expectedCount; i++)
+        {
+            itemLines.Should().Contain($"class Item{i}", $"expected Item{i} in sequential indices");
+        }
+    }
 
     [Fact]
     public async Task StandardMission_PatchesCorrectly()
@@ -237,75 +274,5 @@ public class MissionPatchingIntegrationTests : IDisposable
 
         var descLines = _fixture.ReadCapturedFile("description.ext");
         descLines.Should().NotContain(l => l.Contains("__EXEC"));
-    }
-
-    [Fact]
-    public async Task RealMission_FullPatchingSucceeds()
-    {
-        _fixture.SetupMission("RealMission");
-
-        var result = await _fixture.Patch();
-
-        result.Success.Should().BeTrue();
-
-        var sqmLines = _fixture.ReadCapturedFile("mission.sqm");
-
-        sqmLines.Should().Contain(l => l.Contains("O_Soldier_F"));
-        sqmLines.Should().Contain(l => l.Contains("ModuleEndMission_F"));
-        sqmLines.Should().Contain(l => l.Contains("Land_CampingTable_F"));
-
-        AssertCallsignInSqm(sqmLines, "Kestrel");
-        AssertCallsignInSqm(sqmLines, "JSFAW");
-
-        CountOccurrences(sqmLines, "ModuleCurator_F").Should().Be(8);
-
-        var playableCount = CountPlayable(sqmLines);
-        result.PlayerCount.Should().Be(playableCount);
-
-        result.Reports.Should().Contain(r => r.Title.Contains("onLoadName"));
-        result.Reports.Should().Contain(r => r.Title.Contains("onLoadMission"));
-        result.Reports.Should().Contain(r => r.Title.Contains("overviewText"));
-
-        var descLines = _fixture.ReadCapturedFile("description.ext");
-        descLines.Should().Contain(l => l.Contains("allowProfileGlasses"));
-
-        AssertSequentialItemIndices(sqmLines);
-    }
-
-    private static void AssertCallsignInSqm(List<string> sqmLines, string callsign)
-    {
-        sqmLines.Should().Contain(l => l.Contains($"value=\"{callsign}\""), $"expected callsign '{callsign}' in SQM");
-    }
-
-    private static int CountPlayable(List<string> sqmLines)
-    {
-        return sqmLines.Count(l => l.Trim().Replace(" ", "").Contains("isPlayable=1"));
-    }
-
-    private static int CountOccurrences(List<string> lines, string text)
-    {
-        return lines.Count(l => l.Contains(text));
-    }
-
-    private static void AssertSequentialItemIndices(List<string> sqmLines)
-    {
-        var entitiesIndex = sqmLines.FindIndex(l => l.Trim() == "class Entities");
-        if (entitiesIndex == -1) return;
-
-        var itemsCountLine = sqmLines.Skip(entitiesIndex).FirstOrDefault(l => l.Trim().StartsWith("items"));
-        if (itemsCountLine == null) return;
-
-        var countStr = itemsCountLine.Split('=')[1].Replace(";", "").Trim();
-        if (!int.TryParse(countStr, out var expectedCount)) return;
-
-        var itemLines = sqmLines.Skip(entitiesIndex)
-                                .Where(l => l.Trim().StartsWith("class Item") && !l.Trim().StartsWith("class ItemIDProvider"))
-                                .Select(l => l.Trim())
-                                .ToList();
-
-        for (var i = 0; i < expectedCount; i++)
-        {
-            itemLines.Should().Contain($"class Item{i}", $"expected Item{i} in sequential indices");
-        }
     }
 }

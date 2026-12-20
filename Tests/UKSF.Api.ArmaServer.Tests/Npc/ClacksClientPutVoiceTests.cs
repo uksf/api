@@ -21,7 +21,6 @@ public class ClacksClientPutVoiceTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Captured = request;
-            // Buffer the content so it survives disposal of the request body.
             if (request.Content is not null) await request.Content.LoadIntoBufferAsync();
             return new HttpResponseMessage(status);
         }
