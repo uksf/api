@@ -98,6 +98,29 @@ public class ArmaClassifierTests
     }
 
     [Fact]
+    public void Managed_process_matches_by_boot_id_and_start_ticks_before_wall_clock_tolerance()
+    {
+        var drifted = new RawProcess(10, "rvMain", 'S', 0, Boot.AddSeconds(5), 0, ["/srv/uksf/arma/release/arma3server_x64"], "", [], "boot-1", 42);
+        var differentTicks = new RawProcess(11, "rvMain", 'S', 0, Boot.AddSeconds(1), 0, ["/srv/uksf/arma/release/arma3server_x64"], "", [], "boot-1", 99);
+        var differentBoot = new RawProcess(12, "rvMain", 'S', 0, Boot.AddSeconds(1), 0, ["/srv/uksf/arma/release/arma3server_x64"], "", [], "boot-2", 42);
+        var managed = new ManagedServer(
+            "abc",
+            "Main",
+            new TrackedProcess(10, Boot.AddSeconds(1), "boot-1", 42),
+            [
+                new TrackedProcess(11, Boot.AddSeconds(1), "boot-1", 42),
+                new TrackedProcess(12, Boot.AddSeconds(1), "boot-1", 42)
+            ],
+            0,
+            "running"
+        );
+
+        var instances = new ArmaClassifier().Classify([drifted, differentTicks, differentBoot], [managed]);
+
+        instances.Select(instance => (instance.Process.Pid, instance.Managed)).Should().Equal((11, false), (12, false), (10, true));
+    }
+
+    [Fact]
     public void Only_processes_whose_executable_starts_with_arma3server_count()
     {
         ArmaClassifier.IsArma(Arma(1, 1)).Should().BeTrue();

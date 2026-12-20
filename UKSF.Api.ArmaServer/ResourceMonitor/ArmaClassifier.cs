@@ -112,8 +112,23 @@ public class ArmaClassifier
         return null;
     }
 
-    private static bool Same(TrackedProcess tracked, RawProcess process) =>
-        tracked is not null && tracked.ProcessId == process.Pid && (tracked.StartedAt - process.Started).Duration() < TimeSpan.FromMilliseconds(20);
+    private static bool Same(TrackedProcess tracked, RawProcess process)
+    {
+        if (tracked is null || tracked.ProcessId != process.Pid)
+        {
+            return false;
+        }
+
+        if (tracked.BootId is { Length: > 0 } trackedBoot &&
+            tracked.StartTicks is { } trackedTicks &&
+            process.BootId is { Length: > 0 } processBoot &&
+            process.StartTicks is { } processTicks)
+        {
+            return trackedBoot == processBoot && trackedTicks == processTicks;
+        }
+
+        return (tracked.StartedAt - process.Started).Duration() < TimeSpan.FromMilliseconds(20);
+    }
 
     private static (string RunKey, string Name) UntrackedIdentity(RawProcess process)
     {

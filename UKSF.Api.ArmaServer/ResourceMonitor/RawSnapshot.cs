@@ -31,7 +31,9 @@ public record RawProcess(
     long RssBytes,
     IReadOnlyList<string> Argv,
     string Cgroup,
-    IReadOnlyList<RawThread> Threads
+    IReadOnlyList<RawThread> Threads,
+    string BootId = null,
+    long? StartTicks = null
 )
 {
     public string Key => $"{Pid}:{Started.Ticks}";
