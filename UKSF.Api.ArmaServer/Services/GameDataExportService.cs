@@ -65,9 +65,9 @@ public class GameDataExportService : IGameDataExportService
     {
         var runId = Guid.NewGuid().ToString();
         var run = new SyntheticRun(runId, _gate, _processUtilities, _logger, _pollMs, "Game data export");
+        GameDataExportLaunchResult launch = null;
         try
         {
-            GameDataExportLaunchResult launch = null;
             var admission = run.Begin(unit =>
                 {
                     launch = _launcher.Launch(runId, modpackVersion, unit);
@@ -106,7 +106,15 @@ public class GameDataExportService : IGameDataExportService
         }
         catch
         {
-            _ = run.EndAsync();
+            if (launch is null)
+            {
+                _gate.Release(runId);
+            }
+            else
+            {
+                _ = run.EndAsync();
+            }
+
             throw;
         }
     }

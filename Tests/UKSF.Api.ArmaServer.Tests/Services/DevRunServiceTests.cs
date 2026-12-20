@@ -106,6 +106,22 @@ public partial class DevRunServiceTests : IDisposable
     }
 
     [Fact]
+    public void Trigger_BadModPaths_ReleasesTheSlotOnTheCallingThread()
+    {
+        var testThread = Environment.CurrentManagedThreadId;
+        int? releaseThread = null;
+        _gate.Setup(x => x.Release(It.IsAny<string>())).Callback(() => releaseThread = Environment.CurrentManagedThreadId);
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
+                 .Throws(new InvalidModPathException(["/missing/mod"]));
+
+        var sut = BuildService();
+        var result = sut.Trigger("diag_log 1;", ["/missing/mod"], null);
+
+        result.Outcome.Should().Be(DevRunTriggerOutcome.BadModPaths);
+        releaseThread.Should().Be(testThread);
+    }
+
+    [Fact]
     public void Trigger_persists_initial_record_then_launches()
     {
         _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
