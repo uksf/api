@@ -48,8 +48,14 @@ public static partial class OwnedProcesses
         }
 
         var process = processUtilities.FindProcessById(tracked.ProcessId);
-        if (process is null || Probe(tracked) != OwnedProcessState.Matches)
+        if (process is null)
         {
+            return null;
+        }
+
+        if (Probe(tracked) != OwnedProcessState.Matches)
+        {
+            process.Dispose();
             return null;
         }
 

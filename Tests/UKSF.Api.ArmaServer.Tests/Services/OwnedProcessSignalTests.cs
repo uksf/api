@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using FluentAssertions;
+using Moq;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core.Processes;
 using Xunit;
@@ -35,6 +36,41 @@ public sealed class OwnedProcessSignalTests : IDisposable
         _parent.WaitForExit(TimeSpan.FromSeconds(10)).Should().BeTrue();
         _child.Refresh();
         _child.HasExited.Should().BeFalse();
+        signalled!.Dispose();
+    }
+
+    [Fact]
+    public void KillOwned_DisposesProcessWhenSecondProbeFails()
+    {
+        var tracked = TestProcess.Of(_parent);
+        var process = new Process();
+        var disposed = false;
+        process.Disposed += (_, _) => disposed = true;
+        var probes = 0;
+        var previousReader = OwnedProcesses.SightingReader.Value;
+        OwnedProcesses.SightingReader.Value = pid =>
+        {
+            if (pid != tracked.ProcessId) return new ProcessSighting(ProcessSight.Absent);
+            return ++probes == 1
+                ? new ProcessSighting(ProcessSight.Present, tracked.StartedAt, tracked.BootId, tracked.StartTicks)
+                : new ProcessSighting(ProcessSight.Absent);
+        };
+        try
+        {
+            var utilities = new Mock<IProcessUtilities>();
+            utilities.Setup(x => x.FindProcessById(tracked.ProcessId)).Returns(process);
+
+            var result = utilities.Object.KillOwned(tracked);
+
+            result.Should().BeNull();
+            disposed.Should().BeTrue();
+            utilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
+        }
+        finally
+        {
+            OwnedProcesses.SightingReader.Value = previousReader;
+            process.Dispose();
+        }
     }
 
     public void Dispose()

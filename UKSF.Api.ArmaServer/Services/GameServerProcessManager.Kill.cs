@@ -131,7 +131,8 @@ public partial class GameServerProcessManager
     {
         try
         {
-            if (processUtilities.KillOwned(tracked) is not { } process)
+            using var process = processUtilities.KillOwned(tracked);
+            if (process is null)
             {
                 return false;
             }
