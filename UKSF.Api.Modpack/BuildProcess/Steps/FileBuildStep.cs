@@ -1,9 +1,8 @@
 using Humanizer;
-using UKSF.Api.Core.Extensions;
 
 namespace UKSF.Api.Modpack.BuildProcess.Steps;
 
-public class FileBuildStep : BuildStep
+public partial class FileBuildStep : BuildStep
 {
     private const double FileCopyTaskSizeThreshold = 5_000_000_000;
     private const double FileCopyTaskCountThreshold = 50;
@@ -160,79 +159,6 @@ public class FileBuildStep : BuildStep
                 subDirectory.Delete(false);
             }
         }
-    }
-
-    internal async Task ParallelProcessFiles(IEnumerable<FileInfo> files, int taskLimit, Func<FileInfo, Task> process, Func<string> getLog, string error)
-    {
-        using SemaphoreSlim taskLimiter = new(taskLimit);
-        var tasks = files.Select(file => Task.Run(
-                                     async () =>
-                                     {
-                                         CancellationTokenSource.Token.ThrowIfCancellationRequested();
-                                         await taskLimiter.WaitAsync(CancellationTokenSource.Token);
-
-                                         try
-                                         {
-                                             CancellationTokenSource.Token.ThrowIfCancellationRequested();
-                                             await process(file);
-                                             StepLogger.LogInline(getLog());
-                                         }
-                                         catch (OperationCanceledException)
-                                         {
-                                             throw;
-                                         }
-                                         catch (Exception exception)
-                                         {
-                                             throw new Exception($"{error} '{file}'\n{exception.GetCompleteMessage()}", exception);
-                                         }
-                                         finally
-                                         {
-                                             taskLimiter.Release();
-                                         }
-                                     },
-                                     CancellationTokenSource.Token
-                                 )
-        );
-
-        StepLogger.Log(getLog());
-        await Task.WhenAll(tasks);
-    }
-
-    internal async Task BatchProcessFiles(IEnumerable<FileInfo> files, int batchSize, Func<FileInfo, Task> process, Func<string> getLog, string error)
-    {
-        StepLogger.Log(getLog());
-        foreach (var batch in files.Chunk(batchSize))
-        {
-            await Parallel.ForEachAsync(
-                batch,
-                new ParallelOptions
-                {
-                    MaxDegreeOfParallelism = Math.Min(batchSize, Environment.ProcessorCount), CancellationToken = CancellationTokenSource.Token
-                },
-                async (fileInfo, _) =>
-                {
-                    try
-                    {
-                        await process(fileInfo);
-                        StepLogger.LogInline(getLog());
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        throw;
-                    }
-                    catch (Exception exception)
-                    {
-                        await CancellationTokenSource.CancelAsync();
-                        throw new Exception($"{error} '{fileInfo}'\n{exception.GetCompleteMessage()}", exception);
-                    }
-                }
-            );
-
-            StepLogger.LogInline(getLog());
-            CancellationTokenSource.Token.ThrowIfCancellationRequested();
-        }
-
-        StepLogger.LogInline(getLog());
     }
 
     private void SimpleCopyFiles(FileSystemInfo source, FileSystemInfo target, IEnumerable<FileInfo> files, bool flatten = false)
