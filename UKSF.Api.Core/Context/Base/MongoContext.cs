@@ -1,6 +1,5 @@
 using System.Linq.Expressions;
 using MongoDB.Driver;
-using MoreLinq;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Models;
 using SortDirection = UKSF.Api.Core.Models.SortDirection;
@@ -100,7 +99,10 @@ public class MongoContext<T> : MongoContextBase<T>, IMongoContext<T> where T : M
     public override async Task UpdateMany(Expression<Func<T, bool>> filterExpression, UpdateDefinition<T> update)
     {
         await base.UpdateMany(filterExpression, update);
-        Get(filterExpression.Compile()).ForEach(x => DataUpdateEvent(x.Id));
+        foreach (var item in Get(filterExpression.Compile()))
+        {
+            DataUpdateEvent(item.Id);
+        }
     }
 
     public override async Task Upsert(Expression<Func<T, bool>> filterExpression, UpdateDefinition<T> update)

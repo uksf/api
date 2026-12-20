@@ -127,7 +127,6 @@ public static class ApiSharedExtensions
         private IServiceCollection AddCommands()
         {
             return services.AddTransient<ISendTemplatedEmailCommand, SendTemplatedEmailCommand>()
-                           .AddTransient<ISendBasicEmailCommand, SendBasicEmailCommand>()
                            .AddTransient<IUpdateApplicationCommand, UpdateApplicationCommand>()
                            .AddTransient<IUpdateAccountTrainingCommandHandler, UpdateAccountTrainingCommandHandler>();
         }
