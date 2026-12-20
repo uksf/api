@@ -41,7 +41,18 @@ public partial class GameServerProcessManager
 
     public Task PushServerUpdateAsync(DomainGameServer server) => PublishServerAsync(server, GetInstanceCount());
 
-    private Task PublishWithKnownCountAsync(DomainGameServer server) => PublishServerAsync(server, ReadInstanceCount().Count);
+    private Task PublishWithKnownCountAsync(DomainGameServer server) => PublishServerAsync(server, KnownInstanceCount());
+
+    private int KnownInstanceCount()
+    {
+        lock (_countLock) return _knownInstanceCount;
+    }
+
+    private void NoteInstancesRemoved(int removed)
+    {
+        if (removed <= 0) return;
+        lock (_countLock) _knownInstanceCount = Math.Max(0, _knownInstanceCount - removed);
+    }
 
     internal static void PopulateServerView(DomainGameServer server, IRptLogService rptLogService, IMissionFileAoService missionFileAoService)
     {

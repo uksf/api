@@ -181,8 +181,10 @@ public partial class GameServerProcessManager
             return;
         }
 
+        var removed = gameServer.HeadlessClients.Count - alive.Count;
         gameServer.HeadlessClients = alive;
         await gameServersContext.Update(gameServer.Id, GameServerUpdates.HeadlessClients(alive));
+        NoteInstancesRemoved(removed);
         await PublishWithKnownCountAsync(gameServer);
     }
 
@@ -207,7 +209,9 @@ public partial class GameServerProcessManager
 
     private async Task HandleProcessGone(DomainGameServer server)
     {
+        var removed = server.ProcessId is null ? 0 : 1;
         await ResetServerToDeadAsync(server);
+        NoteInstancesRemoved(removed);
         await PublishWithKnownCountAsync(server);
         logger.LogInfo($"Process monitor detected server '{server.Name}' is offline");
     }
