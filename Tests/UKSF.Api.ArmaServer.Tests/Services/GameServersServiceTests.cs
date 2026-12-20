@@ -95,6 +95,38 @@ public class GameServersServiceTests
     }
 
     [Fact]
+    public async Task DeleteServerAsync_WhenServerMissing_ThrowsBadRequest()
+    {
+        var act = () => _subject.DeleteServerAsync("missing");
+
+        await act.Should().ThrowAsync<UKSF.Api.Core.Exceptions.BadRequestException>();
+    }
+
+    [Fact]
+    public async Task SetServerModsAsync_WhenServerMissing_ThrowsBadRequest()
+    {
+        var act = () => _subject.SetServerModsAsync("missing", new DomainGameServer());
+
+        await act.Should().ThrowAsync<UKSF.Api.Core.Exceptions.BadRequestException>();
+    }
+
+    [Fact]
+    public void GetAvailableMods_WhenServerMissing_ThrowsBadRequest()
+    {
+        var act = () => _subject.GetAvailableMods("missing");
+
+        act.Should().Throw<UKSF.Api.Core.Exceptions.BadRequestException>();
+    }
+
+    [Fact]
+    public void ResetServerMods_WhenServerMissing_ThrowsBadRequest()
+    {
+        var act = () => _subject.ResetServerMods("missing");
+
+        act.Should().Throw<UKSF.Api.Core.Exceptions.BadRequestException>();
+    }
+
+    [Fact]
     public void GetDisabledState_ShouldReturnVariableValue()
     {
         var variable = new DomainVariableItem { Key = "SERVER_CONTROL_DISABLED", Item = "true" };

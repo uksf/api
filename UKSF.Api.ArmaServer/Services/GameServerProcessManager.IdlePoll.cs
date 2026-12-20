@@ -20,7 +20,7 @@ public partial class GameServerProcessManager
         client.Timeout = TimeSpan.FromSeconds(5);
         try
         {
-            var response = await client.GetAsync($"http://127.0.0.1:{server.ApiPort}/server");
+            using var response = await client.GetAsync($"http://127.0.0.1:{server.ApiPort}/server");
             if (!response.IsSuccessStatusCode)
             {
                 return new IdleRoster(null, $"status poll returned {(int)response.StatusCode}");

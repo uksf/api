@@ -31,21 +31,13 @@ public class GameServersController(
     public GameServersUpdate GetGameServers()
     {
         var servers = gameServersService.GetServers();
-        foreach (var server in servers)
-        {
-            server.LogSources = rptLogService.GetLogSources(server);
-            if (server.Status is not null)
-            {
-                server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
-            }
-        }
-
-        return new GameServersUpdate
-        {
-            Servers = servers,
-            Missions = missionsService.GetActiveMissions(),
-            InstanceCount = processManager.GetInstanceCount()
-        };
+        return GameServerProcessManager.BuildServersUpdate(
+            servers,
+            GameServerProcessManager.CountInstances(servers),
+            rptLogService,
+            missionFileAoService,
+            missionsService
+        );
     }
 
     [HttpPost("{check}")]
@@ -94,7 +86,8 @@ public class GameServersController(
     public async Task<List<ValidationReport>> LaunchServer(string id, [FromBody] LaunchServerRequest launchServerRequest)
     {
         var reports = await gameServerLaunchService.LaunchAsync(id, launchServerRequest.MissionName, httpContextService.GetUserId());
-        logger.LogAudit($"Game server launched '{launchServerRequest.MissionName}' on '{gameServersService.GetServer(id).Name}'");
+        var serverName = gameServersService.GetServer(id)?.Name ?? id;
+        logger.LogAudit($"Game server launched '{launchServerRequest.MissionName}' on '{serverName}'");
         return reports;
     }
 
@@ -102,7 +95,7 @@ public class GameServersController(
     [Authorize]
     public async Task StopServer(string id)
     {
-        var gameServer = gameServersService.GetServer(id);
+        var gameServer = gameServersService.GetServer(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         if (!gameServer.Status.Launching && !gameServer.Status.Running)
         {
             throw new BadRequestException("Server is not running. This shouldn't happen so please contact an admin");
@@ -121,7 +114,7 @@ public class GameServersController(
     [Authorize]
     public async Task KillServer(string id, [FromQuery] bool confirmDataLoss = false)
     {
-        var gameServer = gameServersService.GetServer(id);
+        var gameServer = gameServersService.GetServer(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         if (!gameServer.Status.Launching &&
             !gameServer.Status.Running &&
             gameServer.Status.StopPhase == StopPhase.None &&
@@ -213,6 +206,11 @@ public class GameServersController(
     public IActionResult DownloadLog(string id, [FromQuery] string source)
     {
         var server = gameServersService.GetServer(id);
+        if (server is null)
+        {
+            return NotFound("Server not found");
+        }
+
         var filePath = rptLogService.GetLatestRptFilePath(server, source);
         if (filePath == null)
         {

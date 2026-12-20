@@ -43,35 +43,46 @@ public partial class GameServerProcessManager
 
     private Task PublishWithKnownCountAsync(DomainGameServer server) => PublishServerAsync(server, _knownInstanceCount);
 
-    private async Task PublishServerAsync(DomainGameServer server, int instanceCount)
+    internal static void PopulateServerView(DomainGameServer server, IRptLogService rptLogService, IMissionFileAoService missionFileAoService)
     {
         server.LogSources = rptLogService.GetLogSources(server);
         if (server.Status is not null)
         {
             server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
         }
-
-        await serversHub.Clients.All.ReceiveServerUpdate(new GameServerUpdate { Server = server, InstanceCount = instanceCount });
     }
 
-    public async Task PushAllServersUpdateAsync()
+    internal static GameServersUpdate BuildServersUpdate(
+        List<DomainGameServer> servers,
+        int instanceCount,
+        IRptLogService rptLogService,
+        IMissionFileAoService missionFileAoService,
+        IMissionsService missionsService
+    )
     {
-        var (servers, count) = ReadInstanceCount();
         foreach (var server in servers)
         {
-            server.LogSources = rptLogService.GetLogSources(server);
-            if (server.Status is not null)
-            {
-                server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
-            }
+            PopulateServerView(server, rptLogService, missionFileAoService);
         }
 
-        var update = new GameServersUpdate
+        return new GameServersUpdate
         {
             Servers = servers,
             Missions = missionsService.GetActiveMissions(),
-            InstanceCount = count
+            InstanceCount = instanceCount
         };
-        await serversHub.Clients.All.ReceiveServersUpdate(update);
+    }
+
+    private Task PublishServerAsync(DomainGameServer server, int instanceCount)
+    {
+        PopulateServerView(server, rptLogService, missionFileAoService);
+        return serversHub.Clients.All.ReceiveServerUpdate(new GameServerUpdate { Server = server, InstanceCount = instanceCount });
+    }
+
+    public Task PushAllServersUpdateAsync()
+    {
+        var (servers, count) = ReadInstanceCount();
+        var update = BuildServersUpdate(servers, count, rptLogService, missionFileAoService, missionsService);
+        return serversHub.Clients.All.ReceiveServersUpdate(update);
     }
 }

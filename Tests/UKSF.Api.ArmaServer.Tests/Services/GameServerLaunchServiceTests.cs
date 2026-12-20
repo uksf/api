@@ -23,6 +23,14 @@ public class GameServerLaunchServiceTests
     }
 
     [Fact]
+    public async Task Throws_bad_request_when_server_missing()
+    {
+        var act = () => _service.LaunchAsync("missing", "m.Altis.pbo", "user1");
+
+        await act.Should().ThrowAsync<BadRequestException>();
+    }
+
+    [Fact]
     public async Task Throws_when_server_already_running()
     {
         DomainGameServer server = new() { Id = "s1", Status = new GameServerStatus { Running = true } };
@@ -36,12 +44,24 @@ public class GameServerLaunchServiceTests
     [Fact]
     public async Task Patches_and_launches_on_happy_path()
     {
-        DomainGameServer server = new() { Id = "s1", Port = 2302, Status = new GameServerStatus() };
+        DomainGameServer server = new()
+        {
+            Id = "s1",
+            Port = 2302,
+            Status = new GameServerStatus()
+        };
         _mockServers.Setup(x => x.GetServer("s1")).Returns(server);
         _mockServers.Setup(x => x.GetServers()).Returns([server]);
         _mockHelpers.Setup(x => x.IsMainOpTime()).Returns(false);
         _mockMissions.Setup(x => x.PatchMissionFile("m.Altis.pbo"))
-                     .ReturnsAsync(new MissionPatchingResult { Success = true, PlayerCount = 42, Reports = [] });
+        .ReturnsAsync(
+            new MissionPatchingResult
+            {
+                Success = true,
+                PlayerCount = 42,
+                Reports = []
+            }
+        );
 
         var reports = await _service.LaunchAsync("s1", "m.Altis.pbo", "user1");
 
