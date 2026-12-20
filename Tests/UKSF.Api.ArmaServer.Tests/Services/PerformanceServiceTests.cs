@@ -11,6 +11,7 @@ using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core.Services;
 using UKSF.Api.Tests.Common;
 using Xunit;
 
@@ -20,11 +21,13 @@ public partial class PerformanceServiceTests
 {
     private readonly Mock<IMissionSessionsContext> _mockSessionsContext = new();
     private readonly Mock<IPlayerMissionStatsContext> _mockPlayerStatsContext = new();
+    private readonly Mock<IClock> _mockClock = new();
     private readonly PerformanceService _subject;
 
     public PerformanceServiceTests()
     {
-        _subject = new PerformanceService(_mockSessionsContext.Object, _mockPlayerStatsContext.Object);
+        _mockClock.Setup(x => x.UtcNow()).Returns(new DateTime(2026, 6, 14, 20, 30, 0, DateTimeKind.Utc));
+        _subject = new PerformanceService(_mockSessionsContext.Object, _mockPlayerStatsContext.Object, _mockClock.Object);
     }
 
     [Fact]

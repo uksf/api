@@ -45,6 +45,8 @@ public partial class MissionStatsService(IMissionSessionsContext sessionsContext
                 Mission = mission,
                 Map = map,
                 Server = server,
+                FirstBatchReceived = timestamp,
+                LastBatchReceived = timestamp,
                 MissionStarted = timestamp
             }
         );

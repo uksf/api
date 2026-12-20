@@ -1,6 +1,7 @@
 using MongoDB.Driver;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.ArmaServer.Services;
 
@@ -11,7 +12,7 @@ public interface IPerformanceService
     Task ComputeFinalFpsStatsAsync(string sessionId);
 }
 
-public class PerformanceService(IMissionSessionsContext sessionsContext, IPlayerMissionStatsContext playerStatsContext) : IPerformanceService
+public class PerformanceService(IMissionSessionsContext sessionsContext, IPlayerMissionStatsContext playerStatsContext, IClock clock) : IPerformanceService
 {
     public async Task HandlePerformanceEventAsync(
         string sessionId,
@@ -27,7 +28,7 @@ public class PerformanceService(IMissionSessionsContext sessionsContext, IPlayer
         }
 
         await AddNewRowsInTheirOwnWriteAsync(session, headlessClients, players);
-        await AppendReportedFpsToExistingRowsAsync(session, serverFps, headlessClients, players);
+        await UpdateLastBatchAndReportedFpsAsync(session, serverFps, headlessClients, players);
         await ExtendGapsForAbsentPlayersInTheirOwnWriteAsync(session, players);
     }
 
@@ -46,7 +47,7 @@ public class PerformanceService(IMissionSessionsContext sessionsContext, IPlayer
         }
     }
 
-    private async Task AppendReportedFpsToExistingRowsAsync(
+    private async Task UpdateLastBatchAndReportedFpsAsync(
         MissionSession session,
         List<int> serverFps,
         List<HeadlessClientPerformance> headlessClients,
@@ -54,28 +55,25 @@ public class PerformanceService(IMissionSessionsContext sessionsContext, IPlayer
     )
     {
         var update = Builders<MissionSession>.Update;
-        var pushes = new List<UpdateDefinition<MissionSession>>();
+        var updates = new List<UpdateDefinition<MissionSession>> { update.Set(x => x.LastBatchReceived, clock.UtcNow()) };
         if (serverFps.Count > 0)
         {
-            pushes.Add(update.PushEach(x => x.ServerFps, serverFps));
+            updates.Add(update.PushEach(x => x.ServerFps, serverFps));
         }
 
         foreach (var hc in headlessClients)
         {
             var i = session.HeadlessClientPerformance.FindIndex(h => h.Name == hc.Name);
-            if (i >= 0) pushes.Add(update.PushEach(x => x.HeadlessClientPerformance[i].Fps, hc.Fps));
+            if (i >= 0) updates.Add(update.PushEach(x => x.HeadlessClientPerformance[i].Fps, hc.Fps));
         }
 
         foreach (var player in players)
         {
             var i = session.PlayerPerformance.FindIndex(p => p.Uid == player.Uid);
-            if (i >= 0) pushes.Add(update.PushEach(x => x.PlayerPerformance[i].Fps, player.Fps));
+            if (i >= 0) updates.Add(update.PushEach(x => x.PlayerPerformance[i].Fps, player.Fps));
         }
 
-        if (pushes.Count > 0)
-        {
-            await sessionsContext.Update(session.Id, update.Combine(pushes));
-        }
+        await sessionsContext.Update(session.Id, update.Combine(updates));
     }
 
     private async Task ExtendGapsForAbsentPlayersInTheirOwnWriteAsync(MissionSession session, List<PlayerPerformance> players)

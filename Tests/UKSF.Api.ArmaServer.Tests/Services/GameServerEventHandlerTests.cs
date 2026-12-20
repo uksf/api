@@ -13,6 +13,7 @@ using UKSF.Api.ArmaServer.Npc.Services;
 using UKSF.Api.ArmaServer.Parsing;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
+using UKSF.Api.Core.Services;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
@@ -90,7 +91,7 @@ public class GameServerEventHandlerTests
                            .Returns(session);
         mockPlayerStatsContext.Setup(x => x.GetSingle(It.IsAny<Func<PlayerMissionStats, bool>>())).Returns((PlayerMissionStats)null);
 
-        var realPerformanceService = new PerformanceService(mockSessionsContext.Object, mockPlayerStatsContext.Object);
+        var realPerformanceService = new PerformanceService(mockSessionsContext.Object, mockPlayerStatsContext.Object, new Clock());
 
         var sut = new GameServerEventHandler(
             _mockProcessManager.Object,

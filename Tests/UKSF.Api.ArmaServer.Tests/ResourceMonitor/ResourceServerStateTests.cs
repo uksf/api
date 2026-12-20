@@ -1,8 +1,19 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using FluentAssertions;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using Moq;
+using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.ResourceMonitor;
+using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core;
+using UKSF.Api.Core.Context.Base;
+using UKSF.Api.Core.Events;
+using UKSF.Api.Core.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.ResourceMonitor;
@@ -92,6 +103,37 @@ public class ResourceServerStateTests
         var run = Run(RunKinds.Untracked, Start, Start.AddHours(2));
 
         MissionSpan.NameFor(run, [new MissionSpan("Iron Wake", "Main", Start, Start.AddHours(2))]).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ApplyMissions_names_the_mission_of_a_running_session_that_had_a_performance_event()
+    {
+        using var runner = TestMongo.Start();
+        var database = new MongoClient(runner.ConnectionString).GetDatabase($"resources-{ObjectId.GenerateNewId()}");
+        var sessionsContext = new MissionSessionsContext(new MongoCollectionFactory(database), Mock.Of<IEventBus>());
+        var clock = new Mock<IClock>();
+        var performanceService = new PerformanceService(sessionsContext, Mock.Of<IPlayerMissionStatsContext>(), clock.Object);
+        var missionStatsService = new MissionStatsService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
+        var startedAt = new DateTime(DateTime.UtcNow.AddMinutes(-30).Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+
+        await missionStatsService.HandleMissionStartedAsync("session-1", "co40_op_eagle", "Altis", "Main", startedAt);
+        clock.Setup(x => x.UtcNow()).Returns(startedAt.AddMinutes(20));
+        await performanceService.HandlePerformanceEventAsync("session-1", [50], [], []);
+
+        var run = new ResourceRun
+        {
+            Id = "run",
+            Kind = RunKinds.Op,
+            Start = startedAt,
+            End = null,
+            Instances = ["Main"]
+        };
+        var summary = ResourceRunSummary.PendingFor(run);
+        var state = new ResourceServerState(Mock.Of<IGameServersContext>(), database);
+
+        state.ApplyMissions([run], [summary]);
+
+        summary.Mission.Should().Be("co40_op_eagle");
     }
 
     private static ResourceRun Run(string kind, DateTime start, DateTime end) =>

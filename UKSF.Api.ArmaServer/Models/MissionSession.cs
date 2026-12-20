@@ -30,7 +30,6 @@ public class MissionSession : MongoObject
     public string Server { get; set; }
     public DateTime FirstBatchReceived { get; set; }
     public DateTime LastBatchReceived { get; set; }
-    public int TotalBatchesReceived { get; set; }
 
     public DateTime? MissionStarted { get; set; }
     public DateTime? MissionEnded { get; set; }

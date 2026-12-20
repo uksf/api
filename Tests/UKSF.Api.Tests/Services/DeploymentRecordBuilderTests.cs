@@ -1,7 +1,17 @@
 using System;
+using System.Threading.Tasks;
 using FluentAssertions;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using Moq;
+using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core;
+using UKSF.Api.Core.Context.Base;
+using UKSF.Api.Core.Events;
+using UKSF.Api.Core.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.Tests.Services;
@@ -170,5 +180,27 @@ public class DeploymentRecordBuilderTests
         ];
         var attendance = DeploymentRecordBuilder.Build("player", [], sessions).Attendance;
         attendance.Should().Equal(new AttendanceWeek("2026-03-30", 1), new AttendanceWeek("2026-10-26", 1));
+    }
+
+    [Fact]
+    public async Task Running_session_with_performance_event_returns_non_null_hours()
+    {
+        using var runner = TestMongo.Start();
+        var database = new MongoClient(runner.ConnectionString).GetDatabase($"deployments-{ObjectId.GenerateNewId()}");
+        var sessionsContext = new MissionSessionsContext(new MongoCollectionFactory(database), Mock.Of<IEventBus>());
+        var clock = new Mock<IClock>();
+        var performanceService = new PerformanceService(sessionsContext, Mock.Of<IPlayerMissionStatsContext>(), clock.Object);
+        var missionStatsService = new MissionStatsService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
+        var startedAt = Utc(1, 1, 10);
+
+        await missionStatsService.HandleMissionStartedAsync("session-1", "co40_op_eagle", "Altis", "Main", startedAt);
+        await missionStatsService.HandlePlayerConnectedAsync("session-1", "player", "Player", startedAt);
+        clock.Setup(x => x.UtcNow()).Returns(startedAt.AddMinutes(30));
+        await performanceService.HandlePerformanceEventAsync("session-1", [50], [], []);
+
+        var session = await missionStatsService.GetSessionAsync("session-1");
+        var record = DeploymentRecordBuilder.Build("player", [new PlayerMissionStats()], [session]);
+
+        record.FieldHours.Should().Be(0.5);
     }
 }

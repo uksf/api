@@ -2,12 +2,17 @@ using System;
 using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
+using UKSF.Api.Core.Context.Base;
+using UKSF.Api.Core.Events;
+using UKSF.Api.Core.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
@@ -41,6 +46,8 @@ public class MissionStatsServiceTests
         added.Mission.Should().Be("co40_op_eagle");
         added.Map.Should().Be("Altis");
         added.Server.Should().Be("Main");
+        added.FirstBatchReceived.Should().Be(startedAt);
+        added.LastBatchReceived.Should().Be(startedAt);
         added.MissionStarted.Should().Be(startedAt);
         _mockSessionsContext.Verify(x => x.Add(It.IsAny<MissionSession>()), Times.Once);
     }
@@ -115,33 +122,28 @@ public class MissionStatsServiceTests
     }
 
     [Fact]
-    public async Task FinaliseKilledSessionAsync_ShouldSetMissionEndedFromLastBatchReceived()
+    public async Task FinaliseKilledSessionAsync_UsesLastPerformanceEventTimeAndClosesOpenPresenceThere()
     {
-        var lastBatch = new DateTime(2025, 6, 14, 20, 30, 0);
-        var missionStarted = new DateTime(2025, 6, 14, 20, 0, 0);
-        var session = new MissionSession
-        {
-            Id = "id-1",
-            SessionId = "session-123",
-            Mission = "co40_op_eagle",
-            Map = "Altis",
-            MissionStarted = missionStarted,
-            LastBatchReceived = lastBatch,
-            PlayerPresence = []
-        };
-        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
-                            .Returns(session);
-        _mockSessionsContext.Setup(x => x.FindAndUpdate(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<UpdateDefinition<MissionSession>>()))
-                            .Callback(() => session.MissionEnded = lastBatch)
-                            .ReturnsAsync(true);
+        using var runner = TestMongo.Start();
+        var database = new MongoClient(runner.ConnectionString).GetDatabase($"session-{ObjectId.GenerateNewId()}");
+        var sessionsContext = new MissionSessionsContext(new MongoCollectionFactory(database), Mock.Of<IEventBus>());
+        var clock = new Mock<IClock>();
+        var performanceService = new PerformanceService(sessionsContext, Mock.Of<IPlayerMissionStatsContext>(), clock.Object);
+        var service = new MissionStatsService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
+        var startedAt = new DateTime(2025, 6, 14, 20, 0, 0, DateTimeKind.Utc);
+        var lastActivity = startedAt.AddMinutes(30);
 
-        await _subject.FinaliseKilledSessionAsync("session-123");
+        await service.HandleMissionStartedAsync("session-123", "co40_op_eagle", "Altis", "Main", startedAt);
+        await service.HandlePlayerConnectedAsync("session-123", "uid-1", "Player1", startedAt);
+        clock.Setup(x => x.UtcNow()).Returns(lastActivity);
+        await performanceService.HandlePerformanceEventAsync("session-123", [50], [], []);
 
-        _mockSessionsContext.Verify(
-            x => x.FindAndUpdate(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<UpdateDefinition<MissionSession>>()),
-            Times.Once
-        );
-        _mockPerformanceService.Verify(x => x.ComputeFinalFpsStatsAsync("session-123"), Times.Once);
+        await service.FinaliseKilledSessionAsync("session-123");
+
+        var finalised = await service.GetSessionAsync("session-123");
+        finalised.MissionEnded.Should().Be(lastActivity);
+        finalised.DurationSeconds.Should().Be(1800);
+        finalised.PlayerPresence.Should().ContainSingle(p => p.Uid == "uid-1" && p.Disconnected == lastActivity);
     }
 
     [Fact]
