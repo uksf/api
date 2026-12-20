@@ -38,13 +38,5 @@ internal static class TelemetryImpacts
             Math.Pow(left.Number(2) - right.Number(2), 2) + Math.Pow(left.Number(3) - right.Number(3), 2) + Math.Pow(left.Number(4) - right.Number(4), 2)
         );
 
-    private static string Selection(TelemetryRow row) =>
-        string.Join(
-            "|",
-            row.List(5)
-               .EnumerateArray()
-               .Where(x => x.ValueKind == System.Text.Json.JsonValueKind.String)
-               .Select(x => x.GetString())
-               .OrderBy(x => x, StringComparer.Ordinal)
-        );
+    private static string Selection(TelemetryRow row) => string.Join("|", row.Strings(5).OrderBy(x => x, StringComparer.Ordinal));
 }

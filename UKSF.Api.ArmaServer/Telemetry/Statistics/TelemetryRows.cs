@@ -17,11 +17,24 @@ public sealed record TelemetryRow(int Producer, long Time, int Rtt, int Kind, st
     public double Number(int index) =>
         double.TryParse(Text(index), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : 0;
 
-    public JsonElement List(int index)
+    public IReadOnlyList<string> Strings(int index)
     {
         var text = Text(index);
-        if (text.Length == 0 || text[0] != ListMark) return JsonDocument.Parse("[]").RootElement;
-        return JsonDocument.Parse(text[1..]).RootElement;
+        if (text.Length == 0 || text[0] != ListMark) return [];
+        try
+        {
+            using var document = JsonDocument.Parse(text[1..]);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                throw new TelemetryDecodeException("malformed list record field");
+            }
+
+            return document.RootElement.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList();
+        }
+        catch (JsonException exception)
+        {
+            throw new TelemetryDecodeException($"malformed list record field: {exception.Message}");
+        }
     }
 }
 
@@ -92,6 +105,11 @@ public static class TelemetryRows
         {
             var day = new DateTimeOffset((int)parts[0], (int)parts[1], (int)parts[2], 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
             return day + parts[3] * 1000 + parts[4];
+        }
+
+        if (parts.Length != 4)
+        {
+            throw new TelemetryDecodeException($"malformed stamp ({parts.Length} fields)");
         }
 
         return openedDay + ((parts[0] * 60 + parts[1]) * 60 + parts[2]) * 1000 + parts[3];

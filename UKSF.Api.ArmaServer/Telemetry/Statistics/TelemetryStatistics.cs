@@ -1,4 +1,3 @@
-using System.Text.Json;
 using UKSF.Api.ArmaServer.Models;
 
 namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
@@ -149,7 +148,7 @@ public sealed class TelemetryStatistics
         if (targetType is null || target == shot.Shooter) return;
         if (!_keptHits.Contains(row.Order) || Player(Credit(shot.Shooter, shot.Time, shot.Rtt, shot.Controller)) is not { } stats) return;
         var distance = Math.Round(Math.Sqrt(Math.Pow(row.Number(2) - shot.Origin[0], 2) + Math.Pow(row.Number(3) - shot.Origin[1], 2)));
-        var bodyPart = row.Kind == 2 && targetType == "infantry" ? BodyPart(row.List(5)) : "";
+        var bodyPart = row.Kind == 2 && targetType == "infantry" ? BodyPart(row.Strings(5)) : "";
 
         stats.TotalHits++;
         stats.HitsByTargetType[targetType] = stats.HitsByTargetType.GetValueOrDefault(targetType) + 1;
@@ -175,9 +174,9 @@ public sealed class TelemetryStatistics
         ammo.BodyPartHits[bodyPart] = ammo.BodyPartHits.GetValueOrDefault(bodyPart) + 1;
     }
 
-    internal static string BodyPart(JsonElement selections)
+    internal static string BodyPart(IEnumerable<string> selections)
     {
-        var names = selections.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!.ToLowerInvariant()).ToList();
+        var names = selections.Select(x => x.ToLowerInvariant()).ToList();
         if (names.Any(x => x.Contains("head") || x.Contains("face") || x.Contains("neck"))) return "head";
         if (names.Any(x => x.Contains("leg") || x.Contains("foot"))) return "legs";
         if (names.Any(x => x.Contains("hand") || x.Contains("arm"))) return "arms";

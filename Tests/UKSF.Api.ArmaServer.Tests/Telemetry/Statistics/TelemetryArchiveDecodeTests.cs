@@ -65,6 +65,40 @@ public sealed class TelemetryArchiveDecodeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_short_stamp_fails_at_decode_and_retries_after_repair()
+    {
+        var opened = new DateTimeOffset(SegmentWriter.Day).ToUnixTimeMilliseconds() + 72_000 * 1000L;
+        await Store("bad-run", Seal($"H\trun\t1\tserver\t1\t{opened}\t0\t0\nS\t1\t2\n"), Received);
+        await Store("good-run", Good().Sealed(), Received.AddSeconds(1));
+        var pass = Pass();
+
+        (await pass.Run(Received.AddMinutes(3), CancellationToken.None)).Should().Equal("good-run");
+
+        Logged("bad-run", "decoding segments");
+        (await Build("bad-run")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_malformed_hit_selection_json_fails_at_decode()
+    {
+        var opened = new DateTimeOffset(SegmentWriter.Day).ToUnixTimeMilliseconds() + 72_000 * 1000L;
+        var text = $"H\trun\t1\tserver\t1\t{opened}\t0\t0\n" +
+                   $"S\t2026\t12\t17\t72000\t0\n" +
+                   "R\t14\t2:1\tB_Soldier_F\tWEST\tAlpha 1-1\tAlpha\tP1\t\t0\t0\t\n" +
+                   "R\t14\t3:1\tO_Soldier_F\tEAST\tOpfor\t\t\t\t0\t0\t\n" +
+                   "R\t0\t2:1\t0\t0\t0\t0\t1\t0\t0\t0\t0\tAmovPercMstpSnonWnonDnon\tSTAND\t0\t1\t0\t0\n" +
+                   "R\t0\t3:1\t0\t0\t0\t0\t1\t0\t0\t0\t0\tAmovPercMstpSnonWnonDnon\tSTAND\t0\t1\t0\t0\n" +
+                   "R\t1\t2:1\t1\tarifle_MX_F\t\tSingle\t30Rnd_65x39_caseless_mag\tB_65x39_Caseless\t0\t0\t0\t0\t0\t900\t\t\n" +
+                   "R\t2\t1\t3:1\t30\t40\t0\t\u001e[bad\n";
+        await Store("bad-run", Seal(text), Received);
+        var pass = Pass();
+
+        (await pass.Run(Received.AddMinutes(3), CancellationToken.None)).Should().BeEmpty();
+
+        Logged("bad-run", "decoding segments");
+    }
+
+    [Fact]
     public async Task A_malformed_known_record_fails_at_decode_and_retries_after_repair()
     {
         var opened = new DateTimeOffset(SegmentWriter.Day).ToUnixTimeMilliseconds() + 72_000 * 1000L;
