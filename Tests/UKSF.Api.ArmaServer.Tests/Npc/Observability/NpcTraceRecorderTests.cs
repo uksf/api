@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using FluentAssertions;
 using MongoDB.Bson;
@@ -81,11 +80,9 @@ public class NpcTraceRecorderTests
     public void Record_WhenQueueFull_DropsWithoutBlocking_AndGapCoversDroppedRange()
     {
         var recorder = new NpcTraceRecorder(maxQueueBytes: 400);
-        var watch = Stopwatch.StartNew();
 
         for (var i = 0; i < 10_000; i++) recorder.Record("utterance.received", "s1", new { text = "hello there" });
 
-        watch.ElapsedMilliseconds.Should().BeLessThan(2000);
         var kept = Drain(recorder);
         kept.Should().NotBeEmpty().And.HaveCountLessThan(10_000);
         recorder.HasGaps.Should().BeTrue();

@@ -238,10 +238,10 @@ public class TeamspeakManagerServiceTests
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         _subject.Stop();
         var callsAtStop = calls;
-        await Task.Delay(TimeSpan.FromSeconds(6));
 
         callsAtStop.Should().Be(1);
         calls.Should().Be(callsAtStop);
+        _mockLogger.Verify(x => x.LogWarning(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]

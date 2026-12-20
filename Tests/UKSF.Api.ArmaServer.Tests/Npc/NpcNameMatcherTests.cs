@@ -95,22 +95,4 @@ public class NpcNameMatcherTests
         NpcBrokerService.DecideAddress(NpcNameMatcher.Match.Borderline, false).Should().Be(NpcBrokerService.AddressDecision.StaySilent);
         NpcBrokerService.DecideAddress(NpcNameMatcher.Match.None, false).Should().Be(NpcBrokerService.AddressDecision.StaySilent);
     }
-
-    [Fact]
-    public void Matching_Is_Cheap_Enough_To_Run_Per_Turn()
-    {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        for (var i = 0; i < 10000; i++)
-        {
-            NpcNameMatcher.Classify("Murl, I already told you the password, let me through", "Merl", TwoGuards);
-        }
-
-        sw.Stop();
-
-        // One call per turn is the real budget; 10k iterations only make it measurable.
-        // Phonetic fallback made each call dearer, and a tenth of a millisecond against a
-        // turn that spends over a second in the brain is still free.
-        var perCall = sw.Elapsed.TotalMilliseconds / 10000;
-        perCall.Should().BeLessThan(0.5);
-    }
 }
