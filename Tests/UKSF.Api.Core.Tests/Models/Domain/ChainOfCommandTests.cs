@@ -15,7 +15,6 @@ public class ChainOfCommandTests
     [Fact]
     public void HasMember_Should_Return_True_When_Member_In_Any_Position()
     {
-        // Arrange
         var chainOfCommand = new ChainOfCommand
         {
             First = MemberId1,
@@ -24,7 +23,6 @@ public class ChainOfCommandTests
             Nco = MemberId4
         };
 
-        // Act & Assert
         chainOfCommand.HasMember(MemberId1).Should().BeTrue();
         chainOfCommand.HasMember(MemberId2).Should().BeTrue();
         chainOfCommand.HasMember(MemberId3).Should().BeTrue();
@@ -35,19 +33,16 @@ public class ChainOfCommandTests
     [Fact]
     public void RemoveMember_Should_Remove_Member_From_All_Positions()
     {
-        // Arrange
         var chainOfCommand = new ChainOfCommand
         {
             First = MemberId1,
-            Second = MemberId1, // Same member in multiple positions
+            Second = MemberId1,
             Third = MemberId2,
             Nco = MemberId3
         };
 
-        // Act
         chainOfCommand.RemoveMember(MemberId1);
 
-        // Assert
         chainOfCommand.First.Should().BeNull();
         chainOfCommand.Second.Should().BeNull();
         chainOfCommand.Third.Should().Be(MemberId2);
@@ -62,7 +57,6 @@ public class ChainOfCommandTests
     [InlineData("NCOiC", MemberId4)]
     public void GetMemberAtPosition_Should_Return_Correct_Member(string position, string expectedMemberId)
     {
-        // Arrange
         var chainOfCommand = new ChainOfCommand
         {
             First = MemberId1,
@@ -71,23 +65,18 @@ public class ChainOfCommandTests
             Nco = MemberId4
         };
 
-        // Act
         var result = chainOfCommand.GetMemberAtPosition(position);
 
-        // Assert
         result.Should().Be(expectedMemberId);
     }
 
     [Fact]
     public void GetMemberAtPosition_Should_Return_Null_For_Invalid_Position()
     {
-        // Arrange
         var chainOfCommand = new ChainOfCommand();
 
-        // Act
         var result = chainOfCommand.GetMemberAtPosition("InvalidPosition");
 
-        // Assert
         result.Should().BeNull();
     }
 
@@ -98,26 +87,20 @@ public class ChainOfCommandTests
     [InlineData("NCOiC")]
     public void SetMemberAtPosition_Should_Set_Member_Correctly(string position)
     {
-        // Arrange
         var chainOfCommand = new ChainOfCommand();
 
-        // Act
         chainOfCommand.SetMemberAtPosition(position, MemberId1);
 
-        // Assert
         chainOfCommand.GetMemberAtPosition(position).Should().Be(MemberId1);
     }
 
     [Fact]
     public void SetMemberAtPosition_Should_Do_Nothing_For_Invalid_Position()
     {
-        // Arrange
         var chainOfCommand = new ChainOfCommand();
 
-        // Act
         chainOfCommand.SetMemberAtPosition("InvalidPosition", MemberId1);
 
-        // Assert
         chainOfCommand.First.Should().BeNull();
         chainOfCommand.Second.Should().BeNull();
         chainOfCommand.Third.Should().BeNull();
@@ -131,17 +114,10 @@ public class ChainOfCommandTests
     [InlineData("NCOiC", false)]
     public void HasPosition_Should_Return_Correct_Status(string position, bool expected)
     {
-        // Arrange
-        var chainOfCommand = new ChainOfCommand
-        {
-            First = MemberId1, Second = MemberId2
-            // ThreeIC and NCOIC are null
-        };
+        var chainOfCommand = new ChainOfCommand { First = MemberId1, Second = MemberId2 };
 
-        // Act
         var result = chainOfCommand.HasPosition(position);
 
-        // Assert
         result.Should().Be(expected);
     }
 
@@ -153,29 +129,18 @@ public class ChainOfCommandTests
     [InlineData("InvalidPosition", int.MaxValue)]
     public void GetPositionOrder_Should_Return_Correct_Order(string position, int expectedOrder)
     {
-        // Arrange
-
-        // Act
         var result = ChainOfCommand.GetPositionOrder(position);
 
-        // Assert
         result.Should().Be(expectedOrder);
     }
 
     [Fact]
     public void GetAssignedPositions_Should_Return_Only_Assigned_Positions()
     {
-        // Arrange
-        var chainOfCommand = new ChainOfCommand
-        {
-            First = MemberId1, Third = MemberId3
-            // TwoIC and NCOIC are null
-        };
+        var chainOfCommand = new ChainOfCommand { First = MemberId1, Third = MemberId3 };
 
-        // Act
         var result = chainOfCommand.GetAssignedPositions().ToList();
 
-        // Assert
         result.Should().HaveCount(2);
         result.Should().Contain(("1iC", MemberId1));
         result.Should().Contain(("3iC", MemberId3));
@@ -186,13 +151,10 @@ public class ChainOfCommandTests
     [Fact]
     public void GetAssignedPositions_Should_Return_Empty_When_No_Positions_Assigned()
     {
-        // Arrange
         var chainOfCommand = new ChainOfCommand();
 
-        // Act
         var result = chainOfCommand.GetAssignedPositions();
 
-        // Assert
         result.Should().BeEmpty();
     }
 }
