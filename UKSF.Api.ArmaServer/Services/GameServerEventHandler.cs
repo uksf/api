@@ -1,7 +1,4 @@
-using System.Text.Json;
-using MassTransit;
 using MongoDB.Driver;
-using UKSF.Api.ArmaServer.Consumers;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Models.Persistence;
@@ -21,7 +18,6 @@ public interface IGameServerEventHandler
 public partial class GameServerEventHandler(
     IGameServerProcessManager processManager,
     IGameServersContext gameServersContext,
-    IPublishEndpoint publishEndpoint,
     IMissionStatsService missionStatsService,
     IPerformanceService performanceService,
     IPersistenceSessionsService persistenceSessionsService,
@@ -71,7 +67,6 @@ public partial class GameServerEventHandler(
                             EnqueueTime(gameServerEvent.Data) ?? DateTime.UtcNow
                         );
                     break;
-                case "mission_stats":   await HandleMissionStatsEvent(gameServerEvent.Data); break;
                 case "mission_started": await HandleMissionLifecycleEvent(gameServerEvent.ApiPort, gameServerEvent.Data, true, hasNoGameServerRow); break;
                 case "mission_ended":
                     ReportUnsavedMissionEnd(gameServerEvent.Data);
@@ -100,44 +95,6 @@ public partial class GameServerEventHandler(
                 throw;
             }
         }
-    }
-
-    private async Task HandleMissionStatsEvent(Dictionary<string, object> data)
-    {
-        var sessionId = data.TryGetValue("sessionId", out var sessionIdValue) ? sessionIdValue.ToString() : string.Empty;
-        var mission = data.TryGetValue("mission", out var missionValue) ? missionValue.ToString() : string.Empty;
-        var map = data.TryGetValue("map", out var mapValue) ? mapValue.ToString() : string.Empty;
-
-        if (string.IsNullOrEmpty(sessionId) || string.IsNullOrEmpty(mission) || string.IsNullOrEmpty(map))
-        {
-            logger.LogWarning("mission_stats event missing sessionId, mission, or map");
-            return;
-        }
-
-        var events = new List<string>();
-        if (data.TryGetValue("events", out var eventsObj) && eventsObj is List<object> eventList)
-        {
-            events.EnsureCapacity(eventList.Count);
-            foreach (var entry in eventList)
-            {
-                events.Add(JsonSerializer.Serialize(entry));
-            }
-        }
-
-        var receivedAt = DateTime.UtcNow;
-        var enqueueAt = EnqueueTimeOr(data, receivedAt);
-
-        await publishEndpoint.Publish(
-            new ProcessMissionStatsBatch
-            {
-                SessionId = sessionId,
-                Mission = mission,
-                Map = map,
-                Events = events,
-                ReceivedAt = receivedAt,
-                EnqueueAt = enqueueAt
-            }
-        );
     }
 
     private async Task HandlePlayerPresenceEvent(Dictionary<string, object> data, bool isConnected)

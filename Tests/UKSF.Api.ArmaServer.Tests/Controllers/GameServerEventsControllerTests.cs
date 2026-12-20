@@ -80,7 +80,7 @@ public class GameServerEventsControllerTests
     [Fact]
     public async Task ReceiveEvent_InjectsEnqueueAtFromHeader()
     {
-        SetRequest(@"[""mission_stats"",[[""sessionId"",""abc""]]]", 2303, "2026-05-06T13:30:00.000Z");
+        SetRequest(@"[""performance"",[[""sessionId"",""abc""]]]", 2303, "2026-05-06T13:30:00.000Z");
         var handled = NextHandledEvent();
 
         await _sut.ReceiveEvent();

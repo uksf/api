@@ -27,14 +27,7 @@ public class MissionStatsServiceEndBeforeStartTests
     {
         _sessions.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
                  .Returns(() => _stored);
-        _subject = new MissionStatsService(
-            _sessions.Object,
-            Mock.Of<IRawEventStore>(),
-            Mock.Of<IPlayerMissionStatsContext>(),
-            Mock.Of<IMissionStatsContext>(),
-            _performance.Object,
-            Mock.Of<IUksfLogger>()
-        );
+        _subject = new MissionStatsService(_sessions.Object, _performance.Object, Mock.Of<IUksfLogger>());
     }
 
     [Fact]
@@ -54,7 +47,7 @@ public class MissionStatsServiceEndBeforeStartTests
     }
 
     [Fact]
-    public async Task StatisticsBatch_ForAnEndedSessionWithoutMissionName_FillsItIn()
+    public async Task MissionStarted_ForASessionWithoutMissionName_FillsItIn()
     {
         _stored = new MissionSession
         {
@@ -67,10 +60,10 @@ public class MissionStatsServiceEndBeforeStartTests
                  .Callback<string, UpdateDefinition<MissionSession>>((_, update) => written = update.RenderUpdate().AsBsonDocument)
                  .Returns(Task.CompletedTask);
 
-        var session = await _subject.GetOrCreateSessionAsync("A", "op", "Altis", Ended.AddMinutes(-1));
+        await _subject.HandleMissionStartedAsync("A", "op", "Altis", "Main", Ended.AddMinutes(-1));
 
         written["$set"]["mission"].AsString.Should().Be("op");
         written["$set"]["map"].AsString.Should().Be("Altis");
-        session.Mission.Should().Be("op");
+        written["$set"]["server"].AsString.Should().Be("Main");
     }
 }

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Threading.Tasks;
-using MassTransit;
 using Microsoft.AspNetCore.SignalR;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
@@ -50,7 +49,6 @@ public abstract class GameServerLifecycleReportHarness : GameServerMongoHarness
         var handler = new GameServerEventHandler(
             manager,
             context,
-            Mock.Of<IPublishEndpoint>(),
             stats.Object,
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),

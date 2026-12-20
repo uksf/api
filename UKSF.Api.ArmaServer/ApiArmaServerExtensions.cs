@@ -13,7 +13,6 @@ using UKSF.Api.ArmaServer.ScheduledActions;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Npc.Observability;
 using UKSF.Api.ArmaServer.Npc.Services;
-using UKSF.Api.ArmaServer.Services.StatsEventProcessors;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
@@ -58,11 +57,7 @@ public static class ApiArmaServerExtensions
         {
             return services.AddContext<IGameServersContext, GameServersContext>()
                            .AddContext<IMissionSessionsContext, MissionSessionsContext>()
-                           .AddContext<IMissionStatsEventsSamplerContext, MissionStatsEventsSamplerContext>()
-                           .AddContext<IMissionStatsEventsCombatContext, MissionStatsEventsCombatContext>()
-                           .AddContext<IMissionStatsEventsLifecycleContext, MissionStatsEventsLifecycleContext>()
                            .AddContext<IPlayerMissionStatsContext, PlayerMissionStatsContext>()
-                           .AddContext<IMissionStatsContext, MissionStatsContext>()
                            .AddContext<IPersistenceSessionsContext, PersistenceSessionsContext>()
                            .AddContext<IGameDataExportsContext, GameDataExportsContext>()
                            .AddContext<IDevRunsContext, DevRunsContext>()
@@ -81,7 +76,6 @@ public static class ApiArmaServerExtensions
         {
             return services.AddSingleton<ITelemetryIndex, TelemetryIndex>()
                            .AddSingleton<TelemetryService>()
-                           .AddSingleton<TelemetryStatisticsMode>()
                            .AddSingleton<TelemetryStatisticsStore>()
                            .AddSingleton(provider => new TelemetryStatisticsPass(
                                              provider.GetRequiredService<TelemetryStatisticsStore>(),
@@ -98,18 +92,7 @@ public static class ApiArmaServerExtensions
                            .AddSingleton<IGameServerHelpers, GameServerHelpers>()
                            .AddSingleton<IRptLogService, RptLogService>()
                            .AddSingleton<ISteamCmdService, SteamCmdService>()
-                           .AddSingleton<IRawEventStore, RawEventStore>()
                            .AddTransient<IMissionStatsService, MissionStatsService>()
-                           .AddTransient<IStatsEventProcessor, ShotEventProcessor>()
-                           .AddTransient<IStatsEventProcessor, HitEventProcessor>()
-                           .AddTransient<IStatsEventProcessor, KillEventProcessor>()
-                           .AddTransient<IStatsEventProcessor, DamageEventProcessor>()
-                           .AddTransient<IStatsEventProcessor, DamageReceivedEventProcessor>()
-                           .AddTransient<IStatsEventProcessor, SamplerBatchEventProcessor>()
-                           .AddTransient<IStatsEventProcessor, ExplosivePlacedEventProcessor>()
-                           .AddTransient<IStatsEventProcessor, UnconsciousEventProcessor>()
-                           .AddTransient<IStatsEventProcessor, CardiacArrestEventProcessor>()
-                           .AddTransient<IStatsEventProcessor, ComaEventProcessor>()
                            .AddTransient<IPerformanceService, PerformanceService>()
                            .AddScoped<IGameServerEventHandler, GameServerEventHandler>()
                            .AddSingleton<IGameServerProcessManager, GameServerProcessManager>()

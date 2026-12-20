@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
-using MassTransit;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -35,7 +34,6 @@ public class GameServerEventHandlerSessionTests
         _sut = new GameServerEventHandler(
             _processManager.Object,
             _gameServers.Object,
-            Mock.Of<IPublishEndpoint>(),
             _missionStats.Object,
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),

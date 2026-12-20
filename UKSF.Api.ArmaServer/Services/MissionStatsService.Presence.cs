@@ -1,4 +1,3 @@
-using MongoDB.Bson;
 using MongoDB.Driver;
 using UKSF.Api.ArmaServer.Models;
 
@@ -45,42 +44,9 @@ public partial class MissionStatsService
             return;
         }
 
-        await BackfillSyntheticEventsAsync(session, openPresenceEntries.Select(x => x.Entry).ToList(), endTimestamp);
-
         await performanceService.ComputeFinalFpsStatsAsync(sessionId);
 
         logger.LogInfo($"FinaliseKilledSession: finalised session '{sessionId}' — closed {openPresenceEntries.Count} open player entries");
-    }
-
-    private async Task BackfillSyntheticEventsAsync(MissionSession session, List<PlayerPresence> closedEntries, DateTime endTimestamp)
-    {
-        var syntheticEvents = new List<BsonDocument>
-        {
-            new()
-            {
-                { "type", "mission_ended" },
-                { "sessionId", session.SessionId },
-                { "timestamp", endTimestamp.ToString("O") },
-                { "synthetic", true }
-            }
-        };
-
-        foreach (var entry in closedEntries)
-        {
-            syntheticEvents.Add(
-                new BsonDocument
-                {
-                    { "type", "player_disconnected" },
-                    { "sessionId", session.SessionId },
-                    { "uid", entry.Uid },
-                    { "name", entry.Name },
-                    { "timestamp", endTimestamp.ToString("O") },
-                    { "synthetic", true }
-                }
-            );
-        }
-
-        await rawEventStore.StoreAsync(session.SessionId, syntheticEvents);
     }
 
     public async Task HandlePlayerConnectedAsync(string sessionId, string uid, string name, DateTime timestamp)

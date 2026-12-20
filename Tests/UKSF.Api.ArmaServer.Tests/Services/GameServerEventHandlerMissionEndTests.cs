@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using MassTransit;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -35,7 +34,6 @@ public class GameServerEventHandlerMissionEndTests
         _sut = new GameServerEventHandler(
             _processManager.Object,
             Mock.Of<IGameServersContext>(),
-            Mock.Of<IPublishEndpoint>(),
             _missionStats.Object,
             Mock.Of<IPerformanceService>(),
             _sessions.Object,

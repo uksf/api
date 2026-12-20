@@ -9,6 +9,7 @@ using EphemeralMongo;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -16,6 +17,7 @@ using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Telemetry.Statistics;
+using UKSF.Api.ArmaServer.Tests.Controllers;
 using UKSF.Api.Core;
 using UKSF.Api.Tests.Common;
 using Xunit;
@@ -161,26 +163,42 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
     }
 
     [Fact]
-    public async Task Worker_does_nothing_unless_the_setting_enables_it()
+    public async Task Worker_runs_unconditionally_from_production_registration()
     {
-        await Store("run", 1, ServerSegment(), DateTime.UtcNow.AddMinutes(-10));
-        var logger = new Mock<IUksfLogger>();
-        var built = new TaskCompletionSource();
-        logger.Setup(x => x.LogInfo("Telemetry statistics built for run run")).Callback(() => built.TrySetResult());
+        var state = Path.Combine(Path.GetTempPath(), "telemetry-statistics-state-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(state);
+        try
+        {
+            await Store("run", 1, ServerSegment(), DateTime.UtcNow.AddMinutes(-10));
+            var logger = new Mock<IUksfLogger>();
+            var built = new TaskCompletionSource();
+            logger.Setup(x => x.LogInfo("Telemetry statistics built for run run")).Callback(() => built.TrySetResult());
 
-        var off = new TelemetryStatisticsWorker(new TelemetryStatisticsMode(new ConfigurationBuilder().Build()), _pass, logger.Object);
-        await off.StartAsync(CancellationToken.None);
-        await off.ExecuteTask!;
-        (await Players.CountDocumentsAsync(FilterDefinition<PlayerMissionStats>.Empty)).Should().Be(0);
+            var services = new ServiceCollection();
+            ProductionRegistration.Add(services);
+            services.AddSingleton<IConfiguration>(
+                new ConfigurationBuilder().AddInMemoryCollection(
+                                              new Dictionary<string, string> { ["Telemetry:StorageRoot"] = _archive, ["Telemetry:StateRoot"] = state }
+                                          )
+                                          .Build()
+            );
+            services.AddSingleton(logger.Object);
+            services.AddSingleton<IMongoDatabase>(_database);
+            services.AddSingleton<ITelemetryIndex>(new TelemetryMemoryIndex());
+            await using var provider = services.BuildServiceProvider();
 
-        var enabled = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> { [TelemetryStatisticsWorker.EnabledKey] = "true" })
-                                                .Build();
-        var on = new TelemetryStatisticsWorker(new TelemetryStatisticsMode(enabled), _pass, logger.Object);
-        await on.StartAsync(CancellationToken.None);
-        await built.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        await on.StopAsync(CancellationToken.None);
-        (await Players.CountDocumentsAsync(FilterDefinition<PlayerMissionStats>.Empty)).Should().Be(1);
-        logger.Verify(x => x.LogInfo("Telemetry statistics are on and legacy statistics processing is off"), Times.Once);
+            var worker = ActivatorUtilities.CreateInstance<TelemetryStatisticsWorker>(provider);
+            await worker.StartAsync(CancellationToken.None);
+            await built.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            await worker.StopAsync(CancellationToken.None);
+
+            var saved = await Players.Find(x => x.MissionSessionId == "run" && x.PlayerUid == "P1").SingleAsync();
+            saved.Kills.Direct.Should().Be(1);
+        }
+        finally
+        {
+            Directory.Delete(state, true);
+        }
     }
 
     [Fact]

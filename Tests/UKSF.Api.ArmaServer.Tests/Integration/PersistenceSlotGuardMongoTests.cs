@@ -4,7 +4,6 @@ using System.Text;
 using System.Threading.Tasks;
 using EphemeralMongo;
 using FluentAssertions;
-using MassTransit;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,7 +48,6 @@ public sealed class PersistenceSlotGuardMongoTests : IDisposable
         var handler = new GameServerEventHandler(
             Mock.Of<IGameServerProcessManager>(),
             Mock.Of<IGameServersContext>(),
-            Mock.Of<IPublishEndpoint>(),
             Mock.Of<IMissionStatsService>(),
             Mock.Of<IPerformanceService>(),
             service,

@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
-using MassTransit;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -24,7 +23,6 @@ public class GameServerEventHandlerRoutingTests
         _sut = new GameServerEventHandler(
             _mockProcessManager.Object,
             Mock.Of<IGameServersContext>(),
-            Mock.Of<IPublishEndpoint>(),
             Mock.Of<IMissionStatsService>(),
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
@@ -58,12 +56,14 @@ public class GameServerEventHandlerRoutingTests
         _mockLogger.Verify(x => x.LogWarning(It.IsAny<string>()), Times.Never);
     }
 
-    [Fact]
-    public async Task UnknownType_LogsWarning()
+    [Theory]
+    [InlineData("unknown_event")]
+    [InlineData("mission_stats")]
+    public async Task UnknownType_LogsWarning(string type)
     {
-        await _sut.HandleEventAsync(Event("unknown_event", 2303));
+        await _sut.HandleEventAsync(Event(type, 2303));
 
-        _mockLogger.Verify(x => x.LogWarning(It.Is<string>(s => s.Contains("unknown_event"))), Times.Once);
+        _mockLogger.Verify(x => x.LogWarning(It.Is<string>(s => s.Contains(type))), Times.Once);
         _mockProcessManager.Invocations.Should().BeEmpty();
     }
 }

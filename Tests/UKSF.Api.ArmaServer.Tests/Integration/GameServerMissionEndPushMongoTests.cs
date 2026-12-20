@@ -1,7 +1,6 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
-using MassTransit;
 using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
@@ -33,7 +32,6 @@ public sealed class GameServerMissionEndPushMongoTests : GameServerMongoHarness
         var handler = new GameServerEventHandler(
             manager,
             context,
-            Mock.Of<IPublishEndpoint>(),
             stats.Object,
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
@@ -78,7 +76,6 @@ public sealed class GameServerMissionEndPushMongoTests : GameServerMongoHarness
         var handler = new GameServerEventHandler(
             manager,
             context,
-            Mock.Of<IPublishEndpoint>(),
             Mock.Of<IMissionStatsService>(),
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),

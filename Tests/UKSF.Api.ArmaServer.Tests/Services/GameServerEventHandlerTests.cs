@@ -2,13 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Linq.Expressions;
-using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
-using MassTransit;
 using MongoDB.Driver;
 using Moq;
-using UKSF.Api.ArmaServer.Consumers;
 using UKSF.Api.ArmaServer.Converters;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -24,7 +21,6 @@ public class GameServerEventHandlerTests
 {
     private readonly Mock<IGameServerProcessManager> _mockProcessManager = new();
     private readonly Mock<IGameServersContext> _mockContext = new();
-    private readonly Mock<IPublishEndpoint> _mockPublishEndpoint = new();
     private readonly Mock<IMissionStatsService> _mockMissionStatsService = new();
     private readonly Mock<IPerformanceService> _mockPerformanceService = new();
     private readonly Mock<IPersistenceSessionsService> _mockPersistenceSessionsService = new();
@@ -38,7 +34,6 @@ public class GameServerEventHandlerTests
         _sut = new GameServerEventHandler(
             _mockProcessManager.Object,
             _mockContext.Object,
-            _mockPublishEndpoint.Object,
             _mockMissionStatsService.Object,
             _mockPerformanceService.Object,
             _mockPersistenceSessionsService.Object,
@@ -100,7 +95,6 @@ public class GameServerEventHandlerTests
         var sut = new GameServerEventHandler(
             _mockProcessManager.Object,
             _mockContext.Object,
-            _mockPublishEndpoint.Object,
             _mockMissionStatsService.Object,
             realPerformanceService,
             _mockPersistenceSessionsService.Object,
@@ -123,51 +117,6 @@ public class GameServerEventHandlerTests
         mockSessionsContext.Verify(x => x.Update(session.Id, It.IsAny<UpdateDefinition<MissionSession>>()), Times.Exactly(2));
 
         _mockLogger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task HandleEventAsync_MissionStatsWithoutEnqueueAt_FallsBackToReceivedAt()
-    {
-        const string sqf = "[\"mission_stats\",[" +
-                           "[\"sessionId\",\"session-x\"]," +
-                           "[\"mission\",\"m\"]," +
-                           "[\"map\",\"k\"]," +
-                           "[\"events\",[[[\"type\",\"shot\"],[\"uid\",\"u1\"]]]]" +
-                           "]]";
-        var evt = EventFromSqf(sqf);
-
-        ProcessMissionStatsBatch published = null;
-        _mockPublishEndpoint.Setup(x => x.Publish(It.IsAny<ProcessMissionStatsBatch>(), It.IsAny<CancellationToken>()))
-                            .Callback<ProcessMissionStatsBatch, CancellationToken>((b, _) => published = b)
-                            .Returns(Task.CompletedTask);
-
-        await _sut.HandleEventAsync(evt);
-
-        published.Should().NotBeNull();
-        published.EnqueueAt.Should().Be(published.ReceivedAt);
-    }
-
-    [Fact]
-    public async Task HandleEventAsync_MissionStatsWithEnqueueAt_PreservesIt()
-    {
-        const string sqf = "[\"mission_stats\",[" +
-                           "[\"sessionId\",\"session-x\"]," +
-                           "[\"mission\",\"m\"]," +
-                           "[\"map\",\"k\"]," +
-                           "[\"events\",[[[\"type\",\"shot\"],[\"uid\",\"u1\"]]]]" +
-                           "]]";
-        var evt = EventFromSqf(sqf);
-        evt.Data["enqueueAt"] = "2026-04-25T18:00:00.000Z";
-
-        ProcessMissionStatsBatch published = null;
-        _mockPublishEndpoint.Setup(x => x.Publish(It.IsAny<ProcessMissionStatsBatch>(), It.IsAny<CancellationToken>()))
-                            .Callback<ProcessMissionStatsBatch, CancellationToken>((b, _) => published = b)
-                            .Returns(Task.CompletedTask);
-
-        await _sut.HandleEventAsync(evt);
-
-        published.Should().NotBeNull();
-        published.EnqueueAt.Should().Be(new DateTime(2026, 4, 25, 18, 0, 0, DateTimeKind.Utc));
     }
 
     [Fact]

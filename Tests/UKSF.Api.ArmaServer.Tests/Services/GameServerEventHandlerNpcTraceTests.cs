@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using MassTransit;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -22,7 +21,6 @@ public class GameServerEventHandlerNpcTraceTests
         var sut = new GameServerEventHandler(
             Mock.Of<IGameServerProcessManager>(),
             Mock.Of<IGameServersContext>(),
-            Mock.Of<IPublishEndpoint>(),
             Mock.Of<IMissionStatsService>(),
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),

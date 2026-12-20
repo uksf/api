@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using FluentAssertions;
-using MassTransit;
 using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
@@ -102,7 +101,6 @@ public sealed class GameServerLifecycleReaderMongoTests : GameServerMongoHarness
         new(
             Mock.Of<IGameServerProcessManager>(),
             _context,
-            Mock.Of<IPublishEndpoint>(),
             Mock.Of<IMissionStatsService>(),
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),

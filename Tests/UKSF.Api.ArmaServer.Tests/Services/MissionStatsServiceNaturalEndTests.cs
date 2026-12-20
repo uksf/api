@@ -1,9 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
-using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
@@ -23,7 +21,6 @@ public class MissionStatsServiceNaturalEndTests
     private const double NaturalDuration = 5400;
 
     private readonly Mock<IMissionSessionsContext> _sessions = new();
-    private readonly Mock<IRawEventStore> _rawEventStore = new();
     private readonly Mock<IPerformanceService> _performance = new();
     private readonly MissionStatsService _subject;
 
@@ -51,14 +48,7 @@ public class MissionStatsServiceNaturalEndTests
                          return Task.CompletedTask;
                      }
                  );
-        _subject = new MissionStatsService(
-            _sessions.Object,
-            _rawEventStore.Object,
-            new Mock<IPlayerMissionStatsContext>().Object,
-            new Mock<IMissionStatsContext>().Object,
-            _performance.Object,
-            new Mock<IUksfLogger>().Object
-        );
+        _subject = new MissionStatsService(_sessions.Object, _performance.Object, new Mock<IUksfLogger>().Object);
     }
 
     private MissionSession Snapshot()
@@ -111,14 +101,13 @@ public class MissionStatsServiceNaturalEndTests
     }
 
     [Fact]
-    public async Task NaturalEndThenKilledFinalisation_KeepsTheNaturalRecordAndSkipsTheBackfill()
+    public async Task NaturalEndThenKilledFinalisation_KeepsTheNaturalRecord()
     {
         await _subject.HandleMissionEndedAsync("session-1", NaturalDuration, NaturalEnd);
         await _subject.FinaliseKilledSessionAsync("session-1");
 
         _stored.MissionEnded.Should().Be(NaturalEnd);
         _stored.DurationSeconds.Should().Be(NaturalDuration);
-        _rawEventStore.Verify(x => x.StoreAsync(It.IsAny<string>(), It.IsAny<List<BsonDocument>>()), Times.Never);
         _performance.Verify(x => x.ComputeFinalFpsStatsAsync("session-1"), Times.Once);
     }
 
@@ -132,7 +121,6 @@ public class MissionStatsServiceNaturalEndTests
 
         _stored.MissionEnded.Should().Be(NaturalEnd);
         _stored.DurationSeconds.Should().Be(NaturalDuration);
-        _rawEventStore.Verify(x => x.StoreAsync("session-1", It.IsAny<List<BsonDocument>>()), Times.Once);
         _performance.Verify(x => x.ComputeFinalFpsStatsAsync("session-1"), Times.Once);
     }
 

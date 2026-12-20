@@ -1,10 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentAssertions;
-using MongoDB.Bson;
 using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
@@ -18,20 +15,12 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public class MissionStatsServiceFinalisationTests
 {
     private readonly Mock<IMissionSessionsContext> _sessions = new();
-    private readonly Mock<IRawEventStore> _rawEventStore = new();
     private readonly Mock<IPerformanceService> _performance = new();
     private readonly MissionStatsService _subject;
 
     public MissionStatsServiceFinalisationTests()
     {
-        _subject = new MissionStatsService(
-            _sessions.Object,
-            _rawEventStore.Object,
-            new Mock<IPlayerMissionStatsContext>().Object,
-            new Mock<IMissionStatsContext>().Object,
-            _performance.Object,
-            new Mock<IUksfLogger>().Object
-        );
+        _subject = new MissionStatsService(_sessions.Object, _performance.Object, new Mock<IUksfLogger>().Object);
     }
 
     private static MissionSession RunningSession(DateTime lastBatch)
@@ -48,7 +37,11 @@ public class MissionStatsServiceFinalisationTests
 
     private void SetupClaims(params bool[] results)
     {
-        var sequence = _sessions.SetupSequence(x => x.FindAndUpdate(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<UpdateDefinition<MissionSession>>()));
+        var sequence = _sessions.SetupSequence(x => x.FindAndUpdate(
+                                                   It.IsAny<Expression<Func<MissionSession, bool>>>(),
+                                                   It.IsAny<UpdateDefinition<MissionSession>>()
+                                               )
+        );
         foreach (var result in results)
         {
             sequence = sequence.ReturnsAsync(result);
@@ -62,19 +55,18 @@ public class MissionStatsServiceFinalisationTests
     }
 
     [Fact]
-    public async Task FinaliseKilledSessionAsync_WhenAnotherPathClaimedTheSessionFirst_DoesNotBackfillOrComputeFps()
+    public async Task FinaliseKilledSessionAsync_WhenAnotherPathClaimedTheSessionFirst_DoesNotComputeFps()
     {
         SetupRunningSession(new DateTime(2026, 10, 7, 20, 30, 0, DateTimeKind.Utc));
         SetupClaims(false);
 
         await _subject.FinaliseKilledSessionAsync("session-1");
 
-        _rawEventStore.Verify(x => x.StoreAsync(It.IsAny<string>(), It.IsAny<List<BsonDocument>>()), Times.Never);
         _performance.Verify(x => x.ComputeFinalFpsStatsAsync(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
-    public async Task FinaliseKilledSessionAsync_WhenTwoCallersComputeTheSameEndTimestamp_OnlyTheClaimWinnerBackfills()
+    public async Task FinaliseKilledSessionAsync_WhenTwoCallersComputeTheSameEndTimestamp_OnlyTheClaimWinnerComputesFps()
     {
         var lastBatch = new DateTime(2026, 10, 7, 20, 30, 0, DateTimeKind.Utc);
         var stored = RunningSession(lastBatch);
@@ -112,7 +104,6 @@ public class MissionStatsServiceFinalisationTests
 
         await Task.WhenAll(_subject.FinaliseKilledSessionAsync("session-1"), _subject.FinaliseKilledSessionAsync("session-1"));
 
-        _rawEventStore.Verify(x => x.StoreAsync("session-1", It.IsAny<List<BsonDocument>>()), Times.Once);
         _performance.Verify(x => x.ComputeFinalFpsStatsAsync("session-1"), Times.Once);
     }
 }
