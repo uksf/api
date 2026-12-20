@@ -142,7 +142,7 @@ public class ModpackService(
         var release = releaseService.GetRelease(version);
         if (release is null)
         {
-            throw new NotFoundException($"Release {version} does not exist");
+            throw new UKSF.Api.Core.Exceptions.NotFoundException($"Release {version} does not exist");
         }
 
         if (!release.IsDraft)

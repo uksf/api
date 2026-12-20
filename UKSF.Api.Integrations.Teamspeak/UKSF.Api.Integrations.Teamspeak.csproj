@@ -10,4 +10,8 @@
         <ProjectReference Include="..\UKSF.Api.Core\UKSF.Api.Core.csproj"/>
     </ItemGroup>
 
+    <ItemGroup>
+        <InternalsVisibleTo Include="UKSF.Api.Integrations.Teamspeak.Tests"/>
+    </ItemGroup>
+
 </Project>

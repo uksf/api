@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
 using UKSF.Api.Backups.Models;
+using UKSF.Api.Backups.Services;
 using UKSF.Api.Core.Exceptions;
 using Xunit;
 
