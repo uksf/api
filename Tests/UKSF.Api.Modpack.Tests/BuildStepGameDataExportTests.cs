@@ -42,7 +42,7 @@ public class BuildStepGameDataExportTests
     public async Task ProcessExecute_CallsTriggerWithBuildVersion()
     {
         _mockGameDataExportService.Setup(x => x.Trigger(It.IsAny<string>())).Returns(new TriggerResult(TriggerOutcome.Started, "id-1"));
-        var step = CreateStep();
+        var (step, _) = CreateStep();
 
         await step.Setup();
         await step.Process();
@@ -51,30 +51,30 @@ public class BuildStepGameDataExportTests
     }
 
     [Fact]
-    public async Task ProcessExecute_DoesNotThrow_WhenAlreadyRunning()
+    public async Task ProcessExecute_LogsOutcome_WhenAlreadyRunning()
     {
         _mockGameDataExportService.Setup(x => x.Trigger(It.IsAny<string>())).Returns(new TriggerResult(TriggerOutcome.AlreadyRunning, "in-flight"));
-        var step = CreateStep();
+        var (step, buildStep) = CreateStep();
 
         await step.Setup();
-        Func<Task> act = async () => await step.Process();
+        await step.Process();
 
-        await act.Should().NotThrowAsync();
+        buildStep.Logs.Should().Contain(log => log.Text.Contains("outcome=AlreadyRunning") && log.Text.Contains("runId=in-flight"));
     }
 
     [Fact]
-    public async Task ProcessExecute_DoesNotThrow_WhenTriggerThrows()
+    public async Task ProcessExecute_LogsError_WhenTriggerThrows()
     {
         _mockGameDataExportService.Setup(x => x.Trigger(It.IsAny<string>())).Throws(new InvalidOperationException("simulated launcher failure"));
-        var step = CreateStep();
+        var (step, buildStep) = CreateStep();
 
         await step.Setup();
-        Func<Task> act = async () => await step.Process();
+        await step.Process();
 
-        await act.Should().NotThrowAsync();
+        buildStep.Logs.Should().Contain(log => log.Text.Contains("simulated launcher failure"));
     }
 
-    private BuildStepGameDataExport CreateStep()
+    private (BuildStepGameDataExport Step, ModpackBuildStep BuildStep) CreateStep()
     {
         var step = new BuildStepGameDataExport();
         var serviceProvider = new ServiceCollection().AddSingleton(_mockVariablesService.Object)
@@ -87,6 +87,6 @@ public class BuildStepGameDataExportTests
 
         step.Init(serviceProvider, _mockLogger.Object, _build, buildStep, _ => Task.CompletedTask, () => Task.CompletedTask, _cancellationTokenSource);
 
-        return step;
+        return (step, buildStep);
     }
 }
