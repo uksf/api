@@ -177,7 +177,10 @@ public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
 
     private async Task StopMonitor(GameServerProcessManager manager, string id)
     {
-        await Stored.UpdateOneAsync(x => x.Id == id, Builders<DomainGameServer>.Update.Set(x => x.ProcessId, (int?)null));
+        await Stored.UpdateOneAsync(
+            x => x.Id == id,
+            Builders<DomainGameServer>.Update.Set(x => x.ProcessId, (int?)null).Set(x => x.HeadlessClients, new List<TrackedProcess>())
+        );
         await manager.MonitorTask.WaitAsync(TimeSpan.FromSeconds(8));
     }
 }

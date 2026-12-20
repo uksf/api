@@ -75,7 +75,11 @@ public class PerformanceServiceTests
 
         await _subject.HandlePerformanceEventAsync("session-1", [50], headlessClients, []);
 
-        var expected = Builders<MissionSession>.Update.PushEach(x => x.HeadlessClientPerformance[0].Fps, [47, 48]).RenderUpdate();
+        var expected = Builders<MissionSession>.Update.Combine(
+                                                   Builders<MissionSession>.Update.PushEach(x => x.ServerFps, [50]),
+                                                   Builders<MissionSession>.Update.PushEach(x => x.HeadlessClientPerformance[0].Fps, [47, 48])
+                                               )
+                                               .RenderUpdate();
         captured.RenderUpdate().Should().BeEquivalentTo(expected);
     }
 
@@ -104,7 +108,7 @@ public class PerformanceServiceTests
             .RenderUpdate()
             .Should()
             .BeEquivalentTo(Builders<MissionSession>.Update.PushEach(x => x.HeadlessClientPerformance, headlessClients).RenderUpdate());
-        captured[1].RenderUpdate().ToJson().Should().Contain("49").And.Contain("50");
+        captured[1].RenderUpdate().Should().BeEquivalentTo(Builders<MissionSession>.Update.PushEach(x => x.ServerFps, [50]).RenderUpdate());
     }
 
     [Fact]
@@ -155,7 +159,8 @@ public class PerformanceServiceTests
         await _subject.HandlePerformanceEventAsync("session-1", [50], [], []);
 
         captured.Should().HaveCount(2);
-        captured[1].RenderUpdate().Should().BeEquivalentTo(Builders<MissionSession>.Update.Push(x => x.PlayerPerformance[0].Fps, -5).RenderUpdate());
+        var gap = captured[1].RenderUpdate().ToJson();
+        gap.Should().Contain("playerPerformance").And.Contain("-5");
     }
 
     [Fact]

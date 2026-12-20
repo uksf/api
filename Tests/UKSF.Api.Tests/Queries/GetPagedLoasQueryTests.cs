@@ -37,7 +37,7 @@ public class GetPagedLoasQueryTests
     public GetPagedLoasQueryTests()
     {
         _mockClock.Setup(x => x.Today()).Returns(new DateTime(2024, 1, 15));
-        _mockAccountContext.Setup(x => x.Get(It.IsAny<Func<DomainAccount, bool>>())).Returns([new DomainAccount { Id = "member1" }]);
+        _mockAccountContext.Setup(x => x.Get(It.IsAny<Func<DomainAccount, bool>>())).Returns([new DomainAccount { Id = "507f1f77bcf86cd799439011" }]);
         _mockLoaContext.Setup(x => x.BuildPagedComplexQuery(It.IsAny<string>(), It.IsAny<Func<string, FilterDefinition<DomainLoaWithAccount>>>()))
                        .Returns(Builders<DomainLoaWithAccount>.Filter.Empty);
         _mockLoaContext.Setup(x => x.GetPaged(
@@ -96,7 +96,7 @@ public class GetPagedLoasQueryTests
     [Fact]
     public async Task ViewMode_Mine_filters_by_current_user_without_querying_accounts_or_units()
     {
-        _mockHttpContextService.Setup(x => x.GetUserId()).Returns("user123");
+        _mockHttpContextService.Setup(x => x.GetUserId()).Returns("507f1f77bcf86cd799439012");
 
         await _subject.ExecuteAsync(new GetPagedLoasQueryArgs(1, 10, "", LoaSelectionMode.Current, LoaDateMode.All, null, LoaViewMode.Mine));
 
@@ -106,7 +106,7 @@ public class GetPagedLoasQueryTests
                 Builders<DomainLoaWithAccount>.Filter.And(
                                                   Builders<DomainLoaWithAccount>.Filter.Lte(x => x.Start, new DateTime(2024, 1, 15)),
                                                   Builders<DomainLoaWithAccount>.Filter.Gte(x => x.End, new DateTime(2024, 1, 15)),
-                                                  Builders<DomainLoaWithAccount>.Filter.Eq(x => x.Recipient, "user123")
+                                                  Builders<DomainLoaWithAccount>.Filter.Eq(x => x.Recipient, "507f1f77bcf86cd799439012")
                                               )
                                               .Render(LoaRenderArgs)
             );
@@ -120,35 +120,35 @@ public class GetPagedLoasQueryTests
     {
         var accounts = new List<DomainAccount>
         {
-            new() { Id = "m1", MembershipState = MembershipState.Member },
-            new() { Id = "u1", MembershipState = MembershipState.Unconfirmed },
-            new() { Id = "c1", MembershipState = MembershipState.Confirmed }
+            new() { Id = "507f1f77bcf86cd799439013", MembershipState = MembershipState.Member },
+            new() { Id = "507f1f77bcf86cd799439014", MembershipState = MembershipState.Unconfirmed },
+            new() { Id = "507f1f77bcf86cd799439015", MembershipState = MembershipState.Confirmed }
         };
         _mockAccountContext.Setup(x => x.Get(It.IsAny<Func<DomainAccount, bool>>())).Returns<Func<DomainAccount, bool>>(pred => accounts.Where(pred).ToList());
 
         await _subject.ExecuteAsync(new GetPagedLoasQueryArgs(1, 10, "", LoaSelectionMode.Current, LoaDateMode.All, null, LoaViewMode.All));
 
         var rendered = RenderFilter().ToJson();
-        rendered.Should().Contain("m1").And.NotContain("u1").And.NotContain("c1");
+        rendered.Should().Contain("507f1f77bcf86cd799439013").And.NotContain("507f1f77bcf86cd799439014").And.NotContain("507f1f77bcf86cd799439015");
         _mockUnitsService.Verify(x => x.GetAllChildren(It.IsAny<DomainUnit>(), It.IsAny<bool>()), Times.Never);
     }
 
     [Fact]
     public async Task ViewMode_Coc_filters_by_unit_and_child_members()
     {
-        var account = new DomainAccount { Id = "user1", UnitAssignment = "Bravo" };
-        var parentUnit = new DomainUnit { Name = "Bravo", Members = ["m1"] };
-        var childUnit = new DomainUnit { Name = "Bravo-1", Members = ["m2", "m3"] };
+        var account = new DomainAccount { Id = "507f1f77bcf86cd799439012", UnitAssignment = "Bravo" };
+        var parentUnit = new DomainUnit { Name = "Bravo", Members = ["507f1f77bcf86cd799439013"] };
+        var childUnit = new DomainUnit { Name = "Bravo-1", Members = ["507f1f77bcf86cd799439016", "507f1f77bcf86cd799439017"] };
         var units = new List<DomainUnit> { new() { Name = "Alpha" }, parentUnit };
 
-        _mockHttpContextService.Setup(x => x.GetUserId()).Returns("user1");
-        _mockAccountContext.Setup(x => x.GetSingle("user1")).Returns(account);
+        _mockHttpContextService.Setup(x => x.GetUserId()).Returns("507f1f77bcf86cd799439012");
+        _mockAccountContext.Setup(x => x.GetSingle("507f1f77bcf86cd799439012")).Returns(account);
         _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>())).Returns<Func<DomainUnit, bool>>(pred => units.FirstOrDefault(pred));
         _mockUnitsService.Setup(x => x.GetAllChildren(parentUnit, true)).Returns([parentUnit, childUnit]);
 
         await _subject.ExecuteAsync(new GetPagedLoasQueryArgs(1, 10, "", LoaSelectionMode.Current, LoaDateMode.All, null, LoaViewMode.Coc));
 
-        RenderFilter().ToJson().Should().Contain("m1").And.Contain("m2").And.Contain("m3");
+        RenderFilter().ToJson().Should().Contain("507f1f77bcf86cd799439013").And.Contain("507f1f77bcf86cd799439016").And.Contain("507f1f77bcf86cd799439017");
     }
 
     [Theory]
@@ -167,12 +167,9 @@ public class GetPagedLoasQueryTests
 
         await _subject.ExecuteAsync(new GetPagedLoasQueryArgs(1, 10, "", LoaSelectionMode.Current, LoaDateMode.NextOp, null, LoaViewMode.All));
 
-        var expectedDateFilter = Builders<DomainLoaWithAccount>.Filter.And(
-                                                                   Builders<DomainLoaWithAccount>.Filter.Lte(x => x.Start, expected),
-                                                                   Builders<DomainLoaWithAccount>.Filter.Gte(x => x.End, expected)
-                                                               )
-                                                               .Render(LoaRenderArgs);
-        RenderFilter()["$and"].AsBsonArray.Should().Contain(d => d == expectedDateFilter);
+        var clauses = RenderFilter()["$and"].AsBsonArray;
+        clauses.Should().Contain(Builders<DomainLoaWithAccount>.Filter.Lte(x => x.Start, expected).Render(LoaRenderArgs));
+        clauses.Should().Contain(Builders<DomainLoaWithAccount>.Filter.Gte(x => x.End, expected).Render(LoaRenderArgs));
     }
 
     [Theory]
@@ -191,12 +188,9 @@ public class GetPagedLoasQueryTests
 
         await _subject.ExecuteAsync(new GetPagedLoasQueryArgs(1, 10, "", LoaSelectionMode.Current, LoaDateMode.NextTraining, null, LoaViewMode.All));
 
-        var expectedDateFilter = Builders<DomainLoaWithAccount>.Filter.And(
-                                                                   Builders<DomainLoaWithAccount>.Filter.Lte(x => x.Start, expected),
-                                                                   Builders<DomainLoaWithAccount>.Filter.Gte(x => x.End, expected)
-                                                               )
-                                                               .Render(LoaRenderArgs);
-        RenderFilter()["$and"].AsBsonArray.Should().Contain(d => d == expectedDateFilter);
+        var clauses = RenderFilter()["$and"].AsBsonArray;
+        clauses.Should().Contain(Builders<DomainLoaWithAccount>.Filter.Lte(x => x.Start, expected).Render(LoaRenderArgs));
+        clauses.Should().Contain(Builders<DomainLoaWithAccount>.Filter.Gte(x => x.End, expected).Render(LoaRenderArgs));
     }
 
     [Fact]
@@ -207,12 +201,9 @@ public class GetPagedLoasQueryTests
 
         await _subject.ExecuteAsync(new GetPagedLoasQueryArgs(1, 10, "", LoaSelectionMode.Current, LoaDateMode.Select, selected, LoaViewMode.All));
 
-        var expectedDateFilter = Builders<DomainLoaWithAccount>.Filter.And(
-                                                                   Builders<DomainLoaWithAccount>.Filter.Lte(x => x.Start, expected),
-                                                                   Builders<DomainLoaWithAccount>.Filter.Gte(x => x.End, expected)
-                                                               )
-                                                               .Render(LoaRenderArgs);
-        RenderFilter()["$and"].AsBsonArray.Should().Contain(d => d == expectedDateFilter);
+        var clauses = RenderFilter()["$and"].AsBsonArray;
+        clauses.Should().Contain(Builders<DomainLoaWithAccount>.Filter.Lte(x => x.Start, expected).Render(LoaRenderArgs));
+        clauses.Should().Contain(Builders<DomainLoaWithAccount>.Filter.Gte(x => x.End, expected).Render(LoaRenderArgs));
     }
 
     [Fact]
@@ -244,7 +235,17 @@ public class GetPagedLoasQueryTests
             LoaSelectionMode.Past   => Builders<DomainLoaWithAccount>.Filter.Lt(x => x.End, today),
             _                       => throw new ArgumentOutOfRangeException(nameof(mode))
         };
-        RenderFilter()["$and"].AsBsonArray.Should().Contain(d => d == expectedFilter.Render(LoaRenderArgs));
+        var renderedExpected = Builders<DomainLoaWithAccount>.Filter.And(
+                                                                 expectedFilter,
+                                                                 Builders<DomainLoaWithAccount>.Filter.Empty,
+                                                                 Builders<DomainLoaWithAccount>.Filter.In(
+                                                                     x => x.Recipient,
+                                                                     new[] { "507f1f77bcf86cd799439011" }
+                                                                 ),
+                                                                 Builders<DomainLoaWithAccount>.Filter.Empty
+                                                             )
+                                                             .Render(LoaRenderArgs);
+        RenderFilter().Should().BeEquivalentTo(renderedExpected);
 
         var expectedSort = mode switch
         {
@@ -279,6 +280,6 @@ public class GetPagedLoasQueryTests
         await _subject.ExecuteAsync(new GetPagedLoasQueryArgs(1, 10, "test(special)", LoaSelectionMode.Current, LoaDateMode.All, null, LoaViewMode.All));
 
         var rendered = capturedBuilder("test(special)").Render(LoaRenderArgs).ToJson();
-        rendered.Should().Contain(@"test\(special\)");
+        rendered.Should().Contain(@"test\\(special\\)");
     }
 }
