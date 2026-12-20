@@ -105,7 +105,7 @@ public partial class DevRunService : IDevRunService
         }
         catch (Exception ex)
         {
-            if (launch is null)
+            if (launch is null && ex is not TimeoutException)
             {
                 AbandonUnstarted(run, record, ex);
             }

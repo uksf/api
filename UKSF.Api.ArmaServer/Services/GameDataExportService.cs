@@ -104,9 +104,9 @@ public class GameDataExportService : IGameDataExportService
             _ = Task.Run(() => RunWatcherAsync(run, current, record, launch));
             return new TriggerResult(TriggerOutcome.Started, runId);
         }
-        catch
+        catch (Exception exception)
         {
-            if (launch is null)
+            if (launch is null && exception is not TimeoutException)
             {
                 _gate.Release(runId);
             }
