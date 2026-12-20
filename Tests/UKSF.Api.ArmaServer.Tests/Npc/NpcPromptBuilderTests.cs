@@ -100,7 +100,7 @@ public class NpcPromptBuilderTests
         ];
         var u = NpcPromptBuilder.BuildUserPrompt(req);
         u.Should().Contain("[p1] who are you?");
-        u.Should().Contain("You said: [mood:neutral] Leave."); // npc turns carry their mood back into history
+        u.Should().Contain("You said: [mood:neutral] Leave.");
         u.Should().Contain("where is the ammo?");
         u.Should().Contain("Now speaking to you");
     }

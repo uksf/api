@@ -18,8 +18,8 @@ public class NpcNameMatcherTests
     }
 
     [Theory]
-    [InlineData("Mel, open the gate.")] // STT heard the guard's name short
-    [InlineData("Murl, let me through")] // accent flattens the vowel
+    [InlineData("Mel, open the gate.")]
+    [InlineData("Murl, let me through")]
     [InlineData("Merle, a word")]
     public void Stt_Mangled_Name_Still_Resolves(string text)
     {
@@ -28,7 +28,7 @@ public class NpcNameMatcherTests
 
     [Theory]
     [InlineData("Tomas, over here.")]
-    [InlineData("Thomas, a question")] // the other guard, through a common spelling
+    [InlineData("Thomas, a question")]
     public void Another_Npc_Name_Is_Other(string text)
     {
         NpcNameMatcher.Classify(text, "Merl", TwoGuards).Should().Be(NpcNameMatcher.Match.Other);
@@ -46,7 +46,6 @@ public class NpcNameMatcherTests
     [Fact]
     public void Two_Equally_Plausible_Matches_Are_Borderline_Not_A_Guess()
     {
-        // Merl and Marl stand together; "Marl" is one edit from both.
         NpcNameMatcher.Classify("Marl, open up", "Merl", ["Merl", "Marl"]).Should().Be(NpcNameMatcher.Match.Borderline);
     }
 
