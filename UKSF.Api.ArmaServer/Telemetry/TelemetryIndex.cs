@@ -30,10 +30,24 @@ public sealed class TelemetryIndex(IMongoDatabase database) : ITelemetryIndex
                 ),
                 cancellationToken: cancellationToken
             );
+            await _entries.Indexes.CreateOneAsync(
+                new CreateIndexModel<TelemetryEntry>(
+                    Builders<TelemetryEntry>.IndexKeys.Ascending(x => x.ReceivedAt),
+                    new CreateIndexOptions { Name = "ix_received_at" }
+                ),
+                cancellationToken: cancellationToken
+            );
             await _tokens.Indexes.CreateOneAsync(
                 new CreateIndexModel<TelemetryToken>(
                     Builders<TelemetryToken>.IndexKeys.Ascending(x => x.Hash),
                     new CreateIndexOptions { Name = "ix_token_hash", Unique = true }
+                ),
+                cancellationToken: cancellationToken
+            );
+            await _tokens.Indexes.CreateOneAsync(
+                new CreateIndexModel<TelemetryToken>(
+                    Builders<TelemetryToken>.IndexKeys.Ascending(x => x.RunId),
+                    new CreateIndexOptions { Name = "ix_token_run" }
                 ),
                 cancellationToken: cancellationToken
             );

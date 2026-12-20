@@ -18,6 +18,30 @@ public class TelemetryStatisticsStore(IMongoDatabase database)
     private readonly IMongoCollection<MissionStats> _missions = database.GetCollection<MissionStats>("missionStats");
     private readonly IMongoCollection<PlayerMissionStats> _players = database.GetCollection<PlayerMissionStats>("playerMissionStats");
     private readonly IMongoCollection<TelemetryEntry> _segments = database.GetCollection<TelemetryEntry>("telemetrySegments");
+    private readonly SemaphoreSlim _indexLock = new(1, 1);
+    private bool _ready;
+
+    private async Task EnsureIndexes(CancellationToken cancellationToken)
+    {
+        if (_ready) return;
+        await _indexLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (_ready) return;
+            await _builds.Indexes.CreateOneAsync(
+                new CreateIndexModel<TelemetryStatisticsBuild>(
+                    Builders<TelemetryStatisticsBuild>.IndexKeys.Ascending(x => x.RunId),
+                    new CreateIndexOptions { Name = "ix_run_id", Unique = true }
+                ),
+                cancellationToken: cancellationToken
+            );
+            _ready = true;
+        }
+        finally
+        {
+            _indexLock.Release();
+        }
+    }
 
     public virtual async Task<List<string>> RunsReceivedSince(DateTime since, CancellationToken cancellationToken) =>
         await (await _segments.DistinctAsync(x => x.RunId, x => x.ReceivedAt >= since, cancellationToken: cancellationToken)).ToListAsync(cancellationToken);
@@ -25,8 +49,11 @@ public class TelemetryStatisticsStore(IMongoDatabase database)
     public virtual Task<List<TelemetryEntry>> Segments(string runId, CancellationToken cancellationToken) =>
         _segments.Find(x => x.RunId == runId).SortBy(x => x.ProducerId).ThenBy(x => x.SegNo).ToListAsync(cancellationToken);
 
-    public virtual Task<TelemetryStatisticsBuild> Build(string runId, CancellationToken cancellationToken) =>
-        _builds.Find(x => x.RunId == runId).FirstOrDefaultAsync(cancellationToken);
+    public virtual async Task<TelemetryStatisticsBuild> Build(string runId, CancellationToken cancellationToken)
+    {
+        await EnsureIndexes(cancellationToken);
+        return await _builds.Find(x => x.RunId == runId).FirstOrDefaultAsync(cancellationToken);
+    }
 
     public virtual async Task Save(string runId, string fingerprint, TelemetryStatisticsResult result, CancellationToken cancellationToken)
     {

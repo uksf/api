@@ -15,11 +15,11 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
 {
     private const string Collection = "persistenceSessions";
 
-    private bool _keyIndexReady;
+    private bool _indexesReady;
 
     public async Task<bool> SaveIfNewer(DomainPersistenceSession session, string sessionId)
     {
-        await EnsureUniqueKeyIndex();
+        await EnsureIndexes();
 
         var key = session.Key;
         var enqueuedAt = session.SaveEnqueuedAt;
@@ -85,7 +85,7 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
     public async Task<SaveCommitResult> CommitReceipt(DomainPersistenceSession session, string sessionId, string saveId, string sha256, int serverPort)
     {
         using var deadline = new CancellationTokenSource(PersistenceReceiptCommit.AcknowledgementBudget);
-        await EnsureUniqueKeyIndex(deadline.Token);
+        await EnsureIndexes(deadline.Token);
         var collection = database.GetCollection<DomainPersistenceSession>(Collection)
                                  .WithWriteConcern(PersistenceReceiptCommit.JournaledMajority)
                                  .WithReadConcern(ReadConcern.Majority)
@@ -93,18 +93,28 @@ public class PersistenceSessionsContext(IMongoCollectionFactory mongoCollectionF
         return await PersistenceReceiptCommit.Commit(database, collection, session, sessionId, saveId, sha256, serverPort, deadline.Token);
     }
 
-    private async Task EnsureUniqueKeyIndex(CancellationToken cancellationToken = default)
+    private async Task EnsureIndexes(CancellationToken cancellationToken = default)
     {
-        if (_keyIndexReady)
+        if (_indexesReady)
         {
             return;
         }
 
-        var model = new CreateIndexModel<DomainPersistenceSession>(
-            Builders<DomainPersistenceSession>.IndexKeys.Ascending(x => x.Key),
-            new CreateIndexOptions { Name = "ix_key", Unique = true }
+        var collection = database.GetCollection<DomainPersistenceSession>(Collection);
+        await collection.Indexes.CreateOneAsync(
+            new CreateIndexModel<DomainPersistenceSession>(
+                Builders<DomainPersistenceSession>.IndexKeys.Ascending(x => x.Key),
+                new CreateIndexOptions { Name = "ix_key", Unique = true }
+            ),
+            cancellationToken: cancellationToken
         );
-        await database.GetCollection<DomainPersistenceSession>(Collection).Indexes.CreateOneAsync(model, cancellationToken: cancellationToken);
-        _keyIndexReady = true;
+        await collection.Indexes.CreateOneAsync(
+            new CreateIndexModel<DomainPersistenceSession>(
+                Builders<DomainPersistenceSession>.IndexKeys.Ascending(x => x.ServerPort).Descending(x => x.SavedAt),
+                new CreateIndexOptions { Name = "ix_server_port_saved_at" }
+            ),
+            cancellationToken: cancellationToken
+        );
+        _indexesReady = true;
     }
 }
