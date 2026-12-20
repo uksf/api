@@ -70,6 +70,33 @@ public class TelemetryCombatTests
     }
 
     [Fact]
+    public void Unhit_weapon_normalizes_min_engagement_distance_to_zero()
+    {
+        var result = Build(Base().At(1).Shot("2:1", 1, "arifle_MX_F", "30Rnd_65x39_caseless_mag", "B_65x39_Caseless", Origin));
+
+        var weapon = result.Players["P1"].WeaponBreakdown["arifle_MX_F"];
+        weapon.MinEngagementDistance.Should().Be(0);
+        weapon.AmmoBreakdown["B_65x39_Caseless"].MinEngagementDistance.Should().Be(0);
+    }
+
+    [Fact]
+    public void Summing_unhit_and_hit_runs_keeps_the_hit_min_engagement_distance()
+    {
+        var unhit = Base().At(1).Shot("2:1", 1, "arifle_MX_F", "30Rnd_65x39_caseless_mag", "B_65x39_Caseless", Origin).Rows();
+        var hit = Base()
+                  .At(1)
+                  .Shot("2:1", 1, "arifle_MX_F", "30Rnd_65x39_caseless_mag", "B_65x39_Caseless", Origin)
+                  .Hit(1, "3:1", [60, 80, 0], "spine3")
+                  .Rows();
+
+        var result = UKSF.Api.ArmaServer.Telemetry.Statistics.TelemetryStatistics.Build([unhit, hit]);
+
+        var weapon = result.Players["P1"].WeaponBreakdown["arifle_MX_F"];
+        weapon.MinEngagementDistance.Should().Be(100);
+        weapon.AmmoBreakdown["B_65x39_Caseless"].MinEngagementDistance.Should().Be(100);
+    }
+
+    [Fact]
     public void Infantry_hits_are_classified_by_body_part()
     {
         var writer = Base().At(1);

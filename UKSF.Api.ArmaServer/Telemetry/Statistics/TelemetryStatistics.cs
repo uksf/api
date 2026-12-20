@@ -74,9 +74,25 @@ public sealed class TelemetryStatistics
 
         new TelemetryKills(this).Apply();
         TelemetryMovement.Apply(this);
+        NormalizeMinDistances(_players.Values);
         Run.Samples.Clear();
         _mission.Gaps = TelemetryGaps.Find(Run, _coverage);
         return new TelemetryStatisticsResult(_players, _mission);
+    }
+
+    internal static void NormalizeMinDistances(IEnumerable<PlayerMissionStats> players)
+    {
+        foreach (var player in players)
+        {
+            foreach (var weapon in player.WeaponBreakdown.Values)
+            {
+                if (weapon.Hits == 0) weapon.MinEngagementDistance = 0;
+                foreach (var ammo in weapon.AmmoBreakdown.Values)
+                {
+                    if (ammo.Hits == 0) ammo.MinEngagementDistance = 0;
+                }
+            }
+        }
     }
 
     internal MissionStats Mission => _mission;

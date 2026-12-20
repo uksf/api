@@ -28,6 +28,7 @@ internal static class TelemetryStatisticsSum
             mission.Gaps.AddRange(run.Mission.Gaps);
         }
 
+        TelemetryStatistics.NormalizeMinDistances(players.Values);
         return new TelemetryStatisticsResult(players, mission);
     }
 
@@ -84,7 +85,7 @@ internal static class TelemetryStatisticsSum
             sum.Shots += weaponStats.Shots;
             sum.Hits += weaponStats.Hits;
             sum.EngagementDistanceSum += weaponStats.EngagementDistanceSum;
-            sum.MinEngagementDistance = Math.Min(sum.MinEngagementDistance, weaponStats.MinEngagementDistance);
+            if (weaponStats.Hits > 0) sum.MinEngagementDistance = Math.Min(sum.MinEngagementDistance, weaponStats.MinEngagementDistance);
             sum.MaxEngagementDistance = Math.Max(sum.MaxEngagementDistance, weaponStats.MaxEngagementDistance);
             foreach (var (ammo, ammoStats) in weaponStats.AmmoBreakdown)
             {
@@ -92,7 +93,7 @@ internal static class TelemetryStatisticsSum
                 ammoSum.Shots += ammoStats.Shots;
                 ammoSum.Hits += ammoStats.Hits;
                 ammoSum.EngagementDistanceSum += ammoStats.EngagementDistanceSum;
-                ammoSum.MinEngagementDistance = Math.Min(ammoSum.MinEngagementDistance, ammoStats.MinEngagementDistance);
+                if (ammoStats.Hits > 0) ammoSum.MinEngagementDistance = Math.Min(ammoSum.MinEngagementDistance, ammoStats.MinEngagementDistance);
                 ammoSum.MaxEngagementDistance = Math.Max(ammoSum.MaxEngagementDistance, ammoStats.MaxEngagementDistance);
                 AddCounts(ammoSum.BodyPartHits, ammoStats.BodyPartHits);
             }
