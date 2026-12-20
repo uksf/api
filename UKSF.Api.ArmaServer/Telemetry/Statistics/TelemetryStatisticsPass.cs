@@ -16,10 +16,10 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
 
     public async Task<TelemetryStatisticsResult> Compute(IEnumerable<string> runIds, CancellationToken cancellationToken)
     {
-        if (archive() is null) return null;
         await Enter(cancellationToken);
         try
         {
+            if (archive() is null) return null;
             var runs = new List<TelemetryStatisticsResult>();
             foreach (var runId in runIds) runs.Add(From(await store.Segments(runId, cancellationToken)));
             return runs.Count == 1 ? runs[0] : TelemetryStatisticsSum.Sum(runs);
