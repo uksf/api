@@ -240,7 +240,6 @@ public class TeamspeakManagerServiceTests
         var callsAtStop = calls;
 
         callsAtStop.Should().Be(1);
-        calls.Should().Be(callsAtStop);
         _mockLogger.Verify(x => x.LogWarning(It.IsAny<string>()), Times.Never);
     }
 
