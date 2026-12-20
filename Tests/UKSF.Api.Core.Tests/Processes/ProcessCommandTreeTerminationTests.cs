@@ -12,6 +12,7 @@ namespace UKSF.Api.Core.Tests.Processes;
 
 public class ProcessCommandTreeTerminationTests : IDisposable
 {
+    private static readonly TimeSpan ProcessTimeout = OperatingSystem.IsWindows() ? TimeSpan.FromSeconds(10) : TimeSpan.FromSeconds(3);
     private readonly List<int> _spawnedPids = [];
 
     public void Dispose()
@@ -40,7 +41,7 @@ public class ProcessCommandTreeTerminationTests : IDisposable
         var command = new ProcessCommandFactory(logger.Object).CreateCommand(executable, ".", arguments)
                                                               .WithProcessId("build-timeout")
                                                               .WithProcessTracker(tracker.Object)
-                                                              .WithTimeout(TimeSpan.FromSeconds(3));
+                                                              .WithTimeout(ProcessTimeout);
 
         var childPid = 0;
         var outputs = new List<UKSF.Api.Core.Processes.ProcessOutputLine>();
@@ -110,7 +111,7 @@ public class ProcessCommandTreeTerminationTests : IDisposable
         if (OperatingSystem.IsWindows())
         {
             return ("powershell.exe",
-                    "-NoProfile -Command \"$c = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -PassThru -WindowStyle Hidden; Write-Output ('CHILD:' + $c.Id); Start-Sleep 60\"");
+                    "-NoProfile -NonInteractive -Command \"$c = Start-Process -FilePath cmd.exe -ArgumentList '/c','ping -n 61 127.0.0.1 >nul' -PassThru -WindowStyle Hidden; Write-Output ('CHILD:' + $c.Id); Start-Sleep 60\"");
         }
 
         return ("sh", "-c \"sleep 60 & echo CHILD:$!; wait\"");

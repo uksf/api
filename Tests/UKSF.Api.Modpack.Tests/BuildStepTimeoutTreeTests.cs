@@ -18,6 +18,7 @@ namespace UKSF.Api.Modpack.Tests;
 
 public class BuildStepTimeoutTreeTests : IDisposable
 {
+    private static readonly int StepTimeoutMs = OperatingSystem.IsWindows() ? 10000 : 3000;
     private readonly List<int> _spawnedPids = [];
 
     public void Dispose()
@@ -92,7 +93,7 @@ public class BuildStepTimeoutTreeTests : IDisposable
         if (OperatingSystem.IsWindows())
         {
             return ("powershell.exe",
-                    "-NoProfile -Command \"$c = Start-Process -FilePath powershell.exe -ArgumentList '-NoProfile','-Command','Start-Sleep 60' -PassThru -WindowStyle Hidden; Write-Output ('CHILD:' + $c.Id); Start-Sleep 60\"");
+                    "-NoProfile -NonInteractive -Command \"$c = Start-Process -FilePath cmd.exe -ArgumentList '/c','ping -n 61 127.0.0.1 >nul' -PassThru -WindowStyle Hidden; Write-Output ('CHILD:' + $c.Id); Start-Sleep 60\"");
         }
 
         return ("sh", "-c \"sleep 60 & echo CHILD:$!; wait\"");
@@ -129,7 +130,7 @@ public class BuildStepTimeoutTreeTests : IDisposable
         protected override async Task ProcessExecute()
         {
             var (executable, arguments) = ParentChildSleepCommand();
-            await RunProcess(".", executable, arguments, 3000, log: true, redirectStderrToOutput: true);
+            await RunProcess(".", executable, arguments, StepTimeoutMs, log: true, redirectStderrToOutput: true);
         }
     }
 }
