@@ -83,7 +83,11 @@ public class BuildStepTests
 
         // Act & Assert
         // With a pre-cancelled token, we expect a TaskCanceledException
-        await Assert.ThrowsAsync<TaskCanceledException>(async () => { await buildStep.RunProcess(".", executable, args, 5000, true, raiseErrors: false); });
+        await Assert.ThrowsAsync<OperationCanceledException>(async () =>
+            {
+                await buildStep.RunProcess(".", executable, args, 5000, true, raiseErrors: false);
+            }
+        );
     }
 
     [Fact]

@@ -164,38 +164,34 @@ public class FileBuildStep : BuildStep
 
     internal async Task ParallelProcessFiles(IEnumerable<FileInfo> files, int taskLimit, Func<FileInfo, Task> process, Func<string> getLog, string error)
     {
-        SemaphoreSlim taskLimiter = new(taskLimit);
-        var tasks = files.Select(file =>
-            {
-                return Task.Run(
-                    async () =>
-                    {
-                        CancellationTokenSource.Token.ThrowIfCancellationRequested();
+        using SemaphoreSlim taskLimiter = new(taskLimit);
+        var tasks = files.Select(file => Task.Run(
+                                     async () =>
+                                     {
+                                         CancellationTokenSource.Token.ThrowIfCancellationRequested();
+                                         await taskLimiter.WaitAsync(CancellationTokenSource.Token);
 
-                        try
-                        {
-                            await taskLimiter.WaitAsync(CancellationTokenSource.Token);
-                            CancellationTokenSource.Token.ThrowIfCancellationRequested();
-
-                            await process(file);
-                            StepLogger.LogInline(getLog());
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            throw;
-                        }
-                        catch (Exception exception)
-                        {
-                            throw new Exception($"{error} '{file}'\n{exception.GetCompleteMessage()}", exception);
-                        }
-                        finally
-                        {
-                            taskLimiter.Release();
-                        }
-                    },
-                    CancellationTokenSource.Token
-                );
-            }
+                                         try
+                                         {
+                                             CancellationTokenSource.Token.ThrowIfCancellationRequested();
+                                             await process(file);
+                                             StepLogger.LogInline(getLog());
+                                         }
+                                         catch (OperationCanceledException)
+                                         {
+                                             throw;
+                                         }
+                                         catch (Exception exception)
+                                         {
+                                             throw new Exception($"{error} '{file}'\n{exception.GetCompleteMessage()}", exception);
+                                         }
+                                         finally
+                                         {
+                                             taskLimiter.Release();
+                                         }
+                                     },
+                                     CancellationTokenSource.Token
+                                 )
         );
 
         StepLogger.Log(getLog());
@@ -205,41 +201,33 @@ public class FileBuildStep : BuildStep
     internal async Task BatchProcessFiles(IEnumerable<FileInfo> files, int batchSize, Func<FileInfo, Task> process, Func<string> getLog, string error)
     {
         StepLogger.Log(getLog());
-        var filesList = files.ToList();
-        var fileBatches = new List<List<FileInfo>>();
-        do
+        foreach (var batch in files.Chunk(batchSize))
         {
-            fileBatches.Add(filesList.Take(batchSize).ToList());
-            filesList = filesList.Skip(batchSize).ToList();
-        }
-        while (filesList.Any());
+            await Parallel.ForEachAsync(
+                batch,
+                new ParallelOptions
+                {
+                    MaxDegreeOfParallelism = Math.Min(batchSize, Environment.ProcessorCount), CancellationToken = CancellationTokenSource.Token
+                },
+                async (fileInfo, _) =>
+                {
+                    try
+                    {
+                        await process(fileInfo);
+                        StepLogger.LogInline(getLog());
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception)
+                    {
+                        await CancellationTokenSource.CancelAsync();
+                        throw new Exception($"{error} '{fileInfo}'\n{exception.GetCompleteMessage()}", exception);
+                    }
+                }
+            );
 
-        var batchesTasks = fileBatches.Select(batch => batch.Select(async fileInfo =>
-                                                                {
-                                                                    try
-                                                                    {
-                                                                        await process(fileInfo);
-                                                                        StepLogger.LogInline(getLog());
-                                                                    }
-                                                                    catch (OperationCanceledException)
-                                                                    {
-                                                                        throw;
-                                                                    }
-                                                                    catch (Exception exception)
-                                                                    {
-                                                                        CancellationTokenSource.Cancel();
-                                                                        throw new Exception(
-                                                                            $"{error} '{fileInfo}'\n{exception.GetCompleteMessage()}",
-                                                                            exception
-                                                                        );
-                                                                    }
-                                                                }
-                                                            )
-                                                            .ToList()
-        );
-        foreach (var batchTasks in batchesTasks)
-        {
-            await Task.WhenAll(batchTasks);
             StepLogger.LogInline(getLog());
             CancellationTokenSource.Token.ThrowIfCancellationRequested();
         }
