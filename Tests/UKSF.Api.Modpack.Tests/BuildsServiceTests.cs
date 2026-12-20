@@ -17,7 +17,7 @@ using Xunit;
 
 namespace UKSF.Api.Modpack.Tests;
 
-public class BuildsServiceTests
+public partial class BuildsServiceTests
 {
     private readonly Mock<IAccountContext> _mockAccountContext;
     private readonly Mock<IBuildsContext> _mockBuildsContext;
@@ -47,7 +47,6 @@ public class BuildsServiceTests
     [Fact]
     public async Task CancelInterruptedBuilds_Should_ReturnCountOfCancelledBuilds()
     {
-        // Arrange
         var runningBuilds = new List<DomainModpackBuild>
         {
             new()
@@ -66,10 +65,8 @@ public class BuildsServiceTests
 
         _mockBuildsContext.Setup(x => x.Get(It.IsAny<Func<DomainModpackBuild, bool>>())).Returns(runningBuilds);
 
-        // Act
         var result = await _subject.CancelInterruptedBuilds();
 
-        // Assert
         result.Should().Be(2);
 
         foreach (var build in runningBuilds)
@@ -88,20 +85,16 @@ public class BuildsServiceTests
     [Fact]
     public async Task CancelInterruptedBuilds_Should_ReturnZero_WhenNoRunningBuilds()
     {
-        // Arrange
         _mockBuildsContext.Setup(x => x.Get(It.IsAny<Func<DomainModpackBuild, bool>>())).Returns(new List<DomainModpackBuild>());
 
-        // Act
         var result = await _subject.CancelInterruptedBuilds();
 
-        // Assert
         result.Should().Be(0);
     }
 
     [Fact]
     public async Task EmergencyCleanupStuckBuilds_Should_MarkBuildsAsCancelled()
     {
-        // Arrange
         _mockProcessTracker.Setup(x => x.KillTrackedProcesses(null)).Returns(2);
 
         var runningBuild = new DomainModpackBuild
@@ -113,10 +106,8 @@ public class BuildsServiceTests
 
         _mockBuildsContext.Setup(x => x.Get(It.IsAny<Func<DomainModpackBuild, bool>>())).Returns(new List<DomainModpackBuild> { runningBuild });
 
-        // Act
         var result = await _subject.EmergencyCleanupStuckBuilds();
 
-        // Assert
         result.ProcessesKilled.Should().Be(2);
         result.BuildsCancelled.Should().Be(1);
 
@@ -133,14 +124,11 @@ public class BuildsServiceTests
     [Fact]
     public async Task EmergencyCleanupStuckBuilds_Should_ReturnZero_WhenNoRunningBuilds()
     {
-        // Arrange
         _mockProcessTracker.Setup(x => x.KillTrackedProcesses(null)).Returns(0);
         _mockBuildsContext.Setup(x => x.Get(It.IsAny<Func<DomainModpackBuild, bool>>())).Returns(new List<DomainModpackBuild>());
 
-        // Act
         var result = await _subject.EmergencyCleanupStuckBuilds();
 
-        // Assert
         result.ProcessesKilled.Should().Be(0);
         result.BuildsCancelled.Should().Be(0);
         _mockProcessTracker.Verify(x => x.KillTrackedProcesses(null), Times.Once);
@@ -149,7 +137,6 @@ public class BuildsServiceTests
     [Fact]
     public async Task EmergencyCleanupStuckBuilds_Should_UseProcessTracker_ToKillStuckProcesses()
     {
-        // Arrange
         _mockProcessTracker.Setup(x => x.KillTrackedProcesses(null)).Returns(3);
 
         var runningBuild = new DomainModpackBuild
@@ -161,10 +148,8 @@ public class BuildsServiceTests
 
         _mockBuildsContext.Setup(x => x.Get(It.IsAny<Func<DomainModpackBuild, bool>>())).Returns(new List<DomainModpackBuild> { runningBuild });
 
-        // Act
         var result = await _subject.EmergencyCleanupStuckBuilds();
 
-        // Assert
         result.ProcessesKilled.Should().Be(3);
         result.BuildsCancelled.Should().Be(1);
         _mockProcessTracker.Verify(x => x.KillTrackedProcesses(null), Times.Once);
@@ -268,85 +253,6 @@ public class BuildsServiceTests
         result.BuildNumber.Should().Be(1);
         result.BuilderId.Should().Be("accountId");
         result.EnvironmentVariables.Should().Contain("configuration", "release");
-        result.EnvironmentVariables.Should().NotContainKeys("ace_updated", "acre_updated", "uksf_air_updated");
-    }
-
-    [Fact]
-    public async Task When_creating_rc_build_with_previous_failed_build()
-    {
-        const string Version = "1.1.0";
-        _mockBuildsContext.Setup(x => x.Get(It.IsAny<Func<DomainModpackBuild, bool>>()))
-                          .Returns(
-                              new List<DomainModpackBuild>
-                              {
-                                  new()
-                                  {
-                                      Version = Version,
-                                      BuildNumber = 1,
-                                      EnvironmentVariables = new Dictionary<string, object>
-                                      {
-                                          { "configuration", "release" },
-                                          { "ace_updated", true },
-                                          { "acre_updated", true },
-                                          { "uksf_air_updated", true }
-                                      },
-                                      Steps =
-                                      [
-                                          new ModpackBuildStep("Build ACE") { Finished = true, BuildResult = ModpackBuildResult.Failed },
-
-                                          new ModpackBuildStep("Build ACRE") { Finished = true, BuildResult = ModpackBuildResult.Cancelled },
-
-                                          new ModpackBuildStep("Build Air") { Finished = false }
-                                      ]
-                                  }
-                              }
-                          );
-
-        _mockAccountContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainAccount, bool>>())).Returns(new DomainAccount { Id = "accountId" });
-        _mockBuildStepService.Setup(x => x.GetSteps(GameEnvironment.Rc)).Returns([]);
-
-        GithubCommit githubCommit = new() { Author = "author" };
-        var result = await _subject.CreateRcBuild(Version, githubCommit);
-
-        result.Environment.Should().Be(GameEnvironment.Rc);
-        result.BuildNumber.Should().Be(2);
-        result.BuilderId.Should().Be("accountId");
-        result.EnvironmentVariables.Should().Contain("ace_updated", true);
-        result.EnvironmentVariables.Should().Contain("acre_updated", true);
-        result.EnvironmentVariables.Should().Contain("uksf_air_updated", true);
-    }
-
-    [Fact]
-    public async Task When_creating_rc_build_with_previous_successful_build()
-    {
-        const string Version = "1.1.0";
-        _mockBuildsContext.Setup(x => x.Get(It.IsAny<Func<DomainModpackBuild, bool>>()))
-                          .Returns(
-                              new List<DomainModpackBuild>
-                              {
-                                  new()
-                                  {
-                                      Version = Version,
-                                      BuildNumber = 1,
-                                      EnvironmentVariables = new Dictionary<string, object>
-                                      {
-                                          { "configuration", "release" },
-                                          { "ace_updated", true },
-                                          { "acre_updated", true },
-                                          { "uksf_air_updated", true }
-                                      }
-                                  }
-                              }
-                          );
-        _mockAccountContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainAccount, bool>>())).Returns(new DomainAccount { Id = "accountId" });
-        _mockBuildStepService.Setup(x => x.GetSteps(GameEnvironment.Rc)).Returns([]);
-
-        GithubCommit githubCommit = new() { Author = "author" };
-        var result = await _subject.CreateRcBuild(Version, githubCommit);
-
-        result.Environment.Should().Be(GameEnvironment.Rc);
-        result.BuildNumber.Should().Be(2);
-        result.BuilderId.Should().Be("accountId");
         result.EnvironmentVariables.Should().NotContainKeys("ace_updated", "acre_updated", "uksf_air_updated");
     }
 }
