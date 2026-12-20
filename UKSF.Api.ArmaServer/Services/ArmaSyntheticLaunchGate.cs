@@ -8,10 +8,12 @@ namespace UKSF.Api.ArmaServer.Services;
 public sealed class ArmaSyntheticLaunchGate : IArmaSyntheticLaunchGate
 {
     private static readonly TimeSpan HostLockWait = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan AcceptanceWait = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan AcceptancePoll = TimeSpan.FromMilliseconds(50);
 
     private readonly string _hostLockPath;
     private readonly TimeSpan _hostLockWait;
+    private readonly TimeSpan _acceptanceWait;
     private readonly IUksfLogger _logger;
     private readonly Lock _lock = new();
     private bool _open;
@@ -25,11 +27,19 @@ public sealed class ArmaSyntheticLaunchGate : IArmaSyntheticLaunchGate
         logger
     ) { }
 
-    internal ArmaSyntheticLaunchGate(LaunchUnits units, string environment, string hostLockPath, TimeSpan hostLockWait, IUksfLogger logger)
+    internal ArmaSyntheticLaunchGate(
+        LaunchUnits units,
+        string environment,
+        string hostLockPath,
+        TimeSpan hostLockWait,
+        IUksfLogger logger,
+        TimeSpan? acceptanceWait = null
+    )
     {
         Units = units is null ? null : new SyntheticUnits(units, environment);
         _hostLockPath = hostLockPath;
         _hostLockWait = hostLockWait;
+        _acceptanceWait = acceptanceWait ?? AcceptanceWait;
         _logger = logger;
     }
 
@@ -108,7 +118,18 @@ public sealed class ArmaSyntheticLaunchGate : IArmaSyntheticLaunchGate
         }
         catch (TimeoutException)
         {
-            while (Units.Query(unit) == LaunchUnitState.Unknown) Thread.Sleep(AcceptancePoll);
+            var deadline = DateTime.UtcNow + _acceptanceWait;
+            LaunchUnitState state;
+            while ((state = Units.Query(unit)) == LaunchUnitState.Unknown && DateTime.UtcNow < deadline)
+            {
+                Thread.Sleep(AcceptancePoll);
+            }
+
+            if (state == LaunchUnitState.Unknown)
+            {
+                _logger.LogWarning($"Synthetic unit {unit} remained unknown after {_acceptanceWait.TotalSeconds:0.#} s; releasing host lock");
+            }
+
             throw;
         }
     }
