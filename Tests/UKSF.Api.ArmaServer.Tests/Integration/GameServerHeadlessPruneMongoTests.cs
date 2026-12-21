@@ -44,7 +44,7 @@ public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
         }
         finally
         {
-            await StopMonitor(server.Id);
+            await StopMonitor(manager, server.Id);
             OwnedProcesses.SightingReader.Value = null;
         }
     }
@@ -79,7 +79,7 @@ public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
         }
         finally
         {
-            await StopMonitor(server.Id);
+            await StopMonitor(manager, server.Id);
             OwnedProcesses.SightingReader.Value = null;
         }
     }
@@ -134,7 +134,7 @@ public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
         finally
         {
             await Stored.UpdateOneAsync(x => x.Id == server.Id, Builders<DomainGameServer>.Update.Set(x => x.HeadlessClients, new List<TrackedProcess>()));
-            await Task.Delay(2500);
+            await manager.MonitorTask.WaitAsync(TimeSpan.FromSeconds(8));
             OwnedProcesses.SightingReader.Value = null;
         }
     }
@@ -175,9 +175,12 @@ public sealed class GameServerHeadlessPruneMongoTests : GameServerMongoHarness
         throw new TimeoutException($"prune write did not complete: [{string.Join(", ", last.HeadlessClients.Select(client => client.ProcessId))}]");
     }
 
-    private async Task StopMonitor(string id)
+    private async Task StopMonitor(GameServerProcessManager manager, string id)
     {
-        await Stored.UpdateOneAsync(x => x.Id == id, Builders<DomainGameServer>.Update.Set(x => x.ProcessId, (int?)null));
-        await Task.Delay(2500);
+        await Stored.UpdateOneAsync(
+            x => x.Id == id,
+            Builders<DomainGameServer>.Update.Set(x => x.ProcessId, (int?)null).Set(x => x.HeadlessClients, new List<TrackedProcess>())
+        );
+        await manager.MonitorTask.WaitAsync(TimeSpan.FromSeconds(8));
     }
 }

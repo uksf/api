@@ -44,7 +44,7 @@ public partial class BuildStep
         Exception delayedException = null;
         var processExitCode = 0;
 
-        await foreach (var outputLine in command.ExecuteAsync(CancellationTokenSource.Token))
+        await foreach (var outputLine in BuildStepProcessRead.Execute(command, CancellationTokenSource.Token))
         {
             results.Add(outputLine.Content);
 

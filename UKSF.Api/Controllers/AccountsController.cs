@@ -97,7 +97,6 @@ public class AccountsController(
             }
             catch
             {
-                // Without its passkey a password-less account cannot sign in, so do not leave it behind
                 await accountContext.Delete(account.Id);
                 throw;
             }
@@ -122,24 +121,27 @@ public class AccountsController(
     [Authorize]
     public async Task ApplyConfirmationCode([FromBody] ApplyConfirmationCodeRequest applyConfirmationCodeRequest)
     {
-        var email = applyConfirmationCodeRequest.Email;
-        var code = applyConfirmationCodeRequest.Code;
-
-        var account = accountContext.GetSingle(x => x.Email == email);
-        if (account == null)
+        var account = accountService.GetUserAccount();
+        if (account.MembershipState != MembershipState.Unconfirmed)
         {
-            throw new BadRequestException($"An account with the email '{email}' doesn't exist. This should be impossible so please contact an admin for help");
+            throw new AccountAlreadyConfirmedException();
         }
 
+        if (!string.Equals(account.Email, applyConfirmationCodeRequest.Email, StringComparison.InvariantCultureIgnoreCase))
+        {
+            throw new BadRequestException("The email address does not match the signed-in account");
+        }
+
+        var code = applyConfirmationCodeRequest.Code;
         var value = await confirmationCodeService.GetConfirmationCodeValue(code);
-        if (value == email)
+        if (string.Equals(value, account.Email, StringComparison.InvariantCultureIgnoreCase))
         {
             await accountContext.Update(account.Id, x => x.MembershipState, MembershipState.Confirmed);
             logger.LogAudit($"Email address confirmed for {account.Id}");
             return;
         }
 
-        await confirmationCodeService.ClearConfirmationCodes(x => x.Value == email);
+        await confirmationCodeService.ClearConfirmationCodes(x => string.Equals(x.Value, account.Email, StringComparison.InvariantCultureIgnoreCase));
         await SendConfirmationCode(account);
         throw new BadRequestException($"The confirmation code was invalid or expired. A new code has been sent to '{account.Email}'");
     }

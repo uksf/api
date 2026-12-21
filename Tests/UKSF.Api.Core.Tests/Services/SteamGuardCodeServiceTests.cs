@@ -10,7 +10,6 @@ namespace UKSF.Api.Core.Tests.Services;
 
 public class SteamGuardCodeServiceTests
 {
-    // base64 of the ASCII bytes "12345678901234567890". Codes below were verified against an independent Steam TOTP implementation.
     private const string KnownSecret = "MTIzNDU2Nzg5MDEyMzQ1Njc4OTA=";
 
     private readonly Mock<IClock> _mockClock = new();
@@ -92,9 +91,9 @@ public class SteamGuardCodeServiceTests
     }
 
     [Theory]
-    [InlineData(1600000000, 20)] // 10s into the 30s window -> 20s remaining
-    [InlineData(1600000029, 21)] // 9s into the window -> 21s remaining
-    [InlineData(1600000020, 30)] // exactly on a boundary -> full window remaining
+    [InlineData(1600000000, 20)]
+    [InlineData(1600000029, 21)]
+    [InlineData(1600000020, 30)]
     public void TimeUntilNextCode_ReturnsSecondsRemainingInWindow(long unixSeconds, double expectedSeconds)
     {
         GivenTime(unixSeconds);

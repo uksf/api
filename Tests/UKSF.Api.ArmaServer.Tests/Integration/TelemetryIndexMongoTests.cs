@@ -56,7 +56,11 @@ public sealed class TelemetryIndexMongoTests : IDisposable
         existing.Outcome.Should().Be("found");
         existing.Entry.Sha256.Should().Be("first");
         var indexes = await _database.GetCollection<TelemetryEntry>("telemetrySegments").Indexes.ListAsync();
-        indexes.ToList().Single(x => x["name"] == "ix_run_producer_segment")["unique"].AsBoolean.Should().BeTrue();
+        var segmentIndexes = indexes.ToList();
+        segmentIndexes.Single(x => x["name"] == "ix_run_producer_segment")["unique"].AsBoolean.Should().BeTrue();
+        segmentIndexes.Should().Contain(x => x["name"] == "ix_received_at");
+        var tokenIndexes = (await _database.GetCollection<TelemetryToken>("telemetryTokens").Indexes.ListAsync()).ToList();
+        tokenIndexes.Should().Contain(x => x["name"] == "ix_token_run");
     }
 
     [Fact]

@@ -48,13 +48,27 @@ public static partial class OwnedProcesses
         }
 
         var process = processUtilities.FindProcessById(tracked.ProcessId);
-        if (process is null || Probe(tracked) != OwnedProcessState.Matches)
+        if (process is null)
         {
             return null;
         }
 
-        processUtilities.KillProcess(process);
-        return process;
+        try
+        {
+            if (Probe(tracked) != OwnedProcessState.Matches)
+            {
+                return null;
+            }
+
+            processUtilities.KillProcess(process);
+            var owned = process;
+            process = null;
+            return owned;
+        }
+        finally
+        {
+            process?.Dispose();
+        }
     }
 
     internal static async Task WaitUntilGoneAsync(IReadOnlyList<TrackedProcess> processes, int pollMs, IUksfLogger logger, string owner)

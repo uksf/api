@@ -56,9 +56,13 @@ public class UnitsControllerTests
     [Fact]
     public async Task DeleteUnit_Should_Sever_Medic_Attachment_For_Attached_Accounts()
     {
-        // Arrange
         var troopId = ObjectId.GenerateNewId().ToString();
-        var troop = new DomainUnit { Id = troopId, Name = "Troop Alpha", Members = [] };
+        var troop = new DomainUnit
+        {
+            Id = troopId,
+            Name = "Troop Alpha",
+            Members = []
+        };
         var attachedAccount = new DomainAccount { Id = "rec", AttachedTroop = troopId };
 
         _mockUnitsContext.Setup(x => x.GetSingle(troopId)).Returns(troop);
@@ -66,17 +70,14 @@ public class UnitsControllerTests
                            .Returns<Func<DomainAccount, bool>>(predicate => new List<DomainAccount> { attachedAccount }.Where(predicate));
         _mockMedicAttachmentService.Setup(x => x.SeverAttachment("rec", It.IsAny<string>())).ReturnsAsync(true);
 
-        // Act
         await _controller.DeleteUnit(troopId);
 
-        // Assert
         _mockMedicAttachmentService.Verify(x => x.SeverAttachment("rec", It.IsAny<string>()), Times.Once);
     }
 
     [Fact]
     public void Get_Should_Filter_Secondary_Units_With_AccountId()
     {
-        // Arrange
         var secondaryUnits = new List<DomainUnit>
         {
             new()
@@ -96,10 +97,8 @@ public class UnitsControllerTests
         _mockUnitsService.Setup(x => x.GetSortedUnits(It.IsAny<Func<DomainUnit, bool>>()))
                          .Returns<Func<DomainUnit, bool>>(predicate => secondaryUnits.Where(predicate));
 
-        // Act
         var result = _controller.Get("secondary", _accountId);
 
-        // Assert
         _mockUnitsService.Verify(x => x.GetSortedUnits(It.IsAny<Func<DomainUnit, bool>>()), Times.Once);
         result.Should().NotBeNull();
     }
@@ -107,7 +106,6 @@ public class UnitsControllerTests
     [Fact]
     public void Get_Should_Filter_Secondary_Units_Without_AccountId()
     {
-        // Arrange
         var secondaryUnits = new List<DomainUnit>
         {
             new()
@@ -127,10 +125,8 @@ public class UnitsControllerTests
         _mockUnitsService.Setup(x => x.GetSortedUnits(It.IsAny<Func<DomainUnit, bool>>()))
                          .Returns<Func<DomainUnit, bool>>(predicate => secondaryUnits.Where(predicate));
 
-        // Act
         var result = _controller.Get("secondary");
 
-        // Assert
         _mockUnitsService.Verify(x => x.GetSortedUnits(It.IsAny<Func<DomainUnit, bool>>()), Times.Once);
         result.Should().NotBeNull();
     }
@@ -138,7 +134,6 @@ public class UnitsControllerTests
     [Fact]
     public void GetUnitsChart_Should_Support_Secondary_Type()
     {
-        // Arrange
         var secondaryRoot = new DomainUnit
         {
             Id = ObjectId.GenerateNewId().ToString(),
@@ -155,10 +150,8 @@ public class UnitsControllerTests
 
         _mockUnitsContext.Setup(x => x.Get(It.IsAny<Func<DomainUnit, bool>>())).Returns(new List<DomainUnit>());
 
-        // Act
         var result = _controller.GetUnitsChart("secondary");
 
-        // Assert
         result.Should().NotBeNull();
         result.Id.Should().Be(secondaryRoot.Id);
         result.Name.Should().Be("Secondary Root");
@@ -167,7 +160,6 @@ public class UnitsControllerTests
     [Fact]
     public async Task GetTree_Should_Include_Secondary_Nodes()
     {
-        // Arrange
         var combatTree = new DomainUnit { Name = "Combat Root", Branch = UnitBranch.Combat };
         var auxiliaryTree = new DomainUnit { Name = "Auxiliary Root", Branch = UnitBranch.Auxiliary };
         var secondaryTree = new DomainUnit { Name = "Secondary Root", Branch = UnitBranch.Secondary };
@@ -186,10 +178,8 @@ public class UnitsControllerTests
         _mockUnitTreeMapper.Setup(x => x.MapUnitTree(auxiliaryTree)).Returns(auxiliaryTreeNode);
         _mockUnitTreeMapper.Setup(x => x.MapUnitTree(secondaryTree)).Returns(secondaryTreeNode);
 
-        // Act
         var result = await _controller.GetTree();
 
-        // Assert
         result.Should().NotBeNull();
         result.CombatNodes.Should().ContainSingle().Which.Should().Be(combatTreeNode);
         result.AuxiliaryNodes.Should().ContainSingle().Which.Should().Be(auxiliaryTreeNode);

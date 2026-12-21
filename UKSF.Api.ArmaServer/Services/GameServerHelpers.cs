@@ -20,7 +20,6 @@ public interface IGameServerHelpers
     string FormatGameServerConfig(DomainGameServer gameServer, int playerCount, string missionSelection);
     string FormatGameServerLaunchArguments(DomainGameServer gameServer);
     string FormatHeadlessClientLaunchArguments(DomainGameServer gameServer, int index);
-    string GetMaxPlayerCountFromConfig(DomainGameServer gameServer);
     int GetMaxCuratorCountFromSettings();
     TimeSpan StripMilliseconds(TimeSpan time);
 
@@ -153,6 +152,8 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
 
     public string FormatGameServerLaunchArguments(DomainGameServer gameServer)
     {
+        var serverMods = FormatGameServerServerMods(gameServer);
+        var mods = FormatGameServerMods(gameServer);
         return $"-config=\"{GetGameServerConfigPath(gameServer)}\"" +
                $" -profiles=\"{GetGameServerProfilesPath(gameServer.Name)}\"" +
                $" -cfg=\"{GetGameServerPerfConfigPath()}\"" +
@@ -160,33 +161,22 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
                $" -port={gameServer.Port}" +
                $" -apiport=\"{gameServer.ApiPort}\"" +
                $" -apiUrl=\"{ApiUrl}\"" +
-               $" {(string.IsNullOrEmpty(FormatGameServerServerMods(gameServer)) ? "" : $"\"-serverMod={FormatGameServerServerMods(gameServer)}\"")}" +
-               $" {(string.IsNullOrEmpty(FormatGameServerMods(gameServer)) ? "" : $"\"-mod={FormatGameServerMods(gameServer)}\"")}" +
+               $" {(string.IsNullOrEmpty(serverMods) ? "" : $"\"-serverMod={serverMods}\"")}" +
+               $" {(string.IsNullOrEmpty(mods) ? "" : $"\"-mod={mods}\"")}" +
                " -bandwidthAlg=2 -hugepages -loadMissionToMemory -filePatching -limitFPS=200";
     }
 
     public string FormatHeadlessClientLaunchArguments(DomainGameServer gameServer, int index)
     {
+        var mods = FormatGameServerMods(gameServer);
         return $"-profiles=\"{GetGameServerProfilesPath($"{gameServer.Name}{GetHeadlessClientName(index)}")}\"" +
                $" -name={GetHeadlessClientName(index)}" +
                $" -port={gameServer.Port}" +
                $" -apiport=\"{gameServer.ApiPort + index + 1}\"" +
                $" -apiUrl=\"{ApiUrl}\"" +
-               $" {(string.IsNullOrEmpty(FormatGameServerMods(gameServer)) ? "" : $"\"-mod={FormatGameServerMods(gameServer)}\"")}" +
+               $" {(string.IsNullOrEmpty(mods) ? "" : $"\"-mod={mods}\"")}" +
                $" -password={gameServer.Password}" +
                " -localhost=127.0.0.1 -connect=localhost -client -hugepages -filePatching -limitFPS=200";
-    }
-
-    public string GetMaxPlayerCountFromConfig(DomainGameServer gameServer)
-    {
-        var maxPlayersLine = File.ReadAllLines(GetGameServerConfigPath(gameServer)).FirstOrDefault(x => x.Contains("maxPlayers"));
-        if (maxPlayersLine == null)
-        {
-            return "0";
-        }
-
-        var maxPlayers = maxPlayersLine.RemoveSpaces().Replace(";", "");
-        return maxPlayers.Split("=")[1];
     }
 
     public int GetMaxCuratorCountFromSettings()
@@ -205,7 +195,7 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
 
     public TimeSpan StripMilliseconds(TimeSpan time)
     {
-        return new TimeSpan(time.Hours, time.Minutes, time.Seconds);
+        return new TimeSpan(time.Days, time.Hours, time.Minutes, time.Seconds);
     }
 
     public IReadOnlyList<ProcessCommandLineInfo> GetArmaProcessesWithCommandLine()

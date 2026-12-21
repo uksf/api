@@ -46,16 +46,24 @@ public class GameServersControllerTests
     [Fact]
     public void GetGameServers_ShouldReturnGameServersUpdate()
     {
-        var servers = new List<DomainGameServer> { new() { Id = "s1", Name = "Test" } };
+        var servers = new List<DomainGameServer>
+        {
+            new()
+            {
+                Id = "s1",
+                Name = "Test",
+                ProcessId = 1234
+            }
+        };
         _mockGameServersService.Setup(x => x.GetServers()).Returns(servers);
         _mockMissionsService.Setup(x => x.GetActiveMissions()).Returns([]);
-        _mockProcessManager.Setup(x => x.GetInstanceCount()).Returns(1);
 
         var result = _sut.GetGameServers();
 
         result.Servers.Should().HaveCount(1);
         result.InstanceCount.Should().Be(1);
         result.Missions.Should().NotBeNull();
+        _mockProcessManager.Verify(x => x.GetInstanceCount(), Times.Never);
     }
 
     [Fact]
@@ -112,6 +120,7 @@ public class GameServersControllerTests
         await _sut.StopServer("s1");
 
         _mockProcessManager.Verify(x => x.StopServerAsync(gameServer), Times.Once);
+        _mockLogger.Verify(x => x.LogAudit("Game server stop requested for 'Test'", null), Times.Once);
     }
 
     [Fact]
@@ -129,6 +138,7 @@ public class GameServersControllerTests
         await _sut.KillServer("s1");
 
         _mockProcessManager.Verify(x => x.KillServerAsync(gameServer), Times.Once);
+        _mockLogger.Verify(x => x.LogAudit("Game server kill requested for 'Test' in stop phase None", null), Times.Once);
     }
 
     [Fact]
@@ -171,6 +181,30 @@ public class GameServersControllerTests
 
         _mockGameServersService.Verify(x => x.DeleteServerAsync("s1"), Times.Once);
         _mockProcessManager.Verify(x => x.PushAllServersUpdateAsync(), Times.Once);
+    }
+
+    [Fact]
+    public async Task StopServer_WhenServerMissing_ThrowsBadRequest()
+    {
+        var act = () => _sut.StopServer("missing");
+
+        await act.Should().ThrowAsync<BadRequestException>();
+    }
+
+    [Fact]
+    public async Task KillServer_WhenServerMissing_ThrowsBadRequest()
+    {
+        var act = () => _sut.KillServer("missing");
+
+        await act.Should().ThrowAsync<BadRequestException>();
+    }
+
+    [Fact]
+    public void DownloadLog_WhenServerMissing_ReturnsNotFound()
+    {
+        var result = _sut.DownloadLog("missing", "rpt");
+
+        result.Should().BeOfType<NotFoundObjectResult>();
     }
 
     [Fact]

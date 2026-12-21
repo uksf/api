@@ -1,3 +1,4 @@
+using System;
 using FluentAssertions;
 using MongoDB.Bson;
 using UKSF.Api.ArmaServer.Models;
@@ -135,16 +136,7 @@ public class UnconsciousEventProcessorTests
     [Fact]
     public void ProcessForPlayer_ShouldOnlyCountEnterEvents()
     {
-        var enter = new BsonDocument { { "value", 1 } };
-        var leave = new BsonDocument { { "value", 0 } };
-        var stats = new PlayerMissionStats();
-
-        _subject.ProcessForPlayer(enter, stats);
-        _subject.ProcessForPlayer(leave, stats);
-        _subject.ProcessForPlayer(enter, stats);
-        _subject.ProcessForPlayer(leave, stats);
-
-        stats.TimesUnconscious.Should().Be(2);
+        EnterEventCounts.OnlyEnters((evt, stats) => _subject.ProcessForPlayer(evt, stats), stats => stats.TimesUnconscious);
     }
 }
 
@@ -161,15 +153,7 @@ public class CardiacArrestEventProcessorTests
     [Fact]
     public void ProcessForPlayer_ShouldOnlyCountEnterEvents()
     {
-        var enter = new BsonDocument { { "value", 1 } };
-        var leave = new BsonDocument { { "value", 0 } };
-        var stats = new PlayerMissionStats();
-
-        _subject.ProcessForPlayer(enter, stats);
-        _subject.ProcessForPlayer(leave, stats);
-        _subject.ProcessForPlayer(enter, stats);
-
-        stats.TimesInCardiacArrest.Should().Be(2);
+        EnterEventCounts.OnlyEnters((evt, stats) => _subject.ProcessForPlayer(evt, stats), stats => stats.TimesInCardiacArrest);
     }
 }
 
@@ -186,14 +170,23 @@ public class ComaEventProcessorTests
     [Fact]
     public void ProcessForPlayer_ShouldOnlyCountEnterEvents()
     {
+        EnterEventCounts.OnlyEnters((evt, stats) => _subject.ProcessForPlayer(evt, stats), stats => stats.TimesInComa);
+    }
+}
+
+internal static class EnterEventCounts
+{
+    public static void OnlyEnters(Action<BsonDocument, PlayerMissionStats> process, Func<PlayerMissionStats, int> count)
+    {
         var enter = new BsonDocument { { "value", 1 } };
         var leave = new BsonDocument { { "value", 0 } };
         var stats = new PlayerMissionStats();
 
-        _subject.ProcessForPlayer(enter, stats);
-        _subject.ProcessForPlayer(leave, stats);
-        _subject.ProcessForPlayer(enter, stats);
+        process(enter, stats);
+        process(leave, stats);
+        process(enter, stats);
+        process(leave, stats);
 
-        stats.TimesInComa.Should().Be(2);
+        count(stats).Should().Be(2);
     }
 }

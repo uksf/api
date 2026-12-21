@@ -38,7 +38,6 @@ public class RanksControllerTests
     [Fact]
     public async Task UpdateOrder_Should_Update_Order_When_Ranks_Are_Reordered()
     {
-        // Arrange: 3 ranks in original order 0,1,2
         var rankA = new DomainRank
         {
             Id = "a",
@@ -58,7 +57,6 @@ public class RanksControllerTests
             Order = 2
         };
 
-        // Frontend sends them in new order: C, A, B (user dragged C to top)
         var newOrder = new List<DomainRank>
         {
             new()
@@ -81,7 +79,6 @@ public class RanksControllerTests
             }
         };
 
-        // GetSingle(name) returns the rank with its CURRENT order from the database
         _mockRanksContext.Setup(x => x.GetSingle("Sergeant")).Returns(rankC);
         _mockRanksContext.Setup(x => x.GetSingle("Private")).Returns(rankA);
         _mockRanksContext.Setup(x => x.GetSingle("Corporal")).Returns(rankB);
@@ -118,10 +115,8 @@ public class RanksControllerTests
                          )
                          .Returns(updatedRanks);
 
-        // Act
         var result = await _controller.UpdateOrder(newOrder);
 
-        // Assert: all 3 ranks should have been updated
         _mockRanksContext.Verify(x => x.Update("c", It.IsAny<System.Linq.Expressions.Expression<System.Func<DomainRank, int>>>(), 0), Times.Once);
         _mockRanksContext.Verify(x => x.Update("a", It.IsAny<System.Linq.Expressions.Expression<System.Func<DomainRank, int>>>(), 1), Times.Once);
         _mockRanksContext.Verify(x => x.Update("b", It.IsAny<System.Linq.Expressions.Expression<System.Func<DomainRank, int>>>(), 2), Times.Once);

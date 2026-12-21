@@ -59,12 +59,22 @@ public sealed class TelemetryLaunch
         {
             start();
         }
-        catch (Exception exception) when (exception is not TimeoutException)
+        catch (TimeoutException)
+        {
+            EndHandOff(record);
+            throw;
+        }
+        catch (Exception)
         {
             _service.Launches.Remove(record);
             throw;
         }
 
+        EndHandOff(record);
+    }
+
+    private void EndHandOff(TelemetryLaunchRecord record)
+    {
         record.State = TelemetryLaunchState.Started;
         _service.Launches.Save(record);
     }

@@ -32,21 +32,15 @@ public partial class GameServersController(
     public GameServersUpdate GetGameServers()
     {
         var servers = gameServersService.GetServers();
-        foreach (var server in servers)
-        {
-            server.LogSources = rptLogService.GetLogSources(server);
-            if (server.Status is not null)
-            {
-                server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
-            }
-        }
-
-        return new GameServersUpdate
-        {
-            Servers = servers.Select(WithoutSecretsForNonAdmin).ToList(),
-            Missions = missionsService.GetActiveMissions(),
-            InstanceCount = processManager.GetInstanceCount()
-        };
+        var update = GameServerProcessManager.BuildServersUpdate(
+            servers,
+            GameServerProcessManager.CountInstances(servers),
+            rptLogService,
+            missionFileAoService,
+            missionsService
+        );
+        update.Servers = update.Servers.Select(WithoutSecretsForNonAdmin).ToList();
+        return update;
     }
 
     [HttpGet("available")]
@@ -121,7 +115,8 @@ public partial class GameServersController(
     {
         EnsureControlEnabled();
         var reports = await gameServerLaunchService.LaunchAsync(id, launchServerRequest.MissionName, httpContextService.GetUserId());
-        logger.LogAudit($"Game server launched '{launchServerRequest.MissionName}' on '{gameServersService.GetServer(id).Name}'");
+        var serverName = gameServersService.GetServer(id)?.Name ?? id;
+        logger.LogAudit($"Game server launched '{launchServerRequest.MissionName}' on '{serverName}'");
         return reports;
     }
 
@@ -130,7 +125,7 @@ public partial class GameServersController(
     public async Task StopServer(string id)
     {
         EnsureControlEnabled();
-        var gameServer = gameServersService.GetServer(id);
+        var gameServer = gameServersService.GetServer(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         if (!gameServer.Status.Launching && !gameServer.Status.Running)
         {
             throw new BadRequestException("Server is not running. This shouldn't happen so please contact an admin");
@@ -141,7 +136,7 @@ public partial class GameServersController(
             throw new BadRequestException("Server is already stopping. A second stop would interrupt the shutdown in progress");
         }
 
-        logger.LogAudit($"Game server stopped '{gameServer.Name}'");
+        logger.LogAudit($"Game server stop requested for '{gameServer.Name}'");
         await processManager.StopServerAsync(gameServer);
     }
 
@@ -149,7 +144,7 @@ public partial class GameServersController(
     [Permissions(Permissions.Admin)]
     public async Task KillServer(string id, [FromQuery] bool confirmDataLoss = false)
     {
-        var gameServer = gameServersService.GetServer(id);
+        var gameServer = gameServersService.GetServer(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         if (!gameServer.Status.Launching &&
             !gameServer.Status.Running &&
             gameServer.Status.StopPhase == StopPhase.None &&
@@ -170,7 +165,7 @@ public partial class GameServersController(
             throw new BadRequestException("Killing now loses persistence data the API has not stored. Reload the page and confirm the kill");
         }
 
-        logger.LogAudit($"Game server killed '{gameServer.Name}' in stop phase {gameServer.Status.StopPhase}");
+        logger.LogAudit($"Game server kill requested for '{gameServer.Name}' in stop phase {gameServer.Status.StopPhase}");
         try
         {
             await processManager.KillServerAsync(gameServer, confirmDataLoss);
@@ -251,6 +246,11 @@ public partial class GameServersController(
     public IActionResult DownloadLog(string id, [FromQuery] string source)
     {
         var server = gameServersService.GetServer(id);
+        if (server is null)
+        {
+            return NotFound("Server not found");
+        }
+
         var filePath = rptLogService.GetLatestRptFilePath(server, source);
         if (filePath == null)
         {

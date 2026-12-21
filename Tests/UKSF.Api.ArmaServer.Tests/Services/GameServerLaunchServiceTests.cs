@@ -26,6 +26,14 @@ public class GameServerLaunchServiceTests
     }
 
     [Fact]
+    public async Task Throws_bad_request_when_server_missing()
+    {
+        var act = () => _service.LaunchAsync("missing", "m.Altis.pbo", "user1");
+
+        await act.Should().ThrowAsync<BadRequestException>();
+    }
+
+    [Fact]
     public async Task Throws_when_server_already_running()
     {
         DomainGameServer server = new() { Id = "s1", Status = new GameServerStatus { Running = true } };

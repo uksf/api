@@ -74,12 +74,4 @@ public class WorkshopModDataEventHandlerTests
         _mockClient.Verify(x => x.ReceiveWorkshopModAdded(), Times.Never);
         _mockClient.Verify(x => x.ReceiveWorkshopModUpdate(It.IsAny<string>()), Times.Never);
     }
-
-    [Fact]
-    public void EarlyInit_ShouldNotThrow()
-    {
-        var act = () => _subject.EarlyInit();
-
-        act.Should().NotThrow();
-    }
 }

@@ -219,7 +219,6 @@ public class BackupArchiveServiceTests
         var gz = archive.GetEntry("files/D/OCAP/data/op.json.gz");
         var conf = archive.GetEntry("files/C/Server/Nginx/nginx.conf");
 
-        // stored: compressed size equals the original, deflated: far smaller for repeated bytes
         gz.CompressedLength.Should().Be(4096);
         conf.CompressedLength.Should().BeLessThan(200);
     }

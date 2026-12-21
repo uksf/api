@@ -20,7 +20,6 @@ public class UksfLoggerEventHandler(
     ILogContext logContext,
     IAuditLogContext auditLogContext,
     IErrorLogContext errorLogContext,
-    ILauncherLogContext launcherLogContext,
     IDiscordLogContext discordLogContext,
     IUksfLogger uksfLogger,
     IObjectIdConversionService objectIdConversionService,
@@ -84,7 +83,15 @@ public class UksfLoggerEventHandler(
     private Task WriteToVerifyOutputAsync(DomainBasicLog log)
     {
         var who = log is AuditLog audit ? audit.Who : null;
-        var line = JsonSerializer.Serialize(new { type = log.GetType().Name, level = log.Level.ToString(), who, message = log.Message });
+        var line = JsonSerializer.Serialize(
+            new
+            {
+                type = log.GetType().Name,
+                level = log.Level.ToString(),
+                who,
+                message = log.Message
+            }
+        );
         return (verifyOutput ?? Console.Out).WriteLineAsync($"verify-log {line}");
     }
 
@@ -92,11 +99,10 @@ public class UksfLoggerEventHandler(
     {
         return log switch
         {
-            AuditLog auditLog       => auditLogContext.Add(auditLog),
-            LauncherLog launcherLog => launcherLogContext.Add(launcherLog),
-            ErrorLog errorLog       => errorLogContext.Add(errorLog),
-            DiscordLog discordLog   => discordLogContext.Add(discordLog),
-            _                       => logContext.Add(log)
+            AuditLog auditLog     => auditLogContext.Add(auditLog),
+            ErrorLog errorLog     => errorLogContext.Add(errorLog),
+            DiscordLog discordLog => discordLogContext.Add(discordLog),
+            _                     => logContext.Add(log)
         };
     }
 }

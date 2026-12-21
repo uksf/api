@@ -7,7 +7,7 @@ public class CorsMiddleware(IOptions<AppSettings> appSettingsOptions) : IMiddlew
 {
     public async Task InvokeAsync(HttpContext context, RequestDelegate next)
     {
-        if (context.Request.Path.Value is not null && context.Request.Path.Value.Contains("hub"))
+        if (context.Request.Path.StartsWithSegments("/hub"))
         {
             var origin = context.Request.Headers.Origin.ToString();
             if (!string.IsNullOrEmpty(origin) && IsAllowedOrigin(origin))

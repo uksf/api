@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using MassTransit;
 using MongoDB.Driver;
@@ -29,7 +28,8 @@ public partial class GameServerEventHandler(
     IUksfLogger logger,
     INpcBrokerService npcBrokerService,
     IMissionSessionCaptureService missionSessionCaptureService,
-    INpcTraceMissions npcTraceMissions = null
+    INpcTraceMissions npcTraceMissions = null,
+    IGameServerLifecycleReports lifecycleReports = null
 ) : IGameServerEventHandler
 {
     public static bool IsAcknowledged(string type) => type is "persistence_save" or "mission_ended" || type.StartsWith("shutdown_");
@@ -57,12 +57,25 @@ public partial class GameServerEventHandler(
                     break;
                 case "shutdown_stopping":
                     ReportUnstoredShutdownSave(gameServerEvent.ApiPort, gameServerEvent.Data);
+                    await RecordShutdownSaveAsync(gameServerEvent.ApiPort, gameServerEvent.Data);
                     if (!hasNoGameServerRow) await processManager.HandleStopStoppingAsync(gameServerEvent.ApiPort, EnqueueTime(gameServerEvent.Data));
+                    break;
+                case "lifecycle_goal":
+                case "lifecycle_phase":
+                case "lifecycle_producer":
+                    if (!hasNoGameServerRow && lifecycleReports is not null)
+                        await lifecycleReports.RecordAsync(
+                            gameServerEvent.ApiPort,
+                            gameServerEvent.Type,
+                            gameServerEvent.Data,
+                            EnqueueTime(gameServerEvent.Data) ?? DateTime.UtcNow
+                        );
                     break;
                 case "mission_stats":   await HandleMissionStatsEvent(gameServerEvent.Data); break;
                 case "mission_started": await HandleMissionLifecycleEvent(gameServerEvent.ApiPort, gameServerEvent.Data, true, hasNoGameServerRow); break;
                 case "mission_ended":
                     ReportUnsavedMissionEnd(gameServerEvent.Data);
+                    await RecordMissionEndSaveAsync(gameServerEvent.ApiPort, gameServerEvent.Data);
                     await HandleMissionLifecycleEvent(gameServerEvent.ApiPort, gameServerEvent.Data, false, hasNoGameServerRow);
                     break;
                 case "player_connected":    await HandlePlayerPresenceEvent(gameServerEvent.Data, isConnected: true); break;
@@ -207,18 +220,9 @@ public partial class GameServerEventHandler(
             throw new PersistenceSaveRejectedException($"persistence_save event missing key or data (key='{key}', hasData={sessionData is not null})");
         }
 
-        var enqueuedAt = ParseEnqueueAt(data);
+        var enqueuedAt = EnqueueTime(data);
         await persistenceSessionsService.HandleSaveAsync(key, sessionId, sessionData, enqueuedAt, gameServerEvent.LegacyBodySha256, gameServerEvent.ApiPort);
         logger.LogInfo($"persistence_save handled: key='{key}'");
-    }
-
-    private static DateTime? ParseEnqueueAt(Dictionary<string, object> data)
-    {
-        return data.TryGetValue("enqueueAt", out var value) &&
-               value is string text &&
-               DateTime.TryParse(text, null, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)
-            ? parsed
-            : null;
     }
 
     private static List<int> ToIntList(object value)

@@ -54,6 +54,7 @@ public class BuildQueueService : IBuildQueueService
 
         if (CancelLiveRunner(buildId))
         {
+            _cancellationTokenSources.TryRemove(buildId, out _);
             _logger.LogInfo($"Sent cancellation signal to build {buildId}");
         }
         else
@@ -102,7 +103,7 @@ public class BuildQueueService : IBuildQueueService
             return false;
         }
 
-        source.Cancel();
+        CancelSource(source);
         return true;
     }
 
@@ -111,11 +112,14 @@ public class BuildQueueService : IBuildQueueService
         _logger.LogInfo($"Cancelling {_queuedBuilds.Count} builds");
         _queuedBuilds.Clear();
 
-        _logger.LogInfo($"Cancelling {_cancellationTokenSources.Count} build process tokens");
-        var cancelTasks = _cancellationTokenSources.Select(cancellationTokenSource => cancellationTokenSource.Value.CancelAsync());
-        await Task.WhenAll(cancelTasks);
+        var sources = _cancellationTokenSources.ToArray();
+        _logger.LogInfo($"Cancelling {sources.Length} build process tokens");
+        await Task.WhenAll(sources.Select(pair => CancelSourceAsync(pair.Value)));
 
-        _cancellationTokenSources.Clear();
+        foreach (var pair in sources)
+        {
+            _cancellationTokenSources.TryRemove(pair.Key, out _);
+        }
     }
 
     private async Task ProcessQueueAsync()
@@ -128,6 +132,7 @@ public class BuildQueueService : IBuildQueueService
             if (!_queuedBuilds.TryRemove(build.Id, out _))
             {
                 _cancellationTokenSources.TryRemove(build.Id, out _);
+                cancellationTokenSource.Dispose();
                 continue;
             }
 
@@ -141,7 +146,27 @@ public class BuildQueueService : IBuildQueueService
             finally
             {
                 _cancellationTokenSources.TryRemove(build.Id, out _);
+                _buildTasks.TryRemove(build.Id, out _);
+                cancellationTokenSource.Dispose();
             }
         }
+    }
+
+    private static void CancelSource(CancellationTokenSource source)
+    {
+        try
+        {
+            source.Cancel();
+        }
+        catch (ObjectDisposedException) { }
+    }
+
+    private static async Task CancelSourceAsync(CancellationTokenSource source)
+    {
+        try
+        {
+            await source.CancelAsync();
+        }
+        catch (ObjectDisposedException) { }
     }
 }

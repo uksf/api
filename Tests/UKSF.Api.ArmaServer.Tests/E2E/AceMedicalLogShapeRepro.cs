@@ -8,10 +8,6 @@ using Xunit.Abstractions;
 
 namespace UKSF.Api.ArmaServer.Tests.E2E;
 
-/// <summary>
-/// Repro of the ace_medical_logs deserialisation failure surfaced by the e2e harness.
-/// Targets the exact SQF shape captured in profile data.
-/// </summary>
 public class AceMedicalLogShapeRepro
 {
     private static readonly JsonSerializerOptions Opts = new()
@@ -35,7 +31,6 @@ public class AceMedicalLogShapeRepro
     [Fact]
     public void DeserializeRealLogShape_RoundsTripsCleanly()
     {
-        // Exact JSON the SQF→Dict path produces for one logs category.
         var json = """
                    {
                      "ace_medical_logs": [

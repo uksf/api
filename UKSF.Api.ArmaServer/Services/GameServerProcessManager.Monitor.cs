@@ -123,7 +123,7 @@ public partial class GameServerProcessManager
         await PruneExitedHeadlessClients(server);
         if (server.ProcessId is null)
         {
-            WarnIfHeadlessClientsOrphaned(server);
+            await StopOrphanedHeadlessClientsAsync(server);
             return;
         }
 
@@ -131,7 +131,7 @@ public partial class GameServerProcessManager
         {
             case OwnedProcessState.Gone:
                 await HandleProcessGone(server);
-                WarnIfHeadlessClientsOrphaned(server);
+                await StopOrphanedHeadlessClientsAsync(server);
                 return;
             case OwnedProcessState.Unknown: return;
         }
@@ -152,8 +152,14 @@ public partial class GameServerProcessManager
         }
     }
 
-    private void WarnIfHeadlessClientsOrphaned(DomainGameServer server)
+    private async Task StopOrphanedHeadlessClientsAsync(DomainGameServer server)
     {
+        if (server.HeadlessClients.Count > 0)
+        {
+            await KillAndWaitAsync(server.HeadlessClients);
+            await PruneExitedHeadlessClients(server);
+        }
+
         if (server.HeadlessClients.Count == 0)
         {
             _orphanWarned.TryRemove(server.Id, out _);
@@ -163,9 +169,7 @@ public partial class GameServerProcessManager
         if (_orphanWarned.TryAdd(server.Id, true))
         {
             var pids = string.Join(", ", server.HeadlessClients.Select(headlessClient => headlessClient.ProcessId));
-            logger.LogWarning(
-                $"'{server.Name}' has no dedicated server, but its headless clients are still running (PIDs {pids}). Use Kill on this server if they are not needed"
-            );
+            logger.LogWarning($"'{server.Name}' has no dedicated server, but its headless clients PIDs {pids} could not be stopped. Stop them on the host");
         }
     }
 
@@ -177,8 +181,11 @@ public partial class GameServerProcessManager
             return;
         }
 
+        var removed = gameServer.HeadlessClients.Count - alive.Count;
         gameServer.HeadlessClients = alive;
         await gameServersContext.Update(gameServer.Id, GameServerUpdates.HeadlessClients(alive));
+        NoteInstancesRemoved(removed);
+        await PublishWithKnownCountAsync(gameServer);
     }
 
     private async Task ResetServerToDeadAsync(DomainGameServer server)
@@ -202,7 +209,9 @@ public partial class GameServerProcessManager
 
     private async Task HandleProcessGone(DomainGameServer server)
     {
+        var removed = server.ProcessId is null ? 0 : 1;
         await ResetServerToDeadAsync(server);
+        NoteInstancesRemoved(removed);
         await PublishWithKnownCountAsync(server);
         logger.LogInfo($"Process monitor detected server '{server.Name}' is offline");
     }

@@ -1,7 +1,5 @@
-using MongoDB.Bson;
 using MongoDB.Driver;
 using UKSF.Api.Core.Context;
-using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 
@@ -40,42 +38,7 @@ public class ChainOfCommandService(IUnitsContext unitsContext, IHttpContextServi
 
     public HashSet<string> ResolveChain(ChainOfCommandMode mode, string recipient, DomainUnit start, DomainUnit target)
     {
-        var chain = ResolveMode(mode, start, target).Where(x => x != recipient).ToHashSet();
-        chain.CleanHashset();
-
-        // If no chain, and mode is not next commander, get next commander
-        if (chain.Count == 0 && mode != ChainOfCommandMode.Next_Commander && mode != ChainOfCommandMode.Next_Commander_Exclude_Self)
-        {
-            chain = GetNextCommander(start).Where(x => x != recipient).ToHashSet();
-            chain.CleanHashset();
-        }
-
-        // If no chain, get root unit commander
-        if (chain.Count == 0)
-        {
-            chain.Add(GetCommander(GetCombatRoot()));
-            chain.CleanHashset();
-        }
-
-        // If no chain, get root unit child commanders
-        if (chain.Count == 0)
-        {
-            foreach (var unit in unitsContext.Get(x => x.Parent == GetCombatRoot().Id).Where(unit => UnitHasCommander(unit) && GetCommander(unit) != recipient))
-            {
-                chain.Add(GetCommander(unit));
-            }
-
-            chain.CleanHashset();
-        }
-
-        // If no chain, get personnel
-        if (chain.Count == 0)
-        {
-            chain.UnionWith(GetPersonnel());
-            chain.CleanHashset();
-        }
-
-        return chain;
+        return ChainOfCommandResolver.ResolveChain(unitsContext, httpContextService, mode, recipient, start, target);
     }
 
     public bool InContextChainOfCommand(string id)
@@ -88,7 +51,7 @@ public class ChainOfCommandService(IUnitsContext unitsContext, IHttpContextServi
 
         var unit = unitsContext.GetSingle(x => x.Name == contextDomainAccount.UnitAssignment);
         return ChainOfCommandHasMember(unit, contextDomainAccount.Id) &&
-               (unit.Members.Contains(id) || GetAllChildren(unit, true).Any(unitChild => unitChild.Members.Contains(id)));
+               (unit.Members.Contains(id) || ChainOfCommandResolver.GetAllChildren(unitsContext, unit, true).Any(unitChild => unitChild.Members.Contains(id)));
     }
 
     public string GetCommanderPositionName()
@@ -103,142 +66,15 @@ public class ChainOfCommandService(IUnitsContext unitsContext, IHttpContextServi
 
     public int GetChainOfCommandPositionOrder(string positionName)
     {
-        var position = ChainOfCommandPositions.FirstOrDefault(x => x.Value == positionName);
-        return position.Key;
-    }
-
-    private IEnumerable<string> ResolveMode(ChainOfCommandMode mode, DomainUnit start, DomainUnit target)
-    {
-        return mode switch
+        foreach (var (order, name) in ChainOfCommandPositions)
         {
-            ChainOfCommandMode.Full                           => Full(start),
-            ChainOfCommandMode.Next_Commander                 => GetNextCommander(start),
-            ChainOfCommandMode.Next_Commander_Exclude_Self    => GetNextCommanderExcludeSelf(start),
-            ChainOfCommandMode.Commander_And_One_Above        => CommanderAndOneAbove(start),
-            ChainOfCommandMode.Commander_And_Personnel        => GetCommanderAndPersonnel(start),
-            ChainOfCommandMode.Commander_And_Target_Commander => GetCommanderAndTargetCommander(start, target),
-            ChainOfCommandMode.Personnel                      => GetPersonnel(),
-            ChainOfCommandMode.Target_Commander               => GetNextCommander(target),
-            _                                                 => throw new InvalidOperationException("Chain of command mode not recognized")
-        };
-    }
-
-    private IEnumerable<string> Full(DomainUnit unit)
-    {
-        HashSet<string> chain = new();
-        while (unit is not null)
-        {
-            if (UnitHasCommander(unit))
+            if (name == positionName)
             {
-                chain.Add(GetCommander(unit));
-            }
-
-            unit = GetParent(unit);
-        }
-
-        return chain;
-    }
-
-    private IEnumerable<string> GetNextCommander(DomainUnit unit)
-    {
-        return new HashSet<string> { GetNextUnitCommander(unit) };
-    }
-
-    private IEnumerable<string> GetNextCommanderExcludeSelf(DomainUnit unit)
-    {
-        return new HashSet<string> { GetNextUnitCommanderExcludeSelf(unit) };
-    }
-
-    private IEnumerable<string> CommanderAndOneAbove(DomainUnit unit)
-    {
-        HashSet<string> chain = new();
-        if (unit is not null)
-        {
-            if (UnitHasCommander(unit))
-            {
-                chain.Add(GetCommander(unit));
-            }
-
-            var parentUnit = GetParent(unit);
-            if (parentUnit is not null && UnitHasCommander(parentUnit))
-            {
-                chain.Add(GetCommander(parentUnit));
+                return order;
             }
         }
 
-        return chain;
-    }
-
-    private IEnumerable<string> GetCommanderAndPersonnel(DomainUnit unit)
-    {
-        HashSet<string> chain = new();
-        if (UnitHasCommander(unit))
-        {
-            chain.Add(GetCommander(unit));
-        }
-
-        chain.UnionWith(GetPersonnel());
-        return chain;
-    }
-
-    private IEnumerable<string> GetPersonnel()
-    {
-        var unit = unitsContext.GetSingle(x => x.Shortname == "SR7");
-        return unit?.Members.ToHashSet() ?? new HashSet<string>();
-    }
-
-    private IEnumerable<string> GetCommanderAndTargetCommander(DomainUnit unit, DomainUnit targetUnit)
-    {
-        return new HashSet<string> { GetNextUnitCommander(unit), GetNextUnitCommander(targetUnit) };
-    }
-
-    private string GetNextUnitCommander(DomainUnit unit)
-    {
-        while (unit is not null)
-        {
-            if (UnitHasCommander(unit))
-            {
-                return GetCommander(unit);
-            }
-
-            unit = GetParent(unit);
-        }
-
-        return string.Empty;
-    }
-
-    private string GetNextUnitCommanderExcludeSelf(DomainUnit unit)
-    {
-        while (unit is not null)
-        {
-            if (UnitHasCommander(unit))
-            {
-                var commander = GetCommander(unit);
-                if (commander != httpContextService.GetUserId())
-                {
-                    return commander;
-                }
-            }
-
-            unit = GetParent(unit);
-        }
-
-        return string.Empty;
-    }
-
-    private bool UnitHasCommander(DomainUnit unit)
-    {
-        return HasChainOfCommandPosition(unit, "1iC");
-    }
-
-    private string GetCommander(DomainUnit unit)
-    {
-        if (unit == null)
-        {
-            return string.Empty;
-        }
-
-        return unit.ChainOfCommand?.First ?? string.Empty;
+        return int.MaxValue;
     }
 
     public async Task SetMemberChainOfCommandPosition(string memberId, string unitId, string position = "")
@@ -254,20 +90,23 @@ public class ChainOfCommandService(IUnitsContext unitsContext, IHttpContextServi
 
     public async Task SetMemberChainOfCommandPosition(string memberId, DomainUnit unit, string position = "")
     {
-        // Clone to avoid mutating the cached object
         var updatedChainOfCommand = unit.ChainOfCommand?.Clone() ?? new ChainOfCommand();
+        var changed = false;
 
-        // Remove member from all current positions
         if (updatedChainOfCommand.HasMember(memberId))
         {
             updatedChainOfCommand.RemoveMember(memberId);
-            await unitsContext.Update(unit.Id, Builders<DomainUnit>.Update.Set(x => x.ChainOfCommand, updatedChainOfCommand));
+            changed = true;
         }
 
-        // Set new position if provided
         if (!string.IsNullOrEmpty(position))
         {
             updatedChainOfCommand.SetMemberAtPosition(position, memberId);
+            changed = true;
+        }
+
+        if (changed)
+        {
             await unitsContext.Update(unit.Id, Builders<DomainUnit>.Update.Set(x => x.ChainOfCommand, updatedChainOfCommand));
         }
     }
@@ -319,7 +158,6 @@ public class ChainOfCommandService(IUnitsContext unitsContext, IHttpContextServi
     {
         if (ChainOfCommandHasMember(unit, account.Id))
         {
-            // Find which position the member holds
             var assignedPositions = unit.ChainOfCommand.GetAssignedPositions();
             var memberPosition = assignedPositions.FirstOrDefault(x => x.MemberId == account.Id);
             if (!string.IsNullOrEmpty(memberPosition.Position))
@@ -337,32 +175,5 @@ public class ChainOfCommandService(IUnitsContext unitsContext, IHttpContextServi
         var assignedPositions = unit.ChainOfCommand?.GetAssignedPositions();
         var memberPosition = assignedPositions?.FirstOrDefault(x => x.MemberId == accountId);
         return memberPosition?.Position ?? "";
-    }
-
-    private DomainUnit GetCombatRoot()
-    {
-        return unitsContext.GetSingle(x => x.Parent == ObjectId.Empty.ToString() && x.Branch == UnitBranch.Combat);
-    }
-
-    private DomainUnit GetParent(DomainUnit unit)
-    {
-        return unit != null && unit.Parent != string.Empty ? unitsContext.GetSingle(x => x.Id == unit.Parent) : null;
-    }
-
-    private IEnumerable<DomainUnit> GetAllChildren(DomainUnit parent, bool includeParent = false)
-    {
-        if (parent == null)
-        {
-            return new List<DomainUnit>();
-        }
-
-        var children = includeParent ? [parent] : new List<DomainUnit>();
-        foreach (var unit in unitsContext.Get(x => x.Parent == parent.Id))
-        {
-            children.Add(unit);
-            children.AddRange(GetAllChildren(unit));
-        }
-
-        return children;
     }
 }

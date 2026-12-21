@@ -194,9 +194,10 @@ public class DebugConsoleStripperTests : IDisposable
     public void Patch_FileWithoutAnyMatch_NotRewritten()
     {
         var sqmPath = WriteSqm(new[] { "version=54;", "// nothing here" });
+        var past = DateTime.UtcNow.AddSeconds(-10);
+        File.SetLastWriteTimeUtc(sqmPath, past);
         var stampBefore = File.GetLastWriteTimeUtc(sqmPath);
 
-        System.Threading.Thread.Sleep(50);
         _subject.Patch(CreateContext());
 
         File.GetLastWriteTimeUtc(sqmPath).Should().Be(stampBefore);

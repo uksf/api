@@ -79,9 +79,6 @@ public partial class DevRunService : IDevRunService
         {
             var admission = run.Begin(unit =>
                 {
-                    _runs[runId] = run;
-                    _context.Add(record).GetAwaiter().GetResult();
-                    inserted = true;
                     CleanUpArtifacts();
                     launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients, unit);
                     return launch.Server;
@@ -93,6 +90,10 @@ public partial class DevRunService : IDevRunService
                 return new DevRunTriggerResult(outcome, _gate.CurrentRunId ?? "");
             }
 
+            _runs[runId] = run;
+            _context.Add(record).GetAwaiter().GetResult();
+            inserted = true;
+
             if (launch.PendingHeadlessClients is { Count: > 0 })
             {
                 _pendingHeadlessClients[runId] = launch;
@@ -102,31 +103,29 @@ public partial class DevRunService : IDevRunService
 
             return new DevRunTriggerResult(DevRunTriggerOutcome.Started, runId);
         }
-        catch (InvalidModPathException ex)
-        {
-            FailLaunch(run, inserted, ex);
-            return new DevRunTriggerResult(DevRunTriggerOutcome.BadModPaths, runId, ex.MissingPaths);
-        }
         catch (Exception ex)
         {
-            FailLaunch(run, inserted, ex);
+            if (launch is null && ex is not TimeoutException)
+            {
+                AbandonUnstarted(run, record, ex);
+            }
+            else
+            {
+                FailLaunch(run, inserted, ex);
+            }
+
+            if (ex is InvalidModPathException invalid)
+            {
+                return new DevRunTriggerResult(DevRunTriggerOutcome.BadModPaths, runId, invalid.MissingPaths);
+            }
+
             throw;
         }
     }
 
     internal SyntheticRun RunOf(string runId) => _runs.GetValueOrDefault(runId);
 
-    public DevRunStatusResponse GetStatus(string runId)
-    {
-        var record = _context.FindFirst(x => x.RunId == runId);
-        if (record is null)
-        {
-            return null;
-        }
-
-        var resultPreview = record.Result is null ? null : record.Result[..Math.Min(256, record.Result.Length)];
-        return new DevRunStatusResponse(record.RunId, record.Status, record.StartedAt, record.CompletedAt, resultPreview, record.FailureDetail);
-    }
+    public DevRunStatusResponse GetStatus(string runId) => _context.StatusOf(runId);
 
     public async Task AppendResultAsync(string runId, string payload)
     {
@@ -188,6 +187,22 @@ public partial class DevRunService : IDevRunService
         {
             await EndRunAsync(run);
         }
+    }
+
+    private void AbandonUnstarted(SyntheticRun run, DomainDevRun record, Exception exception)
+    {
+        _runs.TryRemove(run.RunId, out _);
+        try
+        {
+            _context.Add(record).GetAwaiter().GetResult();
+            CompleteAsync(run.RunId, DevRunStatus.FailedLaunch, exception.Message).GetAwaiter().GetResult();
+        }
+        catch (Exception statusWriteError)
+        {
+            _logger.LogError($"Dev run {run.RunId} could not record its failed launch", statusWriteError);
+        }
+
+        _gate.Release(run.RunId);
     }
 
     private void FailLaunch(SyntheticRun run, bool inserted, Exception exception)

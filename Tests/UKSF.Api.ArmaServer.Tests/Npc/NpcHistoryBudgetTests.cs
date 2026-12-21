@@ -33,8 +33,8 @@ public class NpcHistoryBudgetTests
     {
         var trimmed = NpcHistoryBudget.Trim(Entries(40, 500));
 
-        trimmed.Should().HaveCount(20); // 10000 char budget / 500 per entry
-        trimmed.Last().Text.Should().StartWith("39"); // newest survives
+        trimmed.Should().HaveCount(20);
+        trimmed.Last().Text.Should().StartWith("39");
         trimmed.First().Text.Should().StartWith("20");
     }
 

@@ -193,11 +193,11 @@ public class ResourceMonitorService(
     {
         var now = clock.UtcNow();
         return gameServersContext.Get()
-                                 .Where(server => server.ProcessId is not null && server.ProcessStartedAt is not null)
+                                 .Where(server => server.ServerProcess is not null)
                                  .Select(server => new ManagedServer(
                                              server.Id,
                                              server.Name,
-                                             new TrackedProcess(server.ProcessId.Value, server.ProcessStartedAt.Value),
+                                             server.ServerProcess,
                                              server.HeadlessClients ?? [],
                                              server.Status is { Running: true } status && now - status.LastEventReceived < TimeSpan.FromMinutes(2)
                                                  ? status.Players?.Count

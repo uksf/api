@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -49,12 +48,10 @@ public sealed class TeamspeakQueryTests : IDisposable
     public async Task A_stalled_server_fails_the_operation_at_its_deadline()
     {
         using var subject = CreateSubject(TimeSpan.FromMilliseconds(300));
-        var stopwatch = Stopwatch.StartNew();
 
-        var act = () => subject.GetChannelNames();
+        var act = () => subject.GetChannelNames().WaitAsync(TimeSpan.FromSeconds(5));
 
         await act.Should().ThrowAsync<OperationCanceledException>();
-        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
     }
 
     [Fact]
@@ -116,10 +113,14 @@ public sealed class TeamspeakQueryTests : IDisposable
 
     private static async Task WaitUntil(Func<bool> condition)
     {
-        var stopwatch = Stopwatch.StartNew();
+        var deadline = DateTime.UtcNow.AddSeconds(5);
         while (!condition())
         {
-            stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(5));
+            if (DateTime.UtcNow >= deadline)
+            {
+                throw new TimeoutException("Timed out waiting for condition");
+            }
+
             await Task.Delay(20);
         }
     }

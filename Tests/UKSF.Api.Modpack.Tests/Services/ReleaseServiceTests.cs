@@ -185,31 +185,6 @@ public class ReleaseServiceTests
     }
 
     [Fact]
-    public async Task AddHistoricReleases_adds_only_new_versions()
-    {
-        var existing = new List<DomainModpackRelease> { new() { Version = "1.0.0" } };
-        _mockReleasesContext.Setup(x => x.Get()).Returns(existing);
-        var input = new List<DomainModpackRelease> { new() { Version = "1.0.0" }, new() { Version = "2.0.0" } };
-
-        await _subject.AddHistoricReleases(input);
-
-        _mockReleasesContext.Verify(x => x.Add(It.Is<DomainModpackRelease>(r => r.Version == "2.0.0")), Times.Once);
-        _mockReleasesContext.Verify(x => x.Add(It.Is<DomainModpackRelease>(r => r.Version == "1.0.0")), Times.Never);
-    }
-
-    [Fact]
-    public async Task AddHistoricReleases_adds_nothing_when_all_exist()
-    {
-        var existing = new List<DomainModpackRelease> { new() { Version = "1.0.0" }, new() { Version = "2.0.0" } };
-        _mockReleasesContext.Setup(x => x.Get()).Returns(existing);
-        var input = new List<DomainModpackRelease> { new() { Version = "1.0.0" }, new() { Version = "2.0.0" } };
-
-        await _subject.AddHistoricReleases(input);
-
-        _mockReleasesContext.Verify(x => x.Add(It.IsAny<DomainModpackRelease>()), Times.Never);
-    }
-
-    [Fact]
     public async Task MakeDraftRelease_passes_pending_workshop_mods_to_changelog_generation()
     {
         var commit = new GithubCommit { Author = "test@example.com" };

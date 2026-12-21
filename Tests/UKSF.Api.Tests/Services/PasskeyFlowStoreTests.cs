@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.Tests.Services;
@@ -86,14 +87,5 @@ public class PasskeyFlowStoreTests
         var act = () => subject.Add(_flow);
 
         act.Should().Throw<UksfException>().Where(x => x.StatusCode == 429);
-    }
-
-    private sealed class ManualTimeProvider : TimeProvider
-    {
-        private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
-
-        public override DateTimeOffset GetUtcNow() => _now;
-
-        public void Advance(TimeSpan by) => _now += by;
     }
 }

@@ -65,12 +65,17 @@ public class TeamspeakService(
 
     public async Task SendTeamspeakMessageToClient(DomainAccount account, string message)
     {
+        if (account?.TeamspeakIdentities == null)
+        {
+            return;
+        }
+
         await SendTeamspeakMessageToClient(account.TeamspeakIdentities, message);
     }
 
     public async Task SendTeamspeakMessageToClient(IEnumerable<int> clientDbIds, string message)
     {
-        if (!Enabled)
+        if (!Enabled || clientDbIds == null)
         {
             return;
         }

@@ -1,11 +1,10 @@
-using System.Text.Json;
 using MongoDB.Driver;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
+using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Modpack.Models;
-using UKSF.Api.Core.Processes;
 
 namespace UKSF.Api.Modpack.BuildProcess.Steps;
 
@@ -35,20 +34,16 @@ public interface IBuildStep
 public partial class BuildStep : IBuildStep
 {
     private const string ColourBlue = "#0c78ff";
-    private readonly CancellationTokenSource _updatePusherCancellationTokenSource = new();
-    private readonly SemaphoreSlim _updateSemaphore = new(1);
     private ModpackBuildStep _buildStep;
     private Func<UpdateDefinition<DomainModpackBuild>, Task> _buildUpdatedCallback;
-    private IUksfLogger _logger;
-    private Func<Task> _stepUpdatedCallback;
-    private TimeSpan _updateInterval;
+    private IProcessCommandFactory _processCommandFactory;
+    private IBuildProcessTracker _processTracker;
+    private BuildStepUpdatePusher _updatePusher;
     protected DomainModpackBuild Build;
     protected CancellationTokenSource CancellationTokenSource;
     protected IServiceProvider ServiceProvider;
     protected IStepLogger StepLogger;
     protected IVariablesService VariablesService;
-    private IProcessCommandFactory _processCommandFactory;
-    private IBuildProcessTracker _processTracker;
 
     public void Init(
         IServiceProvider newServiceProvider,
@@ -61,29 +56,27 @@ public partial class BuildStep : IBuildStep
     )
     {
         ServiceProvider = newServiceProvider;
-        _logger = logger;
         VariablesService = ServiceProvider.GetService<IVariablesService>();
         _processCommandFactory = ServiceProvider.GetService<IProcessCommandFactory>();
         _processTracker = ServiceProvider.GetService<IBuildProcessTracker>();
         Build = modpackBuild;
         _buildStep = modpackBuildStep;
         _buildUpdatedCallback = buildUpdatedCallback;
-        _stepUpdatedCallback = stepUpdatedCallback;
         CancellationTokenSource = newCancellationTokenSource;
         StepLogger = new StepLogger(_buildStep);
 
-        var updateInterval = VariablesService.GetVariable("BUILD_STATE_UPDATE_INTERVAL").AsDouble();
-        _updateInterval = TimeSpan.FromSeconds(updateInterval);
+        var updateInterval = TimeSpan.FromSeconds(VariablesService.GetVariable("BUILD_STATE_UPDATE_INTERVAL").AsDouble());
+        _updatePusher = new BuildStepUpdatePusher(_buildStep, stepUpdatedCallback, CancellationTokenSource.Token, updateInterval, logger);
     }
 
     public async Task Start()
     {
         CancellationTokenSource.Token.ThrowIfCancellationRequested();
-        StartUpdatePusher();
+        _updatePusher.Start();
         _buildStep.Running = true;
         _buildStep.StartTime = DateTime.UtcNow;
         StepLogger.LogStart();
-        await Update();
+        await _updatePusher.Update();
     }
 
     public virtual bool CheckGuards()
@@ -96,7 +89,7 @@ public partial class BuildStep : IBuildStep
         CancellationTokenSource.Token.ThrowIfCancellationRequested();
         StepLogger.Log("\nSetup", ColourBlue);
         await SetupExecute();
-        await Update();
+        await _updatePusher.Update();
     }
 
     public async Task Process()
@@ -104,10 +97,8 @@ public partial class BuildStep : IBuildStep
         CancellationTokenSource.Token.ThrowIfCancellationRequested();
         StepLogger.Log("\nProcess", ColourBlue);
         await ProcessExecute();
-
         await Task.Delay(500, CancellationToken.None);
-        await Update();
-
+        await _updatePusher.Update();
         CancellationTokenSource.Token.ThrowIfCancellationRequested();
     }
 
@@ -163,44 +154,36 @@ public partial class BuildStep : IBuildStep
 
     internal string GetBuildEnvironmentPath()
     {
-        return GetEnvironmentPath(Build.Environment);
+        return BuildEnvironmentPaths.GetEnvironmentPath(VariablesService, Build.Environment);
     }
 
     internal string GetEnvironmentPath(GameEnvironment environment)
     {
-        return environment switch
-        {
-            GameEnvironment.Release     => VariablesService.GetVariable("MODPACK_PATH_RELEASE").AsString(),
-            GameEnvironment.Rc          => VariablesService.GetVariable("MODPACK_PATH_RC").AsString(),
-            GameEnvironment.Development => VariablesService.GetVariable("MODPACK_PATH_DEV").AsString(),
-            _                           => throw new ArgumentException("Invalid build environment")
-        };
+        return BuildEnvironmentPaths.GetEnvironmentPath(VariablesService, environment);
     }
 
     internal string GetServerEnvironmentPath(GameEnvironment environment)
     {
-        return environment switch
-        {
-            GameEnvironment.Release     => VariablesService.GetVariable("SERVER_PATH_RELEASE").AsString(),
-            GameEnvironment.Rc          => VariablesService.GetVariable("SERVER_PATH_RC").AsString(),
-            GameEnvironment.Development => VariablesService.GetVariable("SERVER_PATH_DEV").AsString(),
-            _                           => throw new ArgumentException("Invalid build environment")
-        };
+        return BuildEnvironmentPaths.GetServerEnvironmentPath(VariablesService, environment);
     }
 
     internal string GetEnvironmentRepoName()
     {
-        return Build.Environment switch
-        {
-            GameEnvironment.Release     => "UKSF",
-            GameEnvironment.Rc          => "UKSF-Rc",
-            GameEnvironment.Development => "UKSF-Dev",
-            _                           => throw new ArgumentException("Invalid build environment")
-        };
+        return BuildEnvironmentPaths.GetEnvironmentRepoName(Build.Environment);
     }
 
     internal string GetBuildSourcesPath()
     {
-        return VariablesService.GetVariable("BUILD_PATH_SOURCES").AsString();
+        return BuildEnvironmentPaths.GetBuildSourcesPath(VariablesService);
+    }
+
+    private async Task Stop()
+    {
+        _buildStep.Running = false;
+        _buildStep.Finished = true;
+        _buildStep.EndTime = DateTime.UtcNow;
+
+        await _updatePusher.StopAndFinalUpdate();
+        _updatePusher.Dispose();
     }
 }

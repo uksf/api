@@ -41,7 +41,7 @@ public class ModpackController(IModpackService modpackService, IGithubService gi
             throw new NotFoundException("Build does not exist");
         }
 
-        if (build.Steps.Count > index)
+        if (index >= 0 && index < build.Steps.Count)
         {
             return build.Steps[index];
         }
@@ -50,7 +50,6 @@ public class ModpackController(IModpackService modpackService, IGithubService gi
     }
 
     [HttpPost("builds/{id}/rebuild")]
-    [HttpGet("builds/{id}/rebuild")] // TODO: Remove once web is deployed with POST calls
     [Permissions(Permissions.Admin)]
     public async Task<CreatedBuildResponse> Rebuild([FromRoute] string id)
     {
@@ -64,7 +63,6 @@ public class ModpackController(IModpackService modpackService, IGithubService gi
     }
 
     [HttpPost("builds/{id}/cancel")]
-    [HttpGet("builds/{id}/cancel")] // TODO: Remove once web is deployed with POST calls
     [Permissions(Permissions.Admin)]
     public async Task CancelBuild([FromRoute] string id)
     {
@@ -120,7 +118,13 @@ public class ModpackController(IModpackService modpackService, IGithubService gi
     [Permissions(Permissions.Admin)]
     public async Task<DomainModpackRelease> UpdateRelease([FromRoute] string version, [FromBody] DomainModpackRelease release)
     {
-        if (!release.IsDraft)
+        var existing = modpackService.GetRelease(version);
+        if (existing is null)
+        {
+            throw new NotFoundException($"Release {version} does not exist");
+        }
+
+        if (!existing.IsDraft)
         {
             throw new BadRequestException($"Release {version} is not a draft");
         }

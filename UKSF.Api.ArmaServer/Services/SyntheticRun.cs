@@ -173,7 +173,7 @@ public sealed class SyntheticRun
         {
             try
             {
-                _processUtilities.KillOwned(tracked);
+                using var process = _processUtilities.KillOwned(tracked);
             }
             catch (Exception exception)
             {

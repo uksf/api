@@ -28,10 +28,8 @@ public class GitServiceTests
     [Fact]
     public void CreateGitCommand_Should_ReturnGitCommandInstance()
     {
-        // Act
         var result = _gitService.CreateGitCommand();
 
-        // Assert
         result.Should().NotBeNull();
         result.Should().BeOfType<GitCommand>();
     }
@@ -39,7 +37,6 @@ public class GitServiceTests
     [Fact]
     public async Task ExecuteCommand_WhenOperationCancelledExceptionThrown_Should_RethrowOperationCancelledException()
     {
-        // Arrange
         var gitCommandArgs = CreateBasicGitCommandArgs();
         const string command = "status";
         var cancellationToken = new CancellationTokenSource().Token;
@@ -47,7 +44,6 @@ public class GitServiceTests
         _mockProcessCommandFactory.Setup(x => x.CreateCommand(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
                                   .Throws(new OperationCanceledException("Test cancellation"));
 
-        // Act & Assert
         var exception = await Assert.ThrowsAsync<OperationCanceledException>(() => _gitService.ExecuteCommand(gitCommandArgs, command, cancellationToken));
         exception.Message.Should().Be("Test cancellation");
     }
@@ -55,14 +51,12 @@ public class GitServiceTests
     [Fact]
     public async Task ExecuteCommand_WhenGeneralExceptionThrown_Should_LogWarningAndThrowGitOperationException()
     {
-        // Arrange
         var gitCommandArgs = CreateBasicGitCommandArgs();
         const string command = "status";
         var originalException = new InvalidOperationException("Test exception");
 
         _mockProcessCommandFactory.Setup(x => x.CreateCommand(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>())).Throws(originalException);
 
-        // Act & Assert
         var exception = await Assert.ThrowsAsync<InvalidOperationException>(() => _gitService.ExecuteCommand(gitCommandArgs, command));
         exception.Message.Should().Be($"Git operation failed: {command}");
         exception.InnerException.Should().Be(originalException);

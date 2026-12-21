@@ -14,7 +14,6 @@ namespace UKSF.Api.Modpack.Services;
 public interface IGithubService
 {
     Task<List<string>> GetBranches();
-    Task<List<DomainModpackRelease>> GetHistoricReleases();
     Task<string> GetReferenceVersion(string reference);
     Task<GithubCommit> GetLatestReferenceCommit(string reference);
     Task<GithubCommit> GetPushEvent(PushWebhookPayload payload, string latestCommit = "");
@@ -65,7 +64,6 @@ public class GithubService(IUksfLogger logger, IOptions<AppSettings> appSettings
     public async Task<bool> IsReferenceValid(string reference)
     {
         var version = await GetReferenceVersion(reference);
-        // Version when make.py was changed to accommodate building with the API
         const string ReferenceVersion = "5.17.19";
 
         return versionService.IsVersionNewer(version, ReferenceVersion);
@@ -177,21 +175,6 @@ public class GithubService(IUksfLogger logger, IOptions<AppSettings> appSettings
         return validBranches;
     }
 
-    public async Task<List<DomainModpackRelease>> GetHistoricReleases()
-    {
-        var client = await githubClientService.GetAuthenticatedClient();
-
-        var releases = await client.Repository.Release.GetAll(RepoOrg, RepoName);
-        return releases.Select(x => new DomainModpackRelease
-                           {
-                               Version = x.Name.Split(" ")[^1],
-                               Timestamp = x.CreatedAt.DateTime,
-                               Changelog = FormatChangelog(x.Body)
-                           }
-                       )
-                       .ToList();
-    }
-
     private static string CombineCommitMessages(IReadOnlyCollection<GitHubCommit> commits)
     {
         var filteredCommitMessages = commits.Select(x => x.Commit.Message)
@@ -228,11 +211,12 @@ public class GithubService(IUksfLogger logger, IOptions<AppSettings> appSettings
 
     internal static string BuildChangelog(IReadOnlyList<Issue> issues, IReadOnlyList<DomainWorkshopMod> pendingWorkshopMods)
     {
-        var added = issues.Where(x => x.Labels.Any(y => LabelsAdded.Contains(y.Name) && !LabelsExclude.Contains(y.Name))).ToList();
-        var changed = issues.Where(x => x.Labels.Any(y => LabelsChanged.Contains(y.Name) && !LabelsExclude.Contains(y.Name))).ToList();
-        var fixes = issues.Where(x => x.Labels.Any(y => LabelsFixed.Contains(y.Name) && !LabelsExclude.Contains(y.Name))).ToList();
-        var updated = issues.Where(x => x.Labels.Any(y => LabelsUpdated.Contains(y.Name) && !LabelsExclude.Contains(y.Name))).ToList();
-        var removed = issues.Where(x => x.Labels.Any(y => LabelsRemoved.Contains(y.Name) && !LabelsExclude.Contains(y.Name))).ToList();
+        var includedIssues = issues.Where(x => !x.Labels.Any(y => LabelsExclude.Contains(y.Name))).ToList();
+        var added = includedIssues.Where(x => x.Labels.Any(y => LabelsAdded.Contains(y.Name))).ToList();
+        var changed = includedIssues.Where(x => x.Labels.Any(y => LabelsChanged.Contains(y.Name))).ToList();
+        var fixes = includedIssues.Where(x => x.Labels.Any(y => LabelsFixed.Contains(y.Name))).ToList();
+        var updated = includedIssues.Where(x => x.Labels.Any(y => LabelsUpdated.Contains(y.Name))).ToList();
+        var removed = includedIssues.Where(x => x.Labels.Any(y => LabelsRemoved.Contains(y.Name))).ToList();
 
         var addedMods = pendingWorkshopMods.Where(m => m.Status == WorkshopModStatus.InstalledPendingRelease).ToList();
         var updatedMods = pendingWorkshopMods.Where(m => m.Status == WorkshopModStatus.UpdatedPendingRelease).ToList();
@@ -295,38 +279,5 @@ public class GithubService(IUksfLogger logger, IOptions<AppSettings> appSettings
             changelog += allEntries.Select(x => x.Entry).Aggregate((a, b) => a + b);
             changelog += "\n\n";
         }
-    }
-
-    private static string FormatChangelog(string body)
-    {
-        var changelog = body.Replace("\r\n", "\n").Replace("\n[Report", "<br>[Report");
-        var lines = changelog.Split("\n");
-        for (var i = 0; i < lines.Length; i++)
-        {
-            var line = lines[i];
-
-            if (line.StartsWith("  ") && !Regex.Match(line, @"( {2,})-").Success)
-            {
-                lines[i] = $"<br>{line}";
-            }
-
-            var match = Regex.Match(line, @"]\(#\d+\)");
-            if (match.Success)
-            {
-                var number = match.Value.Replace("]", "").Replace("(", "").Replace(")", "").Replace("#", "");
-                lines[i] = line.Replace(match.Value, $"](https://github.com/uksf/modpack/issues/{number})");
-            }
-            else
-            {
-                match = Regex.Match(line, @"\(#\d+\)");
-                if (match.Success)
-                {
-                    var number = match.Value.Replace("(", "").Replace(")", "").Replace("#", "");
-                    lines[i] = line.Replace(match.Value, $"[{match.Value}](https://github.com/uksf/modpack/issues/{number})");
-                }
-            }
-        }
-
-        return string.Join("\n", lines);
     }
 }

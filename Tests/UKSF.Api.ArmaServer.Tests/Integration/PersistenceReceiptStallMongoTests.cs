@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
@@ -74,23 +73,6 @@ public sealed class PersistenceReceiptStallMongoTests : IDisposable
     public void Dispose() => _runner.Dispose();
 
     [Fact]
-    public async Task UnavailableMongo_DeadlineReturnsLogged503WithoutReceipt()
-    {
-        var settings = MongoClientSettings.FromConnectionString("mongodb://127.0.0.1:1/?serverSelectionTimeoutMS=30000");
-        var database = new MongoClient(settings).GetDatabase("unavailable");
-        var logger = new Mock<IUksfLogger>();
-        var controller = ControllerFor(database, logger.Object);
-        Prepare(controller);
-        var clock = Stopwatch.StartNew();
-
-        var result = await controller.ReceiveEvent();
-
-        clock.Elapsed.Should().BeGreaterThan(TimeSpan.FromSeconds(8)).And.BeLessThan(TimeSpan.FromSeconds(20));
-        result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(503);
-        logger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Once);
-    }
-
-    [Fact]
     public async Task StalledReplication_Returns503WithNoReceipt()
     {
         Prepare(_controller);
@@ -101,7 +83,7 @@ public sealed class PersistenceReceiptStallMongoTests : IDisposable
         result.Should().NotBeAssignableTo<ObjectResult>();
     }
 
-    private static void Prepare(GameServerEventsController controller)
+    internal static void Prepare(GameServerEventsController controller)
     {
         var body = """["persistence_save",[["key","Altis_op_iron_anvil"],["sessionId","sess-iron-anvil"],["data",[["objects",[]],["players",[]]]]]]""";
         var bytes = Encoding.UTF8.GetBytes(body);
@@ -115,7 +97,7 @@ public sealed class PersistenceReceiptStallMongoTests : IDisposable
         controller.ControllerContext = new ControllerContext { HttpContext = httpContext };
     }
 
-    private static GameServerEventsController ControllerFor(IMongoDatabase database, IUksfLogger logger)
+    internal static GameServerEventsController ControllerFor(IMongoDatabase database, IUksfLogger logger)
     {
         var service = new PersistenceSessionsService(new PersistenceSessionsContext(new MongoCollectionFactory(database), database), logger);
         var handler = new GameServerEventHandler(

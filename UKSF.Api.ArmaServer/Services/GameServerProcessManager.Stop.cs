@@ -68,8 +68,9 @@ public partial class GameServerProcessManager
             return;
         }
 
-        if (current.Status.Mission is "" && !StopPhaseWatchdog.MissionLoaded(current.Status) && await ClearUnidentifiedServerAsync(current))
+        if (current.Status.Mission is "" && !StopPhaseWatchdog.MissionLoaded(current.Status) && current.ProcessId is not null && current.ServerProcess is null)
         {
+            await ReleaseIfExitedAsync(current);
             await PushServerUpdateAsync(current);
             return;
         }

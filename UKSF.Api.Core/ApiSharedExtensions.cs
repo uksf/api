@@ -78,7 +78,6 @@ public static class ApiSharedExtensions
                            .AddContext<IConfirmationCodeContext, ConfirmationCodeContext>()
                            .AddContext<IDiscordLogContext, DiscordLogContext>()
                            .AddContext<IErrorLogContext, ErrorLogContext>()
-                           .AddContext<ILauncherLogContext, LauncherLogContext>()
                            .AddContext<IMigrationContext, MigrationContext>()
                            .AddContext<IPasskeyContext, PasskeyContext>()
                            .AddContext<ISchedulerContext, SchedulerContext>()
@@ -128,7 +127,6 @@ public static class ApiSharedExtensions
         private IServiceCollection AddCommands()
         {
             return services.AddTransient<ISendTemplatedEmailCommand, SendTemplatedEmailCommand>()
-                           .AddTransient<ISendBasicEmailCommand, SendBasicEmailCommand>()
                            .AddTransient<IUpdateApplicationCommand, UpdateApplicationCommand>()
                            .AddTransient<IUpdateAccountTrainingCommandHandler, UpdateAccountTrainingCommandHandler>();
         }

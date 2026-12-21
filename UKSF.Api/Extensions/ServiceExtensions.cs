@@ -14,7 +14,6 @@ using UKSF.Api.EventHandlers;
 using UKSF.Api.Integrations.Discord;
 using UKSF.Api.Integrations.Instagram;
 using UKSF.Api.Integrations.Teamspeak;
-using UKSF.Api.Launcher;
 using UKSF.Api.Mappers;
 using UKSF.Api.Middleware;
 using UKSF.Api.Modpack;
@@ -148,7 +147,6 @@ public static class ServiceExtensions
                            .AddUksfArmaMissions()
                            .AddUksfArmaServer()
                            .AddUksfBackups()
-                           .AddUksfLauncher()
                            .AddUksfIntegrationDiscord()
                            .AddUksfIntegrationInstagram()
                            .AddUksfIntegrationTeamspeak()

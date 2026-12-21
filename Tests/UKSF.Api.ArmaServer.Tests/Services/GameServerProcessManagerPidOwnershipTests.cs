@@ -57,12 +57,13 @@ public class GameServerProcessManagerPidOwnershipTests : GameServerProcessManage
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.Get()).Returns(() => _servers);
-        var exited = TestProcess.Exited();
+        var dedicated = TestProcess.Exited();
+        var headless = TestProcess.Exited();
         var live = TestProcess.Sight(server.ServerProcess, server.HeadlessClients[0]);
-        _mockProcessUtilities.Setup(x => x.FindProcessById(7001)).Returns(exited);
-        _mockProcessUtilities.Setup(x => x.FindProcessById(7002)).Returns(exited);
+        _mockProcessUtilities.Setup(x => x.FindProcessById(7001)).Returns(dedicated);
+        _mockProcessUtilities.Setup(x => x.FindProcessById(7002)).Returns(headless);
         var next = 7001;
-        _mockProcessUtilities.Setup(x => x.KillProcess(exited))
+        _mockProcessUtilities.Setup(x => x.KillProcess(It.IsAny<Process>()))
                              .Callback(() =>
                                  {
                                      live.Exit(next);
@@ -72,9 +73,10 @@ public class GameServerProcessManagerPidOwnershipTests : GameServerProcessManage
 
         (await _sut.KillAllAsync(_sut.KillAllTargets(), confirmDataLoss: true)).Should().Be(2);
 
-        _mockProcessUtilities.Verify(x => x.KillProcess(exited), Times.Exactly(2));
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Exactly(2));
         server.ProcessId.Should().BeNull();
-        exited.Dispose();
+        dedicated.Dispose();
+        headless.Dispose();
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using Moq;
 using UKSF.Api.Backups.Services;
 using UKSF.Api.Core.Exceptions;
 using Xunit;
+using static UKSF.Api.Backups.Tests.BackupPathFixture;
 
 namespace UKSF.Api.Backups.Tests.Services;
 
@@ -32,64 +33,67 @@ public class FileTreeServiceTests
         result.Should().OnlyContain(x => x.IsDirectory && x.HasChildren);
     }
 
-    [WindowsFact]
+    [Fact]
     public void Children_list_directories_before_files_each_sorted()
     {
-        _mockFileSystemProvider.Setup(x => x.DirectoryExists(@"C:\Server")).Returns(true);
-        _mockFileSystemProvider.Setup(x => x.GetDirectories(@"C:\Server")).Returns([@"C:\Server\Teamspeak", @"C:\Server\Arma"]);
-        _mockFileSystemProvider.Setup(x => x.GetFiles(@"C:\Server")).Returns([@"C:\Server\notes.txt", @"C:\Server\deets.txt"]);
+        var server = PathOf("Server");
+        _mockFileSystemProvider.Setup(x => x.DirectoryExists(server)).Returns(true);
+        _mockFileSystemProvider.Setup(x => x.GetDirectories(server)).Returns([PathOf("Server", "Teamspeak"), PathOf("Server", "Arma")]);
+        _mockFileSystemProvider.Setup(x => x.GetFiles(server)).Returns([PathOf("Server", "notes.txt"), PathOf("Server", "deets.txt")]);
 
-        var result = _subject.GetChildren(@"C:/Server/").ToList();
+        var result = _subject.GetChildren(server + "/").ToList();
 
         result.Select(x => x.Name).Should().ContainInOrder("Arma", "Teamspeak", "deets.txt", "notes.txt");
         result.Take(2).Should().OnlyContain(x => x.IsDirectory);
         result.Skip(2).Should().OnlyContain(x => !x.IsDirectory && !x.HasChildren);
     }
 
-    [WindowsFact]
+    [Fact]
     public void An_empty_directory_reports_no_children()
     {
-        _mockFileSystemProvider.Setup(x => x.DirectoryExists(@"C:\Server")).Returns(true);
-        _mockFileSystemProvider.Setup(x => x.GetDirectories(@"C:\Server")).Returns([@"C:\Server\Empty"]);
+        var server = PathOf("Server");
+        _mockFileSystemProvider.Setup(x => x.DirectoryExists(server)).Returns(true);
+        _mockFileSystemProvider.Setup(x => x.GetDirectories(server)).Returns([PathOf("Server", "Empty")]);
 
-        var result = _subject.GetChildren(@"C:\Server").ToList();
+        var result = _subject.GetChildren(server).ToList();
 
         result.Should().ContainSingle().Which.HasChildren.Should().BeFalse();
     }
 
-    [WindowsFact]
+    [Fact]
     public void A_directory_that_denies_access_is_listed_as_empty_rather_than_failing()
     {
-        _mockFileSystemProvider.Setup(x => x.DirectoryExists(@"C:\Server")).Returns(true);
-        _mockFileSystemProvider.Setup(x => x.GetDirectories(@"C:\Server")).Throws<UnauthorizedAccessException>();
-        _mockFileSystemProvider.Setup(x => x.GetFiles(@"C:\Server")).Throws<UnauthorizedAccessException>();
+        var server = PathOf("Server");
+        _mockFileSystemProvider.Setup(x => x.DirectoryExists(server)).Returns(true);
+        _mockFileSystemProvider.Setup(x => x.GetDirectories(server)).Throws<UnauthorizedAccessException>();
+        _mockFileSystemProvider.Setup(x => x.GetFiles(server)).Throws<UnauthorizedAccessException>();
 
-        _subject.GetChildren(@"C:\Server").Should().BeEmpty();
+        _subject.GetChildren(server).Should().BeEmpty();
     }
 
-    [WindowsFact]
+    [Fact]
     public void A_broken_junction_among_the_children_does_not_take_out_the_listing()
     {
-        _mockFileSystemProvider.Setup(x => x.DirectoryExists(@"C:\Server\Arma\Environments\Release")).Returns(true);
-        _mockFileSystemProvider.Setup(x => x.GetDirectories(@"C:\Server\Arma\Environments\Release"))
-                               .Returns([@"C:\Server\Arma\Environments\Release\Contact", @"C:\Server\Arma\Environments\Release\Keys"]);
-        _mockFileSystemProvider.Setup(x => x.GetDirectories(@"C:\Server\Arma\Environments\Release\Contact"))
-                               .Throws(new DirectoryNotFoundException(@"Could not find a part of the path 'C:\Server\Arma\Environments\Release\Contact'."));
-        _mockFileSystemProvider.Setup(x => x.GetFiles(@"C:\Server\Arma\Environments\Release\Contact"))
-                               .Throws(new DirectoryNotFoundException(@"Could not find a part of the path 'C:\Server\Arma\Environments\Release\Contact'."));
+        var release = PathOf("Server", "Arma", "Environments", "Release");
+        var contact = PathOf("Server", "Arma", "Environments", "Release", "Contact");
+        var keys = PathOf("Server", "Arma", "Environments", "Release", "Keys");
+        _mockFileSystemProvider.Setup(x => x.DirectoryExists(release)).Returns(true);
+        _mockFileSystemProvider.Setup(x => x.GetDirectories(release)).Returns([contact, keys]);
+        _mockFileSystemProvider.Setup(x => x.GetDirectories(contact)).Throws(new DirectoryNotFoundException($"Could not find a part of the path '{contact}'."));
+        _mockFileSystemProvider.Setup(x => x.GetFiles(contact)).Throws(new DirectoryNotFoundException($"Could not find a part of the path '{contact}'."));
 
-        var result = _subject.GetChildren(@"C:\Server\Arma\Environments\Release").ToList();
+        var result = _subject.GetChildren(release).ToList();
 
         result.Select(x => x.Name).Should().ContainInOrder("Contact", "Keys");
         result.Single(x => x.Name == "Contact").HasChildren.Should().BeFalse();
     }
 
-    [WindowsFact]
+    [Fact]
     public void An_unknown_directory_is_a_not_found()
     {
         _mockFileSystemProvider.Setup(x => x.DirectoryExists(It.IsAny<string>())).Returns(false);
 
-        var act = () => _subject.GetChildren(@"C:\Nope").ToList();
+        var act = () => _subject.GetChildren(PathOf("Nope")).ToList();
 
         act.Should().Throw<UksfException>().Which.StatusCode.Should().Be(404);
     }

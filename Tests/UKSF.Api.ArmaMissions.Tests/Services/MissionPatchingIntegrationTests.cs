@@ -11,7 +11,7 @@ using Xunit;
 
 namespace UKSF.Api.ArmaMissions.Tests.Services;
 
-public class MissionPatchingIntegrationTests : IDisposable
+public partial class MissionPatchingIntegrationTests : IDisposable
 {
     private readonly MissionPatchingFixture _fixture = new();
 
@@ -109,7 +109,7 @@ public class MissionPatchingIntegrationTests : IDisposable
         result.Success.Should().BeFalse();
         result.Reports.Should().Contain(r => r.Error && r.Title.Contains("description.ext"));
 
-        _fixture.PboTools.Verify(x => x.MakePbo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _fixture.PboTools.Verify(x => x.MakePbo(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public class MissionPatchingIntegrationTests : IDisposable
         result.Success.Should().BeFalse();
         result.Reports.Should().Contain(r => r.Error && r.Title.Contains("cba_settings.sqf"));
 
-        _fixture.PboTools.Verify(x => x.MakePbo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        _fixture.PboTools.Verify(x => x.MakePbo(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -237,39 +237,6 @@ public class MissionPatchingIntegrationTests : IDisposable
 
         var descLines = _fixture.ReadCapturedFile("description.ext");
         descLines.Should().NotContain(l => l.Contains("__EXEC"));
-    }
-
-    [Fact]
-    public async Task RealMission_FullPatchingSucceeds()
-    {
-        _fixture.SetupMission("RealMission");
-
-        var result = await _fixture.Patch();
-
-        result.Success.Should().BeTrue();
-
-        var sqmLines = _fixture.ReadCapturedFile("mission.sqm");
-
-        sqmLines.Should().Contain(l => l.Contains("O_Soldier_F"));
-        sqmLines.Should().Contain(l => l.Contains("ModuleEndMission_F"));
-        sqmLines.Should().Contain(l => l.Contains("Land_CampingTable_F"));
-
-        AssertCallsignInSqm(sqmLines, "Kestrel");
-        AssertCallsignInSqm(sqmLines, "JSFAW");
-
-        CountOccurrences(sqmLines, "ModuleCurator_F").Should().Be(8);
-
-        var playableCount = CountPlayable(sqmLines);
-        result.PlayerCount.Should().Be(playableCount);
-
-        result.Reports.Should().Contain(r => r.Title.Contains("onLoadName"));
-        result.Reports.Should().Contain(r => r.Title.Contains("onLoadMission"));
-        result.Reports.Should().Contain(r => r.Title.Contains("overviewText"));
-
-        var descLines = _fixture.ReadCapturedFile("description.ext");
-        descLines.Should().Contain(l => l.Contains("allowProfileGlasses"));
-
-        AssertSequentialItemIndices(sqmLines);
     }
 
     private static void AssertCallsignInSqm(List<string> sqmLines, string callsign)

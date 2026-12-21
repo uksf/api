@@ -24,7 +24,7 @@ public class GameServerLaunchService(
     public async Task<List<ValidationReport>> LaunchAsync(string serverId, string missionName, string launchedBy)
     {
         ServerControl.RejectIfDisabled(gameServersService.GetDisabledState(), httpContextService.UserHasPermission(Permissions.Admin));
-        var gameServer = gameServersService.GetServer(serverId);
+        var gameServer = gameServersService.GetServer(serverId) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         if (gameServer.Status.Running || gameServer.Status.Launching)
         {
             throw new BadRequestException("Server is already running. This shouldn't happen so please contact an admin");

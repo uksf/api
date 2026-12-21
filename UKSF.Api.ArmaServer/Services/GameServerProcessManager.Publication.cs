@@ -41,37 +41,60 @@ public partial class GameServerProcessManager
 
     public Task PushServerUpdateAsync(DomainGameServer server) => PublishServerAsync(server, GetInstanceCount());
 
-    private Task PublishWithKnownCountAsync(DomainGameServer server) => PublishServerAsync(server, _knownInstanceCount);
+    private Task PublishWithKnownCountAsync(DomainGameServer server) => PublishServerAsync(server, KnownInstanceCount());
 
-    private async Task PublishServerAsync(DomainGameServer server, int instanceCount)
+    private int KnownInstanceCount()
+    {
+        lock (_countLock) return _knownInstanceCount;
+    }
+
+    private void NoteInstancesRemoved(int removed)
+    {
+        if (removed <= 0) return;
+        lock (_countLock) _knownInstanceCount = Math.Max(0, _knownInstanceCount - removed);
+    }
+
+    internal static void PopulateServerView(DomainGameServer server, IRptLogService rptLogService, IMissionFileAoService missionFileAoService)
     {
         server.LogSources = rptLogService.GetLogSources(server);
         if (server.Status is not null)
         {
             server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
         }
-
-        await serversHub.Clients.All.ReceiveServerUpdate(new GameServerUpdate { Server = server.WithoutSecrets(), InstanceCount = instanceCount });
     }
 
-    public async Task PushAllServersUpdateAsync()
+    internal static GameServersUpdate BuildServersUpdate(
+        List<DomainGameServer> servers,
+        int instanceCount,
+        IRptLogService rptLogService,
+        IMissionFileAoService missionFileAoService,
+        IMissionsService missionsService
+    )
     {
-        var (servers, count) = ReadInstanceCount();
         foreach (var server in servers)
         {
-            server.LogSources = rptLogService.GetLogSources(server);
-            if (server.Status is not null)
-            {
-                server.Status.Ao = missionFileAoService.ForRunningServer(server.Status);
-            }
+            PopulateServerView(server, rptLogService, missionFileAoService);
         }
 
-        var update = new GameServersUpdate
+        return new GameServersUpdate
         {
-            Servers = servers.Select(server => server.WithoutSecrets()).ToList(),
+            Servers = servers,
             Missions = missionsService.GetActiveMissions(),
-            InstanceCount = count
+            InstanceCount = instanceCount
         };
-        await serversHub.Clients.All.ReceiveServersUpdate(update);
+    }
+
+    private Task PublishServerAsync(DomainGameServer server, int instanceCount)
+    {
+        PopulateServerView(server, rptLogService, missionFileAoService);
+        return serversHub.Clients.All.ReceiveServerUpdate(new GameServerUpdate { Server = server.WithoutSecrets(), InstanceCount = instanceCount });
+    }
+
+    public Task PushAllServersUpdateAsync()
+    {
+        var (servers, count) = ReadInstanceCount();
+        var update = BuildServersUpdate(servers, count, rptLogService, missionFileAoService, missionsService);
+        update.Servers = update.Servers.Select(server => server.WithoutSecrets()).ToList();
+        return serversHub.Clients.All.ReceiveServersUpdate(update);
     }
 }

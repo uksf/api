@@ -81,14 +81,14 @@ public class GameServersService(
         EnsureUnique(server);
         server.Order = gameServersContext.Get().Count();
         await gameServersContext.Add(server);
-        logger.LogAudit($"Server added '{server.WithoutSecrets()}'");
+        logger.LogAudit($"Server added '{server.Name}' (id {server.Id}, port {server.Port}, API port {server.ApiPort})");
     }
 
     public async Task<bool> EditServerAsync(DomainGameServer server)
     {
         var oldGameServer = gameServersContext.GetSingle(server.Id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         EnsureUnique(server);
-        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.WithoutSecrets().Changes(server.WithoutSecrets())}");
+        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.Changes(server)}");
         var environmentChanged = false;
         if (oldGameServer.Environment != server.Environment)
         {
@@ -120,14 +120,14 @@ public class GameServersService(
 
     public async Task DeleteServerAsync(string id)
     {
-        var gameServer = gameServersContext.GetSingle(id);
+        var gameServer = gameServersContext.GetSingle(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         logger.LogAudit($"Game server deleted '{gameServer.Name}'");
         await gameServersContext.Delete(id);
     }
 
     public List<GameServerMod> GetAvailableMods(string id)
     {
-        var gameServer = gameServersContext.GetSingle(id);
+        var gameServer = gameServersContext.GetSingle(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         Uri serverExecutable = new(gameServerHelpers.GetGameServerExecutablePath(gameServer));
 
         IEnumerable<string> availableModsFolders = [gameServerHelpers.GetGameServerModsPaths(gameServer.Environment)];
@@ -195,15 +195,14 @@ public class GameServersService(
 
     public async Task SetServerModsAsync(string id, DomainGameServer server)
     {
-        var oldGameServer = gameServersContext.GetSingle(id);
-        await gameServersContext.Update(id, Builders<DomainGameServer>.Update.Unset(x => x.Mods).Unset(x => x.ServerMods));
+        var oldGameServer = gameServersContext.GetSingle(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         await gameServersContext.Update(id, Builders<DomainGameServer>.Update.Set(x => x.Mods, server.Mods).Set(x => x.ServerMods, server.ServerMods));
-        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.WithoutSecrets().Changes(server.WithoutSecrets())}");
+        logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.Changes(server)}");
     }
 
     public GameServerModsDataset ResetServerMods(string id)
     {
-        var gameServer = gameServersContext.GetSingle(id);
+        var gameServer = gameServersContext.GetSingle(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         return new GameServerModsDataset
         {
             AvailableMods = GetAvailableMods(id),

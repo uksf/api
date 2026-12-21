@@ -45,14 +45,29 @@ public class UpdateUnitCommandHandlerTests
         var updatedUnit = CreateUnit("NewName", "NEW", "tsGroup2", "discordRole2");
         updatedUnit.Members = new List<string>();
         var inputUnit = CreateUnit("NewName", "NEW", "tsGroup2", "discordRole2");
+        UpdateDefinition<DomainUnit> capturedUpdate = null;
 
         _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>())).Returns(oldUnit);
         _mockUnitsContext.Setup(x => x.GetSingle(_unitId)).Returns(updatedUnit);
+        _mockUnitsContext.Setup(x => x.Update(_unitId, It.IsAny<UpdateDefinition<DomainUnit>>()))
+                         .Callback<string, UpdateDefinition<DomainUnit>>((_, update) => capturedUpdate = update)
+                         .Returns(Task.CompletedTask);
         _mockAccountContext.Setup(x => x.Get(It.IsAny<Func<DomainAccount, bool>>())).Returns(new List<DomainAccount>());
 
         await _subject.ExecuteAsync(new UpdateUnitCommand(_unitId, inputUnit));
 
-        _mockUnitsContext.Verify(x => x.Update(_unitId, It.IsAny<UpdateDefinition<DomainUnit>>()), Times.Once);
+        var expectedUpdate = Builders<DomainUnit>.Update.Set(x => x.Name, inputUnit.Name)
+                                                 .Set(x => x.Shortname, inputUnit.Shortname)
+                                                 .Set(x => x.Parent, inputUnit.Parent)
+                                                 .Set(x => x.Branch, inputUnit.Branch)
+                                                 .Set(x => x.TeamspeakGroup, inputUnit.TeamspeakGroup)
+                                                 .Set(x => x.DiscordRoleId, inputUnit.DiscordRoleId)
+                                                 .Set(x => x.Callsign, inputUnit.Callsign)
+                                                 .Set(x => x.Icon, inputUnit.Icon)
+                                                 .Set(x => x.PreferShortname, inputUnit.PreferShortname)
+                                                 .RenderUpdate();
+        capturedUpdate.Should().NotBeNull();
+        capturedUpdate.RenderUpdate().Should().BeEquivalentTo(expectedUpdate);
     }
 
     [Fact]

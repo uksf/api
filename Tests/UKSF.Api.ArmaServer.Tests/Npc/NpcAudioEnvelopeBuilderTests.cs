@@ -22,12 +22,11 @@ public class NpcAudioEnvelopeBuilderTests
     {
         var b64 = new string('A', 100);
         var cmds = NpcAudioEnvelopeBuilder.BuildAudio("n", "t", b64, 1000, 40);
-        cmds.Should().HaveCount(3); // 40 + 40 + 20
+        cmds.Should().HaveCount(3);
 
         cmds[0].Should().StartWith("[\"npc_audio\",\"n\",\"t\",0,3,\"");
         cmds[2].Should().Contain(",2,3,");
 
-        // Reassemble payloads using a regex that captures the base64 field
         var joined = string.Concat(cmds.Select(ExtractPayload));
         joined.Should().Be(b64);
     }
@@ -84,7 +83,6 @@ public class NpcAudioEnvelopeBuilderTests
         cmd.Should().Contain("quoted \"\"span\"\"");
         cmd.Should().NotContain("Trucks have been rolling");
         cmd.Length.Should().BeLessThan(4096);
-        // free text truncated to 240
         cmd.Should().NotContain(longReason);
     }
 
@@ -92,7 +90,6 @@ public class NpcAudioEnvelopeBuilderTests
     public void GuardedState_DoesNotDoubleEscapeDisclosedIds()
     {
         var cmd = NpcAudioEnvelopeBuilder.BuildGuardedState("npc1", "turn7", "engaged", false, false, ["f\"1"], null, "neutral", null, null, null, 0, 0);
-        // Quote once → one doubled quote, not quadruple.
         cmd.Should().Contain("f\"\"1");
         cmd.Should().NotContain("f\"\"\"\"1");
     }
@@ -126,22 +123,7 @@ public class NpcAudioEnvelopeBuilderTests
     public void DebugState_SpokenIsNotTruncated()
     {
         var spoken = new string('a', 900);
-        var cmd = NpcAudioEnvelopeBuilder.BuildDebugState(
-            "npc1",
-            "luna",
-            "answer",
-            "other",
-            null,
-            false,
-            false,
-            "r",
-            "e",
-            1,
-            2,
-            null,
-            null,
-            spoken
-        );
+        var cmd = NpcAudioEnvelopeBuilder.BuildDebugState("npc1", "luna", "answer", "other", null, false, false, "r", "e", 1, 2, null, null, spoken);
 
         cmd.Should().Contain(spoken);
         cmd.Should().Contain($"\"{spoken}\"]");
@@ -155,8 +137,6 @@ public class NpcAudioEnvelopeBuilderTests
         cmd.Should().Be("[\"npc_debug_state\",\"npc1\",\"\",\"stay_silent\",\"\",\"\",false,false,\"\",\"\",0,0,\"\",\"\",\"\"]");
     }
 
-    // Extracts the base64 payload field from an npc_audio command.
-    // Format: ["npc_audio","<npcId>","<turnId>",<index>,<total>,"<payload>",<durationMs>]
     private static string ExtractPayload(string cmd)
     {
         var match = Regex.Match(cmd, @"^\[""npc_audio"",""[^""]*"",""[^""]*"",\d+,\d+,""(?<p>[^""]*)"",\d+\]$");

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Hosting;
+using MongoDB.Driver;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
@@ -33,21 +34,19 @@ public class SyntheticRunRecoveryStartup(
     {
         try
         {
-            foreach (var devRun in devRuns.Get(x => x.Status == DevRunStatus.Running).ToList())
-            {
-                await devRuns.Update(devRun.Id, x => x.Status, DevRunStatus.FailedLaunch);
-                await devRuns.Update(devRun.Id, x => x.CompletedAt, DateTime.UtcNow);
-                await devRuns.Update(devRun.Id, x => x.FailureDetail, InterruptedDetail);
-            }
-
-            foreach (var export in exports.Get(x => x.Status == GameDataExportStatus.Running).ToList())
-            {
-                export.Status = GameDataExportStatus.FailedLaunch;
-                export.CompletedAt = DateTime.UtcNow;
-                export.FailureDetail = InterruptedDetail;
-                await exports.Replace(export);
-            }
-
+            var now = DateTime.UtcNow;
+            await devRuns.UpdateAllMatched(
+                x => x.Status == DevRunStatus.Running,
+                Builders<DomainDevRun>.Update.Set(x => x.Status, DevRunStatus.FailedLaunch)
+                                      .Set(x => x.CompletedAt, now)
+                                      .Set(x => x.FailureDetail, InterruptedDetail)
+            );
+            await exports.UpdateAllMatched(
+                x => x.Status == GameDataExportStatus.Running,
+                Builders<DomainGameDataExport>.Update.Set(x => x.Status, GameDataExportStatus.FailedLaunch)
+                                              .Set(x => x.CompletedAt, now)
+                                              .Set(x => x.FailureDetail, InterruptedDetail)
+            );
             return true;
         }
         catch (Exception exception)

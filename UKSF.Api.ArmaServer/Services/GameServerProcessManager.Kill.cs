@@ -77,31 +77,17 @@ public partial class GameServerProcessManager
 
     private static bool Matches(TrackedProcess tracked) => OwnedProcesses.Probe(tracked) == OwnedProcessState.Matches;
 
-    private static bool Exited(DomainGameServer server) => server.ProcessId is null || Gone(server.ServerProcess);
-
-    private async Task<bool> ClearUnidentifiedServerAsync(DomainGameServer server)
-    {
-        if (server.ProcessId is { } processId && server.ProcessStartedAt is null && server.ProcessBootId is null && server.ProcessStartTicks is null)
-        {
-            logger.LogWarning(
-                $"'{server.Name}' PID {processId} has no recorded identity, so it was not signalled and may still be running; its row is cleared"
-            );
-            server.HeadlessClients = WithoutGone(server.HeadlessClients);
-            await ResetServerToDeadAsync(server);
-            return true;
-        }
-
-        return false;
-    }
+    private static bool Exited(DomainGameServer server) =>
+        server.ProcessId is not { } processId || Gone(server.ServerProcess ?? new TrackedProcess(processId, default));
 
     private async Task KillServerCoreAsync(DomainGameServer server)
     {
-        if (await ClearUnidentifiedServerAsync(server))
-        {
-            return;
-        }
-
         await KillAndWaitAsync([server.ServerProcess]);
+        await ReleaseIfExitedAsync(server);
+    }
+
+    private async Task ReleaseIfExitedAsync(DomainGameServer server)
+    {
         if (!Exited(server))
         {
             logger.LogWarning($"'{server.Name}' (PID {server.ProcessId}) is not proven to have exited, so its process state is kept");
@@ -145,7 +131,8 @@ public partial class GameServerProcessManager
     {
         try
         {
-            if (processUtilities.KillOwned(tracked) is not { } process)
+            using var process = processUtilities.KillOwned(tracked);
+            if (process is null)
             {
                 return false;
             }

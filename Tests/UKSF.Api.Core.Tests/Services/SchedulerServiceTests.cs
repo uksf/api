@@ -34,17 +34,46 @@ public class SchedulerServiceTests
     }
 
     [Fact]
-    public void Load_ShouldScheduleAllJobsFromContext()
+    public async Task Load_ShouldScheduleAllJobsFromContext()
     {
-        var jobs = new List<DomainScheduledJob>
-        {
-            new() { Action = "Action1", Next = DateTime.UtcNow.AddHours(1) }, new() { Action = "Action2", Next = DateTime.UtcNow.AddHours(2) }
-        };
-        _mockContext.Setup(x => x.Get()).Returns(jobs);
+        var executed = new List<string>();
+        var allDone = new TaskCompletionSource();
+        var action1 = new Mock<IScheduledAction>();
+        action1.Setup(x => x.Run(It.IsAny<object[]>()))
+               .Callback(() =>
+                   {
+                       lock (executed)
+                       {
+                           executed.Add("Action1");
+                           if (executed.Count == 2) allDone.TrySetResult();
+                       }
+                   }
+               )
+               .Returns(Task.CompletedTask);
+        var action2 = new Mock<IScheduledAction>();
+        action2.Setup(x => x.Run(It.IsAny<object[]>()))
+               .Callback(() =>
+                   {
+                       lock (executed)
+                       {
+                           executed.Add("Action2");
+                           if (executed.Count == 2) allDone.TrySetResult();
+                       }
+                   }
+               )
+               .Returns(Task.CompletedTask);
+        var job1 = new DomainScheduledJob { Action = "Action1", Next = DateTime.UtcNow.AddMilliseconds(-100) };
+        var job2 = new DomainScheduledJob { Action = "Action2", Next = DateTime.UtcNow.AddMilliseconds(-100) };
+        _mockFactory.Setup(x => x.GetScheduledAction("Action1")).Returns(action1.Object);
+        _mockFactory.Setup(x => x.GetScheduledAction("Action2")).Returns(action2.Object);
+        _mockContext.Setup(x => x.Get()).Returns([job1, job2]);
+        _mockContext.Setup(x => x.GetSingle(job1.Id)).Returns(job1);
+        _mockContext.Setup(x => x.GetSingle(job2.Id)).Returns(job2);
 
-        var act = () => _subject.Load();
+        _subject.Load();
 
-        act.Should().NotThrow();
+        await allDone.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        executed.Should().BeEquivalentTo(["Action1", "Action2"]);
     }
 
     [Fact]
@@ -210,9 +239,7 @@ public class SchedulerServiceTests
         DomainScheduledJob storedJob = null;
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainScheduledJob, bool>>()))
                     .Returns<Func<DomainScheduledJob, bool>>(predicate => storedJob is not null && predicate(storedJob) ? storedJob : null);
-        _mockContext.Setup(x => x.Add(It.IsAny<DomainScheduledJob>()))
-                    .Callback<DomainScheduledJob>(job => storedJob ??= job)
-                    .Returns(Task.CompletedTask);
+        _mockContext.Setup(x => x.Add(It.IsAny<DomainScheduledJob>())).Callback<DomainScheduledJob>(job => storedJob ??= job).Returns(Task.CompletedTask);
 
         var first = await _subject.CreateScheduledJob("SharedAction", DateTime.UtcNow.AddMinutes(30), TimeSpan.Zero, "code-1");
         var second = await _subject.CreateScheduledJob("SharedAction", DateTime.UtcNow.AddMinutes(30), TimeSpan.Zero, "code-2");
@@ -227,9 +254,7 @@ public class SchedulerServiceTests
         DomainScheduledJob storedJob = null;
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainScheduledJob, bool>>()))
                     .Returns<Func<DomainScheduledJob, bool>>(predicate => storedJob is not null && predicate(storedJob) ? storedJob : null);
-        _mockContext.Setup(x => x.Add(It.IsAny<DomainScheduledJob>()))
-                    .Callback<DomainScheduledJob>(job => storedJob ??= job)
-                    .Returns(Task.CompletedTask);
+        _mockContext.Setup(x => x.Add(It.IsAny<DomainScheduledJob>())).Callback<DomainScheduledJob>(job => storedJob ??= job).Returns(Task.CompletedTask);
 
         var first = await _subject.CreateScheduledJob("SharedAction", DateTime.UtcNow.AddMinutes(30), TimeSpan.Zero, "code-1");
         var second = await _subject.CreateScheduledJob("SharedAction", DateTime.UtcNow.AddMinutes(30), TimeSpan.Zero, "code-1");

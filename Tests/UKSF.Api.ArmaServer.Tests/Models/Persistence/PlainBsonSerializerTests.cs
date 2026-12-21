@@ -39,8 +39,6 @@ public class PlainBsonSerializerTests
         return DeserializeFromDocument(doc, serializer);
     }
 
-    // PlainObjectDictionaryBsonSerializer tests
-
     [Fact]
     public void PlainObjectDictionary_WithListValue_RoundTrips()
     {
@@ -109,8 +107,6 @@ public class PlainBsonSerializerTests
         bsonValue.BsonType.Should().Be(BsonType.Document);
         bsonValue.AsBsonDocument["x"].AsInt32.Should().Be(99);
     }
-
-    // PlainObjectNestedListBsonSerializer tests
 
     [Fact]
     public void PlainObjectNestedList_RoundTrips()

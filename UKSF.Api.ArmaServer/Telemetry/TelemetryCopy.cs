@@ -4,6 +4,8 @@ namespace UKSF.Api.ArmaServer.Telemetry;
 
 internal static class TelemetryCopy
 {
+    private const int CheckpointBatch = 64;
+
     public static async Task<bool> IngestLaunch(
         TelemetryService service,
         TelemetryLaunchRecord record,
@@ -62,41 +64,53 @@ internal static class TelemetryCopy
         var files = Files(folder, cancellationToken).ToList();
         var sealedByStem = files.Where(Sealed).ToDictionary(Stem, StringComparer.Ordinal);
         var complete = true;
-        foreach (var path in files)
+        var uncheckpointed = 0;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            var progressKey = Path.GetRelativePath(launchFolder, path);
-            if (record.Committed.Contains(progressKey)) continue;
-            try
+            foreach (var path in files)
             {
-                if ((File.GetAttributes(path) & FileAttributes.Directory) != 0 || (!Sealed(path) && !Open(path)))
+                cancellationToken.ThrowIfCancellationRequested();
+                var progressKey = Path.GetRelativePath(launchFolder, path);
+                if (record.Committed.Contains(progressKey)) continue;
+                try
                 {
-                    report("unrecognized " + path);
-                    complete = false;
-                }
-                else if (!Sealed(path) && sealedByStem.TryGetValue(Stem(path), out var sealedPath))
-                {
-                    if (!await Redundant(path, sealedPath, cancellationToken))
+                    if ((File.GetAttributes(path) & FileAttributes.Directory) != 0 || (!Sealed(path) && !Open(path)))
                     {
-                        report($"open {path} holds rows its sealed segment {sealedPath} does not");
+                        report("unrecognized " + path);
+                        complete = false;
+                    }
+                    else if (!Sealed(path) && sealedByStem.TryGetValue(Stem(path), out var sealedPath))
+                    {
+                        if (!await Redundant(path, sealedPath, cancellationToken))
+                        {
+                            report($"open {path} holds rows its sealed segment {sealedPath} does not");
+                            complete = false;
+                        }
+                    }
+                    else if (await Ingest(service, path, report, cancellationToken))
+                    {
+                        record.Committed.Add(progressKey);
+                        if (++uncheckpointed == CheckpointBatch)
+                        {
+                            service.Launches.Save(record);
+                            uncheckpointed = 0;
+                        }
+                    }
+                    else
+                    {
                         complete = false;
                     }
                 }
-                else if (await Ingest(service, path, report, cancellationToken))
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
-                    record.Committed.Add(progressKey);
-                    service.Launches.Save(record);
-                }
-                else
-                {
+                    report("read-error " + path);
                     complete = false;
                 }
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
-            {
-                report("read-error " + path);
-                complete = false;
-            }
+        }
+        finally
+        {
+            if (uncheckpointed > 0) service.Launches.Save(record);
         }
 
         return complete;

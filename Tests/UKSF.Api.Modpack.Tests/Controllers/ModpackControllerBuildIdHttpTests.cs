@@ -16,6 +16,7 @@ using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Modpack.BuildProcess;
+using UKSF.Api.Tests.Common;
 using UKSF.Api.Modpack.Context;
 using UKSF.Api.Modpack.Controllers;
 using UKSF.Api.Modpack.Models;
@@ -118,30 +119,19 @@ public sealed class ModpackControllerBuildIdHttpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LegacyGetRebuild_ReturnsTheCreatedBuildId()
+    public async Task GetRebuild_is_not_accepted()
     {
-        var content = await SendAsAdmin(HttpMethod.Get, $"/modpack/builds/{ExistingBuildId}/rebuild");
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/modpack/builds/{ExistingBuildId}/rebuild");
+        request.Headers.Add(RoleHeaderHandler.Header, Permissions.Admin);
 
-        content.Should().Be($$"""{"id":"{{CreatedBuildId}}"}""");
+        var response = await _client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
     }
 
     public async Task DisposeAsync()
     {
         _client.Dispose();
         await _app.DisposeAsync();
-    }
-
-    private sealed class RoleHeaderHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
-        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
-    {
-        public const string SchemeName = "RoleHeader";
-        public const string Header = "Test-Roles";
-
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-        {
-            var roles = Request.Headers[Header].ToString().Split(',', StringSplitOptions.RemoveEmptyEntries);
-            var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, "tester"), .. roles.Select(role => new Claim(ClaimTypes.Role, role))], SchemeName);
-            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
-        }
     }
 }

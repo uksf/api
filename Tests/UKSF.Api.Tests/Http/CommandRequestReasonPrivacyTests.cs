@@ -61,7 +61,6 @@ public sealed class CommandRequestReasonPrivacyTests : IAsyncLifetime
                 services.AddSingleton<IAuditLogContext, AuditLogContext>();
                 services.AddSingleton<ILogContext, LogContext>();
                 services.AddSingleton<IErrorLogContext, ErrorLogContext>();
-                services.AddSingleton<ILauncherLogContext, LauncherLogContext>();
                 services.AddSingleton<IDiscordLogContext, DiscordLogContext>();
                 services.AddTransient<ICommandRequestService, CommandRequestService>();
                 services.AddTransient<ICommandRequestCompletionService, CommandRequestCompletionService>();

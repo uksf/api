@@ -16,7 +16,7 @@ public partial class GameServerEventHandler
             throw new PersistenceSaveRejectedException($"persistence_save event missing key or data (key='{key}', hasData={sessionData is not null})");
         }
 
-        var enqueuedAt = ParseEnqueueAt(data) ?? throw new PersistenceSaveRejectedException($"persistence_save receipt for key '{key}' requires enqueueAt");
+        var enqueuedAt = EnqueueTime(data) ?? throw new PersistenceSaveRejectedException($"persistence_save receipt for key '{key}' requires enqueueAt");
         ReportPartialSave(data);
         logger.LogInfo($"persistence_save receipt: key='{key}', saveId='{saveId}', server={gameServerEvent.ApiPort}");
         return await persistenceSessionsService.HandleReceiptSaveAsync(key, sessionId, sessionData, enqueuedAt, saveId, sha256, gameServerEvent.ApiPort);

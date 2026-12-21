@@ -48,11 +48,7 @@ public class ExceptionMiddleware : IMiddleware
         }
         finally
         {
-            if (exception is UksfException uksfException)
-            {
-                await HandleError(context, uksfException);
-            }
-            else if (exception is not null)
+            if (exception is not null)
             {
                 await HandleError(context, exception);
             }

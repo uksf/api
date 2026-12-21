@@ -22,8 +22,6 @@ public class BuildProcessTracker(IUksfLogger logger) : IBuildProcessTracker
     public void RegisterProcess(int processId, string buildId, string description)
     {
         var trackedProcess = new TrackedProcess(processId, buildId, description, DateTime.UtcNow);
-
-        // Use indexer to allow updates (last registration wins)
         _trackedProcesses[processId] = trackedProcess;
     }
 
@@ -34,7 +32,6 @@ public class BuildProcessTracker(IUksfLogger logger) : IBuildProcessTracker
 
     public IEnumerable<TrackedProcess> GetTrackedProcesses()
     {
-        // Clean up processes that no longer exist
         CleanupDeadProcesses();
         return _trackedProcesses.Values.ToList();
     }
@@ -54,10 +51,10 @@ public class BuildProcessTracker(IUksfLogger logger) : IBuildProcessTracker
         {
             try
             {
-                var process = Process.GetProcessById(trackedProcess.ProcessId);
+                using var process = Process.GetProcessById(trackedProcess.ProcessId);
                 if (!process.HasExited)
                 {
-                    process.Kill(true); // Kill entire process tree
+                    process.Kill(true);
                     killedCount++;
                 }
 
@@ -65,7 +62,6 @@ public class BuildProcessTracker(IUksfLogger logger) : IBuildProcessTracker
             }
             catch (ArgumentException)
             {
-                // Process no longer exists, just remove it from tracking
                 _trackedProcesses.TryRemove(trackedProcess.ProcessId, out _);
             }
             catch (Exception ex)
@@ -85,7 +81,7 @@ public class BuildProcessTracker(IUksfLogger logger) : IBuildProcessTracker
         {
             try
             {
-                var process = Process.GetProcessById(processId);
+                using var process = Process.GetProcessById(processId);
                 if (process.HasExited)
                 {
                     deadProcesses.Add(processId);
@@ -93,15 +89,9 @@ public class BuildProcessTracker(IUksfLogger logger) : IBuildProcessTracker
             }
             catch (ArgumentException)
             {
-                // Process no longer exists
                 deadProcesses.Add(processId);
             }
-            catch (Win32Exception)
-            {
-                // Access denied - process exists but we can't access it
-                // This can happen when trying to access system processes or processes owned by other users
-                // We'll leave it in tracking since we can't determine if it's dead
-            }
+            catch (Win32Exception) { }
         }
 
         foreach (var processId in deadProcesses)

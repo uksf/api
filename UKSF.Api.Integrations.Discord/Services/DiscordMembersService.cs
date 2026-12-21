@@ -30,10 +30,6 @@ public class DiscordMembersService(
     IUksfLogger logger
 ) : DiscordBaseService(discordClientService, accountContext, httpContextService, variablesService, logger), IDiscordMembersService
 {
-    private readonly IAccountContext _accountContext = accountContext;
-    private readonly IUksfLogger _logger = logger;
-    private readonly IVariablesService _variablesService = variablesService;
-
     public void Activate()
     {
         var client = GetClient();
@@ -56,7 +52,7 @@ public class DiscordMembersService(
 
     public OnlineState GetOnlineUserDetails(string accountId)
     {
-        var account = _accountContext.GetSingle(accountId);
+        var account = accountContext.GetSingle(accountId);
         if (account?.DiscordId == null || !ulong.TryParse(account.DiscordId, out var discordId))
         {
             return null;
@@ -77,8 +73,12 @@ public class DiscordMembersService(
 
         await AssertOnline();
         var guild = GetGuild();
-        var tasks = guild.Users.Select(user => UpdateUserById(user.Id));
-        await Task.WhenAll(tasks);
+        var roles = await GetRoles();
+        await Parallel.ForEachAsync(
+            guild.Users,
+            new ParallelOptions { MaxDegreeOfParallelism = 4 },
+            async (user, _) => await UpdateUserByIdInternal(user.Id, roles)
+        );
     }
 
     public async Task UpdateUserByAccount(DomainAccount account)
@@ -92,37 +92,23 @@ public class DiscordMembersService(
 
         if (account is null)
         {
-            _logger.LogError("Tried to update Discord for an unspecified account");
+            logger.LogError("Tried to update Discord for an unspecified account");
             return;
         }
 
         if (account.DiscordId is null)
         {
-            _logger.LogWarning($"Tried to update Discord for account {account.Id}, but no DiscordId is linked");
+            logger.LogWarning($"Tried to update Discord for account {account.Id}, but no DiscordId is linked");
             return;
         }
 
         if (!ulong.TryParse(account.DiscordId, out var discordId))
         {
-            _logger.LogError($"Tried to update Discord for account {account.Id}, but DiscordId {account.DiscordId} did not parse correctly");
+            logger.LogError($"Tried to update Discord for account {account.Id}, but DiscordId {account.DiscordId} did not parse correctly");
             return;
         }
 
-        if (_variablesService.GetVariable("DID_U_BLACKLIST").AsArray().Contains(discordId.ToString()))
-        {
-            return;
-        }
-
-        var guild = GetGuild();
-        var user = guild.GetUser(discordId);
-        if (user == null)
-        {
-            _logger.LogWarning($"Tried to update Discord for account {{{account.Id}}}, but couldn't find user with DiscordId {discordId} in server");
-            return;
-        }
-
-        await UpdateAccountRoles(user, account);
-        await UpdateAccountNickname(user, account);
+        await UpdateDiscordUser(discordId, account, $"account {{{account.Id}}}", null);
     }
 
     public async Task UpdateUserById(ulong discordId)
@@ -133,30 +119,21 @@ public class DiscordMembersService(
         }
 
         await AssertOnline();
+        await UpdateUserByIdInternal(discordId, null);
+    }
 
+    private async Task UpdateUserByIdInternal(ulong discordId, IReadOnlyCollection<SocketRole> roles)
+    {
         if (discordId == 0)
         {
-            _logger.LogError("Tried to update a Discord user without a DiscordID specified");
+            logger.LogError("Tried to update a Discord user without a DiscordID specified");
             return;
         }
 
-        if (_variablesService.GetVariable("DID_U_BLACKLIST").AsArray().Contains(discordId.ToString()))
-        {
-            return;
-        }
-
-        var guild = GetGuild();
-        var user = guild.GetUser(discordId);
-        if (user == null)
-        {
-            _logger.LogWarning($"Tried to update a Discord user, but couldn't find user with DiscordId {discordId} in server");
-            return;
-        }
-
-        var accounts = _accountContext.Get(x => x.DiscordId == discordId.ToString()).ToList();
+        var accounts = accountContext.Get(x => x.DiscordId == discordId.ToString()).ToList();
         if (accounts.Count > 1)
         {
-            _logger.LogError(
+            logger.LogError(
                 $"Tried to update a Discord user with DiscordId {discordId}, but more than 1 account was found: {string.Join(",", accounts.Select(x => x.Id.EscapeForLogging()))}"
             );
             return;
@@ -168,11 +145,29 @@ public class DiscordMembersService(
             return;
         }
 
-        await UpdateAccountRoles(user, account);
+        await UpdateDiscordUser(discordId, account, "a Discord user", roles);
+    }
+
+    private async Task UpdateDiscordUser(ulong discordId, DomainAccount account, string subject, IReadOnlyCollection<SocketRole> roles)
+    {
+        if (variablesService.GetVariable("DID_U_BLACKLIST").AsArray().Contains(discordId.ToString()))
+        {
+            return;
+        }
+
+        var guild = GetGuild();
+        var user = guild.GetUser(discordId);
+        if (user == null)
+        {
+            logger.LogWarning($"Tried to update Discord for {subject}, but couldn't find user with DiscordId {discordId} in server");
+            return;
+        }
+
+        await UpdateAccountRoles(user, account, roles);
         await UpdateAccountNickname(user, account);
     }
 
-    private async Task UpdateAccountRoles(SocketGuildUser user, DomainAccount account)
+    private async Task UpdateAccountRoles(SocketGuildUser user, DomainAccount account, IReadOnlyCollection<SocketRole> roles)
     {
         var userRoles = user.Roles;
         HashSet<string> allowedRoles = [];
@@ -183,7 +178,7 @@ public class DiscordMembersService(
             UpdateAccountUnits(account, allowedRoles);
         }
 
-        var rolesBlacklist = _variablesService.GetVariable("DID_R_BLACKLIST").AsArray();
+        var rolesBlacklist = variablesService.GetVariable("DID_R_BLACKLIST").AsArray();
         foreach (var role in userRoles)
         {
             if (!allowedRoles.Contains(role.Id.ToString()) && !rolesBlacklist.Contains(role.Id.ToString()))
@@ -192,7 +187,7 @@ public class DiscordMembersService(
             }
         }
 
-        var roles = await GetRoles();
+        roles ??= await GetRoles();
         foreach (var role in allowedRoles.Where(role => userRoles.All(x => x.Id.ToString() != role)))
         {
             if (ulong.TryParse(role, out var roleId))
@@ -222,7 +217,7 @@ public class DiscordMembersService(
             }
             catch (Exception ex)
             {
-                _logger.LogError(
+                logger.LogError(
                     $"Failed to update nickname for {(string.IsNullOrEmpty(user.Nickname) ? user.Username : user.Nickname)}. Must manually be changed to: {name}",
                     ex
                 );

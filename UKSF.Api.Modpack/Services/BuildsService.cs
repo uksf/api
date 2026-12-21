@@ -127,7 +127,7 @@ public class BuildsService(
             Version = version,
             BuildNumber = previousBuild.BuildNumber + 1,
             Environment = GameEnvironment.Release,
-            Commit = previousBuild.Commit.Copy(),
+            Commit = previousBuild.Commit.Clone(),
             BuilderId = httpContextService.GetUserId(),
             Steps = buildStepService.GetSteps(GameEnvironment.Release),
             EnvironmentVariables = new Dictionary<string, object> { { "configuration", "release" } }
@@ -147,9 +147,9 @@ public class BuildsService(
             IsRebuild = true,
             Environment = latestBuild.Environment,
             Steps = buildStepService.GetSteps(build.Environment),
-            Commit = latestBuild.Commit.Copy(),
+            Commit = latestBuild.Commit.Clone(),
             BuilderId = httpContextService.GetUserId(),
-            EnvironmentVariables = latestBuild.EnvironmentVariables
+            EnvironmentVariables = new Dictionary<string, object>(latestBuild.EnvironmentVariables)
         };
         if (!string.IsNullOrEmpty(newSha))
         {
@@ -170,8 +170,7 @@ public class BuildsService(
 
     public Task<bool> FailBuild(DomainModpackBuild build) => FinishBuild(build, ModpackBuildResult.Failed);
 
-    public Task<bool> CancelBuild(DomainModpackBuild build) =>
-        FinishBuild(build, build.Steps.Any(x => x.BuildResult == ModpackBuildResult.Warning) ? ModpackBuildResult.Warning : ModpackBuildResult.Cancelled);
+    public Task<bool> CancelBuild(DomainModpackBuild build) => FinishBuild(build, ModpackBuildResult.Cancelled);
 
     public Task<int> CancelInterruptedBuilds() => CancelBuildsWithoutLiveRunner(_ => false);
 

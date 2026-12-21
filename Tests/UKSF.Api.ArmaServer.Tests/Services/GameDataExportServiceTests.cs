@@ -138,6 +138,20 @@ public partial class GameDataExportServiceTests : IDisposable
     }
 
     [Fact]
+    public void Trigger_WhenLaunchThrowsBeforeAProcessStarts_ReleasesTheSlotOnTheCallingThread()
+    {
+        var testThread = Environment.CurrentManagedThreadId;
+        int? releaseThread = null;
+        _gate.Setup(x => x.Release(It.IsAny<string>())).Callback(() => releaseThread = Environment.CurrentManagedThreadId);
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>())).Throws(new InvalidOperationException("mods missing"));
+
+        var act = () => CreateSut().Trigger("5.0.0");
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("mods missing");
+        releaseThread.Should().Be(testThread);
+    }
+
+    [Fact]
     public void Trigger_WhenGateFree_Starts_WhenGateHeld_SecondReturnsAlreadyRunning()
     {
         var capturedRunId = "";
