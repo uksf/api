@@ -14,7 +14,7 @@ public sealed class BuildTerminalWriteTests : IDisposable
     public void Dispose() => _fixture.Dispose();
 
     [Theory]
-    [InlineData("success", ModpackBuildResult.Failed, ModpackBuildResult.Success)]
+    [InlineData("success", ModpackBuildResult.Success, ModpackBuildResult.Success)]
     [InlineData("failure", ModpackBuildResult.Failed, ModpackBuildResult.Failed)]
     [InlineData("cancellation", ModpackBuildResult.Cancelled, ModpackBuildResult.Cancelled)]
     public async Task A_rejected_terminal_step_write_is_reconciled_before_the_runner_completes(

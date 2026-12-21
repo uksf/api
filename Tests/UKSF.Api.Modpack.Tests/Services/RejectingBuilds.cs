@@ -24,9 +24,10 @@ public sealed class RejectingBuilds(IBuildsService inner) : IBuildsService
     public Task<DomainModpackBuild> CreateRcBuild(string version, GithubCommit commit) => inner.CreateRcBuild(version, commit);
     public Task<DomainModpackBuild> CreateReleaseBuild(string version) => inner.CreateReleaseBuild(version);
     public Task SetBuildRunning(DomainModpackBuild build) => inner.SetBuildRunning(build);
-    public Task<bool> SucceedBuild(DomainModpackBuild build) => inner.SucceedBuild(build);
-    public Task<bool> FailBuild(DomainModpackBuild build) => inner.FailBuild(build);
-    public Task<bool> CancelBuild(DomainModpackBuild build) => inner.CancelBuild(build);
+    public Task<BuildFinishOutcome> SucceedBuild(DomainModpackBuild build) => inner.SucceedBuild(build);
+    public Task<BuildFinishOutcome> FailBuild(DomainModpackBuild build) => inner.FailBuild(build);
+    public Task<BuildFinishOutcome> CancelBuild(DomainModpackBuild build) => inner.CancelBuild(build);
+    public Task<bool> ReconcileOwnedSteps(DomainModpackBuild build) => inner.ReconcileOwnedSteps(build);
     public Task<DomainModpackBuild> CreateRebuild(DomainModpackBuild build, string newSha = "") => inner.CreateRebuild(build, newSha);
     public Task<int> CancelInterruptedBuilds() => inner.CancelInterruptedBuilds();
     public Task<EmergencyCleanupResult> EmergencyCleanupStuckBuilds(Func<string, bool> cancelLiveRunner) => inner.EmergencyCleanupStuckBuilds(cancelLiveRunner);

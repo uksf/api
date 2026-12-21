@@ -48,7 +48,7 @@ public sealed class BuildWriteBoundaryTests : IDisposable
         var build = await Seed(_context, running: true);
         var finished = await _service.SucceedBuild(build);
 
-        finished.Should().BeFalse($"{build.Id} finish was rejected and the caller was not told");
+        finished.Should().Be(BuildFinishOutcome.Blocked, $"{build.Id} finish was rejected and the caller was not told");
         Flag(await Stored(build.Id), "finished", "Finished").Should().BeFalse($"{build.Id} was finished by a rejected write");
     }
 
@@ -135,7 +135,7 @@ public sealed class BuildWriteBoundaryTests : IDisposable
                          passed.TrySetResult();
                      }
                  );
-        var queue = new BuildQueueService(processor.Object, new Mock<IUksfLogger>().Object, 1);
+        var queue = new BuildQueueService(processor.Object, new Mock<IUksfLogger>().Object);
         queue.QueueBuild(blocker);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
         queue.QueueBuild(cancelled);

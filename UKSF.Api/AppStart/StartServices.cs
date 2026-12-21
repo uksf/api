@@ -85,10 +85,20 @@ public static class StartServices
 
         public Task StartBuildQueue(TimeSpan cleanupDeadline)
         {
-            serviceProvider.GetRequiredService<IBuildsService>().CancelInterruptedBuilds().Wait(cleanupDeadline);
-            using var scope = serviceProvider.CreateScope();
-            scope.ServiceProvider.GetRequiredService<IModpackService>().RunQueuedBuilds();
-            return Task.CompletedTask;
+            var queue = RunQueuedBuildsAfterCleanup(serviceProvider.GetRequiredService<IBuildsService>().CancelInterruptedBuilds());
+            if (!queue.Wait(cleanupDeadline))
+            {
+                Console.Out.WriteLine("build queue starts after interrupted build cleanup finishes");
+            }
+
+            return queue;
+
+            async Task RunQueuedBuildsAfterCleanup(Task cleanup)
+            {
+                await cleanup;
+                using var scope = serviceProvider.CreateScope();
+                scope.ServiceProvider.GetRequiredService<IModpackService>().RunQueuedBuilds();
+            }
         }
 
         public void StopUksfServices()

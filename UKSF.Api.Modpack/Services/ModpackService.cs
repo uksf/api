@@ -114,12 +114,15 @@ public class ModpackService(
     {
         if (!buildQueueService.CancelQueued(build.Id))
         {
-            logger.LogAudit($"Build {GetBuildName(build)} cancelled");
-            buildQueueService.CancelRunning(build.Id);
+            logger.LogAudit(
+                buildQueueService.CancelLiveRunner(build.Id)
+                    ? $"Build {GetBuildName(build)} cancellation sent to its runner"
+                    : $"Build {GetBuildName(build)} was not cancelled because it is neither queued nor running"
+            );
             return;
         }
 
-        if (!await buildsService.CancelBuild(build))
+        if (await buildsService.CancelBuild(build) != BuildFinishOutcome.Finished)
         {
             var reason = $"Build {GetBuildName(build)} could not be cancelled because it has already finished, has a running step, or no longer exists";
             logger.LogAudit(reason);

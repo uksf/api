@@ -104,7 +104,7 @@ public class BuildsServiceCancellationTests
     [Fact]
     public async Task EmergencyCleanupStuckBuilds_Should_MarkBuildsAsCancelled()
     {
-        _processes.Setup(x => x.KillTrackedProcesses(null)).Returns(2);
+        TrackProcesses("running-build", 2);
         var runningBuild = new DomainModpackBuild
         {
             Id = "running-build",
@@ -128,20 +128,20 @@ public class BuildsServiceCancellationTests
     [Fact]
     public async Task EmergencyCleanupStuckBuilds_Should_ReturnZero_WhenNoRunningBuilds()
     {
-        _processes.Setup(x => x.KillTrackedProcesses(null)).Returns(0);
+        _processes.Setup(x => x.GetTrackedProcesses()).Returns([]);
         _builds.Setup(x => x.Get(It.IsAny<Func<DomainModpackBuild, bool>>())).Returns(new List<DomainModpackBuild>());
 
         var result = await _subject.EmergencyCleanupStuckBuilds(_ => false);
 
         result.ProcessesKilled.Should().Be(0);
         result.BuildsCancelled.Should().Be(0);
-        _processes.Verify(x => x.KillTrackedProcesses(null), Times.Once);
+        _processes.Verify(x => x.KillTrackedProcesses(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
     public async Task EmergencyCleanupStuckBuilds_Should_UseProcessTracker_ToKillStuckProcesses()
     {
-        _processes.Setup(x => x.KillTrackedProcesses(null)).Returns(3);
+        TrackProcesses("running-build", 3);
         var runningBuild = new DomainModpackBuild
         {
             Id = "running-build",
@@ -154,7 +154,15 @@ public class BuildsServiceCancellationTests
 
         result.ProcessesKilled.Should().Be(3);
         result.BuildsCancelled.Should().Be(1);
-        _processes.Verify(x => x.KillTrackedProcesses(null), Times.Once);
+        _processes.Verify(x => x.KillTrackedProcesses("running-build"), Times.Once);
+        _processes.Verify(x => x.KillTrackedProcesses(null), Times.Never);
+    }
+
+    private void TrackProcesses(string buildId, int count)
+    {
+        _processes.Setup(x => x.GetTrackedProcesses())
+                  .Returns(Enumerable.Range(1, count).Select(id => new TrackedProcess(id, buildId, "child", DateTime.UtcNow)).ToList());
+        _processes.Setup(x => x.KillTrackedProcesses(buildId)).Returns(count);
     }
 
     private void CommitStepUpdates(IReadOnlyList<DomainModpackBuild> builds)

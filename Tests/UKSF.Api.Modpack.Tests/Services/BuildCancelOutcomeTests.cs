@@ -27,7 +27,7 @@ public sealed class BuildCancelOutcomeTests : IDisposable
     public async Task A_second_cancel_during_a_rejected_queued_finish_does_not_audit_success()
     {
         var build = await _fixture.Seed("Main");
-        var finish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource<BuildFinishOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         var builds = new Mock<IBuildsService>();
         builds.Setup(x => x.CancelBuild(build)).Returns(finish.Task);
         var queue = new Mock<IBuildQueueService>();
@@ -36,7 +36,7 @@ public sealed class BuildCancelOutcomeTests : IDisposable
 
         var first = modpack.CancelBuild(build);
         await modpack.CancelBuild(build);
-        finish.SetResult(false);
+        finish.SetResult(BuildFinishOutcome.Closed);
         var act = () => first;
 
         (await act.Should().ThrowAsync<UksfException>()).Which.StatusCode.Should().Be(409);

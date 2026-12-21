@@ -14,7 +14,9 @@ public interface IBuildsEventHandler : IEventHandler;
 
 public class BuildsEventHandler(IEventBus eventBus, IHubContext<ModpackHub, IModpackClient> hub, IUksfLogger logger) : IBuildsEventHandler
 {
-    private readonly Dictionary<string, int> _phase = [];
+    private readonly Dictionary<string, long> _buildRevision = [];
+    private readonly HashSet<string> _finished = [];
+    private readonly SemaphoreSlim _publish = new(1, 1);
     private readonly Dictionary<string, long> _stepRevision = [];
 
     public void EarlyInit() { }
@@ -25,77 +27,84 @@ public class BuildsEventHandler(IEventBus eventBus, IHubContext<ModpackHub, IMod
         eventBus.AsObservable().SubscribeWithAsyncNext<ModpackBuildStepEventData>(HandleBuildStepEvent, logger.LogError);
     }
 
-    private async Task HandleBuildStepEvent(EventModel eventModel, ModpackBuildStepEventData data)
+    private Task HandleBuildStepEvent(EventModel eventModel, ModpackBuildStepEventData data)
     {
-        if (data.BuildStep == null)
+        if (data.BuildStep == null || eventModel.EventType != EventType.Update)
         {
-            return;
+            return Task.CompletedTask;
         }
 
-        if (eventModel.EventType == EventType.Update && AcceptStep(data.BuildId, data.BuildStep))
-        {
-            await hub.Clients.Group(data.BuildId).ReceiveBuildStep(data.BuildStep);
-        }
+        return Publish(() => AcceptStep(data.BuildId, data.BuildStep), () => hub.Clients.Group(data.BuildId).ReceiveBuildStep(data.BuildStep));
     }
 
-    private async Task HandleBuildEvent(EventModel eventModel, ModpackBuildEventData data)
+    private Task HandleBuildEvent(EventModel eventModel, ModpackBuildEventData data)
     {
         if (data.Build == null || eventModel.EventType is not (EventType.Add or EventType.Update))
         {
-            return;
+            return Task.CompletedTask;
         }
 
         var summary = ModpackBuildSummary.From(data.Build);
-        if (!AcceptBuild(summary))
-        {
-            return;
-        }
+        return Publish(
+            () => AcceptBuild(data.Build),
+            () => data.Build.Environment == GameEnvironment.Development
+                ? hub.Clients.All.ReceiveBuild(summary)
+                : hub.Clients.All.ReceiveReleaseCandidateBuild(summary)
+        );
+    }
 
-        if (data.Build.Environment == GameEnvironment.Development)
+    private async Task Publish(Func<bool> admit, Func<Task> send)
+    {
+        await _publish.WaitAsync();
+        try
         {
-            await hub.Clients.All.ReceiveBuild(summary);
+            if (admit())
+            {
+                await send();
+            }
         }
-        else
+        finally
         {
-            await hub.Clients.All.ReceiveReleaseCandidateBuild(summary);
+            _publish.Release();
         }
     }
 
     private bool AcceptStep(string buildId, ModpackBuildStep step)
     {
-        lock (_stepRevision)
+        if (step.Running && _finished.Contains(buildId))
         {
-            var key = $"{buildId}:{step.Index}";
-            _stepRevision.TryGetValue(key, out var known);
-            var incoming = step.Revision;
-            if (incoming <= 0 ? known > 0 : known > 0 && incoming < known)
-            {
-                return false;
-            }
-
-            if (incoming > known)
-            {
-                _stepRevision[key] = incoming;
-            }
-
-            return true;
+            return false;
         }
+
+        var key = $"{buildId}:{step.Index}";
+        _stepRevision.TryGetValue(key, out var known);
+        var incoming = step.Revision;
+        if (incoming <= 0 ? known > 0 : known > 0 && incoming < known)
+        {
+            return false;
+        }
+
+        if (incoming > known)
+        {
+            _stepRevision[key] = incoming;
+        }
+
+        return true;
     }
 
-    private bool AcceptBuild(ModpackBuildSummary summary)
+    private bool AcceptBuild(DomainModpackBuild build)
     {
-        lock (_phase)
+        if (_buildRevision.TryGetValue(build.Id, out var known) && build.Revision <= known)
         {
-            _phase.TryGetValue(summary.Id, out var known);
-            var incoming = summary.Finished ? 2 :
-                summary.Running             ? 1 : 0;
-            if (incoming < known)
-            {
-                return false;
-            }
-
-            _phase[summary.Id] = incoming;
-            return true;
+            return false;
         }
+
+        _buildRevision[build.Id] = build.Revision;
+        if (build.Finished)
+        {
+            _finished.Add(build.Id);
+        }
+
+        return true;
     }
 }

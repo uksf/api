@@ -65,7 +65,7 @@ public sealed class BuildCleanupOwnershipTests : IDisposable
         var step = new GatedStep();
         _steps.Setup(x => x.ResolveBuildStep("Main")).Returns(step);
         var processor = new BuildProcessorService(new Mock<IServiceProvider>().Object, _steps.Object, _builds, _logger.Object);
-        var queue = new BuildQueueService(processor, _logger.Object, 1);
+        var queue = new BuildQueueService(processor, _logger.Object);
         queue.QueueBuild(live);
         await step.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
@@ -161,13 +161,13 @@ public sealed class BuildCleanupOwnershipTests : IDisposable
                   {
                       if (!queue.CancelQueued(build.Id))
                       {
-                          queue.CancelRunning(build.Id);
+                          queue.CancelLiveRunner(build.Id);
                       }
 
                       gate.TrySetResult();
                   }
               );
-        queue = new BuildQueueService(processor.Object, logger.Object, 1);
+        queue = new BuildQueueService(processor.Object, logger.Object);
 
         queue.QueueBuild(build);
         await gate.Task.WaitAsync(TimeSpan.FromSeconds(5));
