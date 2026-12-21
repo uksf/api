@@ -80,9 +80,15 @@ public static class StartServices
             serviceProvider.GetRequiredService<IDiscordActivationService>().Activate();
             serviceProvider.GetRequiredService<ISchedulerService>().Load();
 
-            serviceProvider.GetRequiredService<IBuildsService>().CancelInterruptedBuilds().Wait(TimeSpan.FromSeconds(30));
+            serviceProvider.StartBuildQueue(TimeSpan.FromSeconds(30));
+        }
+
+        public Task StartBuildQueue(TimeSpan cleanupDeadline)
+        {
+            serviceProvider.GetRequiredService<IBuildsService>().CancelInterruptedBuilds().Wait(cleanupDeadline);
             using var scope = serviceProvider.CreateScope();
             scope.ServiceProvider.GetRequiredService<IModpackService>().RunQueuedBuilds();
+            return Task.CompletedTask;
         }
 
         public void StopUksfServices()
