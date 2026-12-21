@@ -44,7 +44,7 @@ public sealed class OwnedProcessSignalTests : IDisposable
     public void KillOwned_DisposesProcessWhenSecondProbeFails()
     {
         var tracked = TestProcess.Of(_parent);
-        var process = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { UseShellExecute = false, CreateNoWindow = true });
+        var process = StartExitedProcess();
         process.WaitForExit();
         process.HasExited.Should().BeTrue();
         var probes = 0;
@@ -78,7 +78,7 @@ public sealed class OwnedProcessSignalTests : IDisposable
     public void KillOwned_DisposesProcessWhenKillThrows()
     {
         var tracked = TestProcess.Of(_parent);
-        var process = Process.Start(new ProcessStartInfo("cmd.exe", "/c exit 0") { UseShellExecute = false, CreateNoWindow = true });
+        var process = StartExitedProcess();
         process.WaitForExit();
         process.HasExited.Should().BeTrue();
         var utilities = new Mock<IProcessUtilities>();
@@ -88,6 +88,14 @@ public sealed class OwnedProcessSignalTests : IDisposable
         FluentActions.Invoking(() => utilities.Object.KillOwned(tracked)).Should().Throw<Win32Exception>().Which.NativeErrorCode.Should().Be(5);
 
         FluentActions.Invoking(() => process.HasExited).Should().Throw<InvalidOperationException>();
+    }
+
+    private static Process StartExitedProcess()
+    {
+        var start = OperatingSystem.IsWindows() ? new ProcessStartInfo("cmd.exe", "/c exit 0") : new ProcessStartInfo("sh", "-c \"exit 0\"");
+        start.UseShellExecute = false;
+        start.CreateNoWindow = true;
+        return Process.Start(start)!;
     }
 
     public void Dispose()
