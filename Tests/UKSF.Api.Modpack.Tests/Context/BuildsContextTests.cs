@@ -103,6 +103,7 @@ public class BuildsContextTests
 
         _mockDataCollection.Setup(x => x.FindAndUpdateAsync(It.IsAny<FilterDefinition<DomainModpackBuild>>(), It.IsAny<UpdateDefinition<DomainModpackBuild>>()))
                            .ReturnsAsync(stored);
+        _mockDataCollection.Setup(x => x.Get()).Returns(new List<DomainModpackBuild> { stored });
         _mockDataCollection.Setup(x => x.GetSingle(id)).Returns(stored);
         _mockEventBus.Setup(x => x.Send(It.IsAny<EventModel>())).Callback<EventModel>(x => subject = x);
 

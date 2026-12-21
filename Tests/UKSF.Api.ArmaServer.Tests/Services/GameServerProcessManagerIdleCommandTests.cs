@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core.Exceptions;
+using UKSF.Api.Core.Services;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
@@ -96,13 +97,15 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
     {
         var servers = new Mock<IGameServersService>();
         servers.Setup(x => x.GetServer(requested.Id)).Returns(requested);
+        var http = new Mock<IHttpContextService>();
+        http.Setup(x => x.UserHasPermission(It.IsAny<string>())).Returns(true);
         return new GameServersController(
             servers.Object,
             _sut,
             _mockMissionsService.Object,
             _mockRptLogService.Object,
             _mockLogger.Object,
-            null,
+            http.Object,
             null,
             _mockMissionFileAo.Object
         );
