@@ -35,7 +35,6 @@ This is a .NET 11 modular monolith API for UKSF, using MongoDB for data persiste
 - **UKSF.Api.Modpack** - Modpack building and Steam Workshop mod processing
 - **UKSF.Api.ArmaServer** - Game server management
 - **UKSF.Api.ArmaMissions** - Mission file management
-- **UKSF.Api.Launcher** - Launcher functionality (incomplete/abandoned project — ignore Launcher-related issues)
 - **UKSF.Api.Integrations.*** - Discord, Teamspeak, Instagram integrations
 - **Tests/** - Test projects mirror source structure with `.Tests` suffix
 
@@ -120,7 +119,7 @@ SignalR hubs for live updates:
 - Mock `IFileSystemService` for file operations
 - If temp files are needed, use `Path.GetTempPath()` with cleanup in teardown
 - **Never read from or write to production paths** (modpack dirs, mission dirs, config files)
-- Mock `IMissionService`, `IModpackService`, `ILauncherFileService` for file-heavy services
+- Mock `IMissionService` and `IModpackService` for file-heavy services
 
 #### Process Execution (External Programs)
 - Mock `IProcessUtilities` — never launch real processes (game servers, Teamspeak, etc.)

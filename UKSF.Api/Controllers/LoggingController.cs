@@ -12,13 +12,8 @@ namespace UKSF.Api.Controllers;
 
 [Route("[controller]")]
 [Permissions(Permissions.Admin)]
-public class LoggingController(
-    ILogContext logContext,
-    IAuditLogContext auditLogContext,
-    IErrorLogContext errorLogContext,
-    ILauncherLogContext launcherLogContext,
-    IDiscordLogContext discordLogContext
-) : ControllerBase
+public class LoggingController(ILogContext logContext, IAuditLogContext auditLogContext, IErrorLogContext errorLogContext, IDiscordLogContext discordLogContext)
+    : ControllerBase
 {
     [HttpGet("basic")]
     public PagedResult<DomainBasicLog> GetBasicLogs(
@@ -61,19 +56,6 @@ public class LoggingController(
         return auditLogContext.GetPaged(page, pageSize, sortDirection, sortField, filterProperties, filter);
     }
 
-    [HttpGet("launcher")]
-    public PagedResult<LauncherLog> GetLauncherLogs(
-        [FromQuery] int page,
-        [FromQuery] int pageSize,
-        [FromQuery] SortDirection sortDirection,
-        [FromQuery] string sortField,
-        [FromQuery] string filter
-    )
-    {
-        var filterProperties = GetLauncherLogFilterProperties();
-        return launcherLogContext.GetPaged(page, pageSize, sortDirection, sortField, filterProperties, filter);
-    }
-
     [HttpGet("discord")]
     [Authorize]
     public PagedResult<DiscordLog> GetDiscordLogs(
@@ -113,11 +95,6 @@ public class LoggingController(
     private static IEnumerable<Expression<Func<AuditLog, object>>> GetAuditLogFilterProperties()
     {
         return new List<Expression<Func<AuditLog, object>>> { x => x.Message, x => x.Who };
-    }
-
-    private static IEnumerable<Expression<Func<LauncherLog, object>>> GetLauncherLogFilterProperties()
-    {
-        return new List<Expression<Func<LauncherLog, object>>> { x => x.Message };
     }
 
     private static IEnumerable<Expression<Func<DiscordLog, object>>> GetDiscordLogFilterProperties()

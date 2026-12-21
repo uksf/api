@@ -78,7 +78,6 @@ public static class ApiSharedExtensions
                            .AddContext<IConfirmationCodeContext, ConfirmationCodeContext>()
                            .AddContext<IDiscordLogContext, DiscordLogContext>()
                            .AddContext<IErrorLogContext, ErrorLogContext>()
-                           .AddContext<ILauncherLogContext, LauncherLogContext>()
                            .AddContext<IMigrationContext, MigrationContext>()
                            .AddContext<IPasskeyContext, PasskeyContext>()
                            .AddContext<ISchedulerContext, SchedulerContext>()

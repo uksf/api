@@ -18,7 +18,6 @@ public class VerifyModeLogTests
     private readonly Mock<IAuditLogContext> _auditLogs = new();
     private readonly Mock<IErrorLogContext> _errorLogs = new();
     private readonly Mock<ILogContext> _logs = new();
-    private readonly Mock<ILauncherLogContext> _launcherLogs = new();
     private readonly Mock<IDiscordLogContext> _discordLogs = new();
     private readonly StringWriter _output = new();
 
@@ -32,7 +31,6 @@ public class VerifyModeLogTests
             _logs.Object,
             _auditLogs.Object,
             _errorLogs.Object,
-            _launcherLogs.Object,
             _discordLogs.Object,
             new Mock<IUksfLogger>().Object,
             conversion.Object,
