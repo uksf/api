@@ -132,15 +132,6 @@ void InitServiceLogging(AppSettings appSettings)
     }
 
     var logFile = Path.Combine(appData, $"LOG__{DateTime.UtcNow:yyyy-MM-dd__HH-mm}.log");
-    try
-    {
-        File.Create(logFile).Close();
-    }
-    catch (Exception e)
-    {
-        Console.Out.WriteLine($"Log file not created: {logFile}. {e.Message}");
-    }
-
     FileStream fileStream = new(logFile, FileMode.Create);
     StreamWriter streamWriter = new(fileStream) { AutoFlush = true };
     Console.SetOut(streamWriter);

@@ -1,11 +1,8 @@
 using System;
 using System.IO;
-using System.Net.Http;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
-using UKSF.Api.Core;
-using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Integrations.Instagram.Services;
@@ -29,7 +26,7 @@ public sealed class InstagramLocalCacheTests : IDisposable
     {
         Mock<IVariablesService> variables = new();
         variables.Setup(x => x.GetVariable("INSTAGRAM_LOCAL_CACHE")).Returns(new DomainVariableItem { Key = "INSTAGRAM_LOCAL_CACHE", Item = folder });
-        return new InstagramService(new Mock<IVariablesContext>().Object, variables.Object, new Mock<IHttpClientFactory>().Object, new Mock<IUksfLogger>().Object);
+        return new InstagramService(variables.Object);
     }
 
     [Fact]

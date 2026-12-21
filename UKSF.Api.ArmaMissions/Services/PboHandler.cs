@@ -54,8 +54,7 @@ public class PboHandler(IPboTools pboTools, IVariablesService variablesService) 
             filePath += ".pbo";
         }
 
-        var workingDir = variablesService.GetVariable("MISSIONS_WORKING_DIR").AsString();
-        await pboTools.MakePbo(context.FolderPath, filePath, workingDir);
+        await pboTools.MakePbo(context.FolderPath, filePath);
     }
 
     public void Cleanup(MissionPatchContext context)

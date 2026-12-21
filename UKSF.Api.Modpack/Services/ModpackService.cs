@@ -140,6 +140,16 @@ public class ModpackService(
     public async Task RegenerateReleaseDraftChangelog(string version)
     {
         var release = releaseService.GetRelease(version);
+        if (release is null)
+        {
+            throw new UKSF.Api.Core.Exceptions.NotFoundException($"Release {version} does not exist");
+        }
+
+        if (!release.IsDraft)
+        {
+            throw new BadRequestException($"Release {version} is not a draft");
+        }
+
         var pendingMods = workshopModsService.GetPendingReleaseMods();
         var newChangelog = await githubService.GenerateChangelog(version, pendingMods);
         release.Changelog = newChangelog;
@@ -200,27 +210,22 @@ public class ModpackService(
                                         .WithQuiet(true)
                                         .WithAllowedExitCodes([GitExitCodes.AlreadyOnBranch]);
 
-        // Reset and clean the repository
         await gitCommand.Execute("reset --hard HEAD");
         await gitCommand.Execute("clean -d -f");
         await gitCommand.Execute("fetch");
 
-        // Checkout and pull main branch
         await quietGitCommand.Execute("checkout -t origin/main");
         await quietGitCommand.Execute("checkout main");
         await gitCommand.Execute("pull");
 
-        // Checkout and pull release branch
         await quietGitCommand.Execute("checkout -t origin/release");
         await quietGitCommand.Execute("checkout release");
         await gitCommand.Execute("pull");
 
-        // Update version file
         var versionFileContent = versionService.GetVersionFileContentFromVersion(version);
         await File.WriteAllTextAsync(Path.Join(modpackSourcePath, VersionFile), versionFileContent);
         await gitCommand.Execute($"commit -am \"Version {version}\"");
 
-        // Merge main branch into release branch
         await gitCommand.Execute("merge main");
         await gitCommand.Execute("push -u origin release");
 

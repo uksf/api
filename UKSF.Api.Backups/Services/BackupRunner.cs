@@ -33,10 +33,25 @@ public class BackupRunner(
     public const int RunHistory = 10;
 
     private static readonly string DefaultBackupPath = OperatingSystem.IsWindows() ? @"E:\Backups" : "/var/backups/uksf";
+    private readonly SemaphoreSlim _runLock = new(1, 1);
 
     public async Task<DomainBackupRun> Start()
     {
-        var run = await CreateRun();
+        if (!await _runLock.WaitAsync(0))
+        {
+            throw new UksfException("A backup is already running", 409);
+        }
+
+        DomainBackupRun run;
+        try
+        {
+            run = await CreateRun();
+        }
+        catch
+        {
+            _runLock.Release();
+            throw;
+        }
 
         _ = Task.Run(async () =>
             {
@@ -48,6 +63,10 @@ public class BackupRunner(
                 {
                     logger.LogWarning($"Backup {run.Id} ended: {exception.Message}");
                 }
+                finally
+                {
+                    _runLock.Release();
+                }
             }
         );
 
@@ -56,8 +75,16 @@ public class BackupRunner(
 
     public async Task<DomainBackupRun> Run(CancellationToken cancellationToken = default)
     {
-        var run = await CreateRun();
-        return await Execute(run, cancellationToken);
+        await _runLock.WaitAsync(cancellationToken);
+        try
+        {
+            var run = await CreateRun();
+            return await Execute(run, cancellationToken);
+        }
+        finally
+        {
+            _runLock.Release();
+        }
     }
 
     private async Task<DomainBackupRun> CreateRun()

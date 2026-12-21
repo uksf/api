@@ -53,7 +53,7 @@ public class BuildQueueService : IBuildQueueService
 
         if (_cancellationTokenSources.TryGetValue(buildId, out var source))
         {
-            source.Cancel();
+            CancelSource(source);
             _cancellationTokenSources.TryRemove(buildId, out _);
             _logger.LogInfo($"Sent cancellation signal to build {buildId}");
         }
@@ -81,11 +81,9 @@ public class BuildQueueService : IBuildQueueService
                                 $"Build {buildId} was cancelled but has not completed within {_cleanupDelaySeconds} seconds of cancelling. Task status: {task.Status}"
                             );
 
-                            // More aggressive cleanup - force remove the task
                             _buildTasks.TryRemove(buildId, out _);
                             _logger.LogWarning($"Forcibly removed build task {buildId} from tracking");
 
-                            // Log additional debug information
                             _logger.LogInfo($"Current build tasks count: {_buildTasks.Count}, Cancellation tokens count: {_cancellationTokenSources.Count}");
                         }
                     }
@@ -103,28 +101,59 @@ public class BuildQueueService : IBuildQueueService
         _logger.LogInfo($"Cancelling {_queuedBuilds.Count} builds");
         _queuedBuilds.Clear();
 
-        _logger.LogInfo($"Cancelling {_cancellationTokenSources.Count} build process tokens");
-        var cancelTasks = _cancellationTokenSources.Select(cancellationTokenSource => cancellationTokenSource.Value.CancelAsync());
-        await Task.WhenAll(cancelTasks);
+        var sources = _cancellationTokenSources.ToArray();
+        _logger.LogInfo($"Cancelling {sources.Length} build process tokens");
+        await Task.WhenAll(sources.Select(pair => CancelSourceAsync(pair.Value)));
 
-        _cancellationTokenSources.Clear();
+        foreach (var pair in sources)
+        {
+            _cancellationTokenSources.TryRemove(pair.Key, out _);
+        }
     }
 
     private async Task ProcessQueueAsync()
     {
         await foreach (var build in _channel.Reader.ReadAllAsync())
         {
-            _queuedBuilds.TryRemove(build.Id, out _);
+            if (!_queuedBuilds.TryRemove(build.Id, out _))
+            {
+                continue;
+            }
 
-            CancellationTokenSource cancellationTokenSource = new();
+            var cancellationTokenSource = new CancellationTokenSource();
             _cancellationTokenSources.TryAdd(build.Id, cancellationTokenSource);
 
             var buildTask = _buildProcessorService.ProcessBuildWithErrorHandling(build, cancellationTokenSource);
             _buildTasks.TryAdd(build.Id, buildTask);
 
-            await buildTask;
-
-            _cancellationTokenSources.TryRemove(build.Id, out _);
+            try
+            {
+                await buildTask;
+            }
+            finally
+            {
+                _cancellationTokenSources.TryRemove(build.Id, out _);
+                _buildTasks.TryRemove(build.Id, out _);
+                cancellationTokenSource.Dispose();
+            }
         }
+    }
+
+    private static void CancelSource(CancellationTokenSource source)
+    {
+        try
+        {
+            source.Cancel();
+        }
+        catch (ObjectDisposedException) { }
+    }
+
+    private static async Task CancelSourceAsync(CancellationTokenSource source)
+    {
+        try
+        {
+            await source.CancelAsync();
+        }
+        catch (ObjectDisposedException) { }
     }
 }

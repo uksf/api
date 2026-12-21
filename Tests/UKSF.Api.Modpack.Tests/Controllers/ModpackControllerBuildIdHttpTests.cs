@@ -118,11 +118,14 @@ public sealed class ModpackControllerBuildIdHttpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LegacyGetRebuild_ReturnsTheCreatedBuildId()
+    public async Task GetRebuild_is_not_accepted()
     {
-        var content = await SendAsAdmin(HttpMethod.Get, $"/modpack/builds/{ExistingBuildId}/rebuild");
+        var request = new HttpRequestMessage(HttpMethod.Get, $"/modpack/builds/{ExistingBuildId}/rebuild");
+        request.Headers.Add(RoleHeaderHandler.Header, Permissions.Admin);
 
-        content.Should().Be($$"""{"id":"{{CreatedBuildId}}"}""");
+        var response = await _client.SendAsync(request);
+
+        response.StatusCode.Should().Be(HttpStatusCode.MethodNotAllowed);
     }
 
     public async Task DisposeAsync()

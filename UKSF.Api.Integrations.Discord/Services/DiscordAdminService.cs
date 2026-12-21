@@ -23,8 +23,6 @@ public class DiscordAdminService(
     IUksfLogger logger
 ) : DiscordBaseService(discordClientService, accountContext, httpContextService, variablesService, logger), IDiscordAdminService
 {
-    private readonly IUksfLogger _logger = logger;
-
     public void Activate()
     {
         var client = GetClient();
@@ -47,7 +45,7 @@ public class DiscordAdminService(
             {
                 var name = GetUserNickname(user);
                 var connectedAccountMessage = GetConnectedAccountMessageFromUserId(user.Id);
-                _logger.LogDiscordEvent(DiscordUserEventType.Joined, user.Id.ToString(), name, string.Empty, name, $"Joined {connectedAccountMessage}");
+                logger.LogDiscordEvent(DiscordUserEventType.Joined, user.Id.ToString(), name, string.Empty, name, $"Joined {connectedAccountMessage}");
                 return Task.CompletedTask;
             }
         );
@@ -59,7 +57,7 @@ public class DiscordAdminService(
             {
                 var account = GetAccountForDiscordUser(user.Id);
                 var connectedAccountMessage = GetConnectedAccountMessage(account);
-                _logger.LogDiscordEvent(
+                logger.LogDiscordEvent(
                     DiscordUserEventType.Left,
                     user.Id.ToString(),
                     user.Username,
@@ -82,10 +80,10 @@ public class DiscordAdminService(
         return WrapAdminEventTask(async () =>
             {
                 var connectedAccountMessage = GetConnectedAccountMessageFromUserId(user.Id);
-                var instigatorId = await GetBannedAuditLogInstigator(user.Id);
+                var instigatorId = await GetAuditLogInstigator<BanAuditLogData>(ActionType.Ban, data => data.Target.Id == user.Id);
                 var guild = GetGuild();
                 var instigatorName = GetUserNickname(guild.GetUser(instigatorId));
-                _logger.LogDiscordEvent(
+                logger.LogDiscordEvent(
                     DiscordUserEventType.Banned,
                     instigatorId.ToString(),
                     instigatorName,
@@ -102,10 +100,10 @@ public class DiscordAdminService(
         return WrapAdminEventTask(async () =>
             {
                 var connectedAccountMessage = GetConnectedAccountMessageFromUserId(user.Id);
-                var instigatorId = await GetUnbannedAuditLogInstigator(user.Id);
+                var instigatorId = await GetAuditLogInstigator<UnbanAuditLogData>(ActionType.Unban, data => data.Target.Id == user.Id);
                 var guild = GetGuild();
                 var instigatorName = GetUserNickname(guild.GetUser(instigatorId));
-                _logger.LogDiscordEvent(
+                logger.LogDiscordEvent(
                     DiscordUserEventType.Unbanned,
                     instigatorId.ToString(),
                     instigatorName,
@@ -127,7 +125,7 @@ public class DiscordAdminService(
                 {
                     case ulong.MaxValue: return;
                     case 0:
-                        _logger.LogDiscordEvent(
+                        logger.LogDiscordEvent(
                             DiscordUserEventType.Message_Deleted,
                             "0",
                             "NO INSTIGATOR",
@@ -137,7 +135,7 @@ public class DiscordAdminService(
                         );
                         return;
                     default:
-                        _logger.LogDiscordEvent(
+                        logger.LogDiscordEvent(
                             DiscordUserEventType.Message_Deleted,
                             result.InstigatorId.ToString(),
                             result.InstigatorName,
@@ -173,7 +171,7 @@ public class DiscordAdminService(
 
                 if (irretrievableMessageCount > 0)
                 {
-                    _logger.LogDiscordEvent(
+                    logger.LogDiscordEvent(
                         DiscordUserEventType.Message_Deleted,
                         "0",
                         "NO INSTIGATOR",
@@ -188,7 +186,7 @@ public class DiscordAdminService(
                 {
                     foreach (var result in groupedMessage)
                     {
-                        _logger.LogDiscordEvent(
+                        logger.LogDiscordEvent(
                             DiscordUserEventType.Message_Deleted,
                             result.InstigatorId.ToString(),
                             result.InstigatorName,
@@ -215,53 +213,16 @@ public class DiscordAdminService(
             : $"(Connected account - {account.Id}, {displayNameService.GetDisplayName(account)}, {account.MembershipState.ToString()})";
     }
 
-    private async Task<ulong> GetBannedAuditLogInstigator(ulong userId)
+    private async Task<ulong> GetAuditLogInstigator<TData>(ActionType actionType, Func<TData, bool> predicate) where TData : class, IAuditLogData
     {
         var guild = GetGuild();
-        var auditLogsEnumerator = guild.GetAuditLogsAsync(10, RequestOptions.Default, null, null, ActionType.Ban).GetAsyncEnumerator();
-        try
+        await foreach (var auditLogs in guild.GetAuditLogsAsync(10, RequestOptions.Default, null, null, actionType))
         {
-            while (await auditLogsEnumerator.MoveNextAsync())
+            var match = auditLogs.FirstOrDefault(x => x.Data is TData data && predicate(data));
+            if (match is not null)
             {
-                var auditLogs = auditLogsEnumerator.Current;
-                var auditUser = auditLogs.Where(x => x.Data is BanAuditLogData)
-                                         .Select(x => new { Data = x.Data as BanAuditLogData, x.User })
-                                         .FirstOrDefault(x => x.Data.Target.Id == userId);
-                if (auditUser is { })
-                {
-                    return auditUser.User.Id;
-                }
+                return match.User.Id;
             }
-        }
-        finally
-        {
-            await auditLogsEnumerator.DisposeAsync();
-        }
-
-        return 0;
-    }
-
-    private async Task<ulong> GetUnbannedAuditLogInstigator(ulong userId)
-    {
-        var guild = GetGuild();
-        var auditLogsEnumerator = guild.GetAuditLogsAsync(10, RequestOptions.Default, null, null, ActionType.Unban).GetAsyncEnumerator();
-        try
-        {
-            while (await auditLogsEnumerator.MoveNextAsync())
-            {
-                var auditLogs = auditLogsEnumerator.Current;
-                var auditUser = auditLogs.Where(x => x.Data is UnbanAuditLogData)
-                                         .Select(x => new { Data = x.Data as UnbanAuditLogData, x.User })
-                                         .FirstOrDefault(x => x.Data.Target.Id == userId);
-                if (auditUser is { })
-                {
-                    return auditUser.User.Id;
-                }
-            }
-        }
-        finally
-        {
-            await auditLogsEnumerator.DisposeAsync();
         }
 
         return 0;
@@ -276,7 +237,10 @@ public class DiscordAdminService(
         }
 
         var userId = message.Author.Id;
-        var instigatorId = await GetMessageDeletedAuditLogInstigator(channel.Id, userId);
+        var instigatorId = await GetAuditLogInstigator<MessageDeleteAuditLogData>(
+            ActionType.MessageDeleted,
+            data => data.ChannelId == channel.Id && data.Target.Id == userId
+        );
         if (instigatorId == 0 || instigatorId == userId)
         {
             return new DiscordDeletedMessageResult(ulong.MaxValue, null, null, null);
@@ -288,31 +252,5 @@ public class DiscordAdminService(
         var messageString = message.Content;
 
         return new DiscordDeletedMessageResult(instigatorId, instigatorName, name, messageString);
-    }
-
-    private async Task<ulong> GetMessageDeletedAuditLogInstigator(ulong channelId, ulong authorId)
-    {
-        var guild = GetGuild();
-        var auditLogsEnumerator = guild.GetAuditLogsAsync(10, RequestOptions.Default, null, null, ActionType.MessageDeleted).GetAsyncEnumerator();
-        try
-        {
-            while (await auditLogsEnumerator.MoveNextAsync())
-            {
-                var auditLogs = auditLogsEnumerator.Current;
-                var auditUser = auditLogs.Where(x => x.Data is MessageDeleteAuditLogData)
-                                         .Select(x => new { Data = x.Data as MessageDeleteAuditLogData, x.User })
-                                         .FirstOrDefault(x => x.Data.ChannelId == channelId && x.Data.Target.Id == authorId);
-                if (auditUser is { })
-                {
-                    return auditUser.User.Id;
-                }
-            }
-        }
-        finally
-        {
-            await auditLogsEnumerator.DisposeAsync();
-        }
-
-        return 0;
     }
 }
