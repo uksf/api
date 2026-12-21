@@ -54,7 +54,7 @@ public class NpcBrainDtosTests
         json.Should().Contain("\"newTurns\":[");
         json.Should().Contain("\"speakerId\":\"76561\"");
         json.Should().Contain("\"t\":1700000000000");
-        json.Should().NotContain("scripted"); // null + ignore-null
+        json.Should().NotContain("scripted");
     }
 
     [Fact]

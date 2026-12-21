@@ -22,7 +22,7 @@ public sealed class MigrationStructuredPersistenceMarkersTests : IDisposable
 
     public MigrationStructuredPersistenceMarkersTests()
     {
-        _database = new MongoClient(_runner.ConnectionString).GetDatabase("test");
+        _database = new MongoClient(_runner.ConnectionString).GetDatabase($"test-{ObjectId.GenerateNewId()}");
     }
 
     public void Dispose() => _runner.Dispose();

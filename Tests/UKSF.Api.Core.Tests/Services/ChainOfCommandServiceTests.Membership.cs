@@ -18,7 +18,6 @@ public partial class ChainOfCommandServiceTests
     [Fact]
     public void MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits_Should_Return_True_For_Combat_Unit()
     {
-        // Arrange
         var combatUnit = CreateUnit(_unitId, "Combat Unit", hasCommander: true, commanderId: _recipientId);
         combatUnit.Branch = UnitBranch.Combat;
         combatUnit.ChainOfCommand.First = _recipientId;
@@ -26,17 +25,14 @@ public partial class ChainOfCommandServiceTests
         var units = new List<DomainUnit> { combatUnit };
         _mockUnitsContext.Setup(x => x.Get(It.IsAny<Func<DomainUnit, bool>>())).Returns<Func<DomainUnit, bool>>(predicate => units.Where(predicate));
 
-        // Act
         var result = _chainOfCommandService.MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits(_recipientId);
 
-        // Assert
         result.Should().BeTrue();
     }
 
     [Fact]
     public void MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits_Should_Return_True_For_Auxiliary_Unit()
     {
-        // Arrange
         var auxiliaryUnit = CreateUnit(_unitId, "Auxiliary Unit", hasCommander: true, commanderId: _recipientId);
         auxiliaryUnit.Branch = UnitBranch.Auxiliary;
         auxiliaryUnit.ChainOfCommand.First = _recipientId;
@@ -44,17 +40,14 @@ public partial class ChainOfCommandServiceTests
         var units = new List<DomainUnit> { auxiliaryUnit };
         _mockUnitsContext.Setup(x => x.Get(It.IsAny<Func<DomainUnit, bool>>())).Returns<Func<DomainUnit, bool>>(predicate => units.Where(predicate));
 
-        // Act
         var result = _chainOfCommandService.MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits(_recipientId);
 
-        // Assert
         result.Should().BeTrue();
     }
 
     [Fact]
     public void MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits_Should_Return_False_For_Secondary_Unit()
     {
-        // Arrange
         var secondaryUnit = CreateUnit(_unitId, "Secondary Unit", hasCommander: true, commanderId: _recipientId);
         secondaryUnit.Branch = UnitBranch.Secondary;
         secondaryUnit.ChainOfCommand.First = _recipientId;
@@ -62,17 +55,14 @@ public partial class ChainOfCommandServiceTests
         var units = new List<DomainUnit> { secondaryUnit };
         _mockUnitsContext.Setup(x => x.Get(It.IsAny<Func<DomainUnit, bool>>())).Returns<Func<DomainUnit, bool>>(predicate => units.Where(predicate));
 
-        // Act
         var result = _chainOfCommandService.MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits(_recipientId);
 
-        // Assert
         result.Should().BeFalse();
     }
 
     [Fact]
     public void MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits_Should_Return_True_When_Member_In_Both_Combat_And_Secondary()
     {
-        // Arrange
         var combatUnit = CreateUnit("combat-unit-id", "Combat Unit", hasCommander: true, commanderId: _recipientId);
         combatUnit.Branch = UnitBranch.Combat;
         combatUnit.ChainOfCommand.First = _recipientId;
@@ -84,42 +74,33 @@ public partial class ChainOfCommandServiceTests
         var units = new List<DomainUnit> { combatUnit, secondaryUnit };
         _mockUnitsContext.Setup(x => x.Get(It.IsAny<Func<DomainUnit, bool>>())).Returns<Func<DomainUnit, bool>>(predicate => units.Where(predicate));
 
-        // Act
         var result = _chainOfCommandService.MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits(_recipientId);
 
-        // Assert
-        result.Should().BeTrue(); // Should return true because member has position in combat unit
+        result.Should().BeTrue();
     }
 
     [Fact]
     public void MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits_Should_Return_False_When_No_Units()
     {
-        // Arrange
         _mockUnitsContext.Setup(x => x.Get(It.IsAny<Func<DomainUnit, bool>>()))
                          .Returns<Func<DomainUnit, bool>>(predicate => new List<DomainUnit>().Where(predicate));
 
-        // Act
         var result = _chainOfCommandService.MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits(_recipientId);
 
-        // Assert
         result.Should().BeFalse();
     }
 
     [Fact]
     public void MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits_Should_Return_False_When_Member_Has_No_Chain_Of_Command_Position()
     {
-        // Arrange
         var combatUnit = CreateUnit(_unitId, "Combat Unit", hasCommander: false);
         combatUnit.Branch = UnitBranch.Combat;
-        // No chain of command position for the member
 
         var units = new List<DomainUnit> { combatUnit };
         _mockUnitsContext.Setup(x => x.Get(It.IsAny<Func<DomainUnit, bool>>())).Returns<Func<DomainUnit, bool>>(predicate => units.Where(predicate));
 
-        // Act
         var result = _chainOfCommandService.MemberHasChainOfCommandPositionInCombatOrAuxiliaryUnits(_recipientId);
 
-        // Assert
         result.Should().BeFalse();
     }
 
@@ -154,84 +135,66 @@ public partial class ChainOfCommandServiceTests
     [Fact]
     public void HasChainOfCommandPosition_By_UnitId_Should_Return_True_When_Position_Is_Filled()
     {
-        // Arrange
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: true);
         _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>())).Returns(unit);
 
-        // Act
         var result = _chainOfCommandService.HasChainOfCommandPosition(_unitId, "1iC");
 
-        // Assert
         result.Should().BeTrue();
     }
 
     [Fact]
     public void HasChainOfCommandPosition_By_UnitId_Should_Return_False_When_Position_Is_Empty()
     {
-        // Arrange
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: false);
         _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>())).Returns(unit);
 
-        // Act
         var result = _chainOfCommandService.HasChainOfCommandPosition(_unitId, "1iC");
 
-        // Assert
         result.Should().BeFalse();
     }
 
     [Fact]
     public void GetMemberChainOfCommandOrder_Should_Return_Correct_Order_For_1iC()
     {
-        // Arrange
         var account = new DomainAccount { Id = _commanderId };
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: true, commanderId: _commanderId);
 
-        // Act
         var result = _chainOfCommandService.GetMemberChainOfCommandOrder(account, unit);
 
-        // Assert
-        result.Should().Be(int.MaxValue); // int.MaxValue - 0 (order of 1iC is 0)
+        result.Should().Be(int.MaxValue);
     }
 
     [Fact]
     public void GetMemberChainOfCommandOrder_Should_Return_Negative_One_When_Member_Has_No_Position()
     {
-        // Arrange
         var nonMemberId = ObjectId.GenerateNewId().ToString();
         var account = new DomainAccount { Id = nonMemberId };
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: true, commanderId: _commanderId);
 
-        // Act
         var result = _chainOfCommandService.GetMemberChainOfCommandOrder(account, unit);
 
-        // Assert
         result.Should().Be(-1);
     }
 
     [Fact]
     public void GetChainOfCommandPosition_Should_Return_Correct_Position_Name()
     {
-        // Arrange
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: true, commanderId: _commanderId);
 
-        // Act
         var result = _chainOfCommandService.GetChainOfCommandPosition(unit, _commanderId);
 
-        // Assert
         result.Should().Be("1iC");
     }
 
     [Fact]
     public void GetChainOfCommandPosition_Should_Return_Empty_When_Member_Has_No_Position()
     {
-        // Arrange
         var nonMemberId = ObjectId.GenerateNewId().ToString();
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: true, commanderId: _commanderId);
 
-        // Act
         var result = _chainOfCommandService.GetChainOfCommandPosition(unit, nonMemberId);
 
-        // Assert
         result.Should().BeEmpty();
     }
 }

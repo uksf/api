@@ -35,7 +35,6 @@ public class ArtilleryContextTests
         [Fact]
         public void Should_ReturnCollectionOrderedByKey()
         {
-            // Arrange
             var unorderedData = new List<DomainArtillery>
             {
                 new() { Key = "z-key" },
@@ -45,10 +44,8 @@ public class ArtilleryContextTests
 
             _mockCollection.Setup(x => x.Get(It.IsAny<Func<DomainArtillery, bool>>())).Returns(unorderedData);
 
-            // Act
             var result = _sut.Get().ToList();
 
-            // Assert
             result.Should().BeInAscendingOrder(x => x.Key);
         }
     }
@@ -58,32 +55,26 @@ public class ArtilleryContextTests
         [Fact]
         public void Should_ReturnMatchingArtillery_When_SearchingById()
         {
-            // Arrange
             const string TargetId = "test-id";
             var expectedArtillery = new DomainArtillery { Id = TargetId, Key = "test-key" };
 
             _mockCollection.Setup(x => x.Get()).Returns([expectedArtillery]);
 
-            // Act
             var result = _sut.GetSingle(TargetId);
 
-            // Assert
             result.Should().BeEquivalentTo(expectedArtillery);
         }
 
         [Fact]
         public void Should_ReturnMatchingArtillery_When_SearchingByKey()
         {
-            // Arrange
             const string TargetKey = "test-key";
             var expectedArtillery = new DomainArtillery { Id = "test-id", Key = TargetKey };
 
             _mockCollection.Setup(x => x.Get()).Returns([expectedArtillery]);
 
-            // Act
             var result = _sut.GetSingle(TargetKey);
 
-            // Assert
             result.Should().BeEquivalentTo(expectedArtillery);
         }
     }

@@ -34,7 +34,6 @@ public partial class ChainOfCommandServiceTests
 
         _chainOfCommandService = new ChainOfCommandService(_mockUnitsContext.Object, mockHttpContextService.Object, _mockAccountService.Object);
 
-        // Setup common mocks
         mockHttpContextService.Setup(x => x.GetUserId()).Returns(_contextUserId);
     }
 
@@ -46,10 +45,8 @@ public partial class ChainOfCommandServiceTests
     [InlineData(999, "")]
     public void GetChainOfCommandPositionName_Should_Return_Correct_Position_Name(int order, string expected)
     {
-        // Act
         var result = _chainOfCommandService.GetChainOfCommandPositionName(order);
 
-        // Assert
         result.Should().Be(expected);
     }
 
@@ -61,27 +58,22 @@ public partial class ChainOfCommandServiceTests
     [InlineData("NonExistent", int.MaxValue)]
     public void GetChainOfCommandPositionOrder_Should_Return_Correct_Order(string positionName, int expected)
     {
-        // Act
         var result = _chainOfCommandService.GetChainOfCommandPositionOrder(positionName);
 
-        // Assert
         result.Should().Be(expected);
     }
 
     [Fact]
     public void GetCommanderPositionName_Should_Return_1iC()
     {
-        // Act
         var result = _chainOfCommandService.GetCommanderPositionName();
 
-        // Assert
         result.Should().Be("1iC");
     }
 
     [Fact]
     public void ResolveChain_Full_Mode_Should_Return_All_Commanders_Up_Chain()
     {
-        // Arrange
         var commanderId1 = ObjectId.GenerateNewId().ToString();
         var commanderId2 = ObjectId.GenerateNewId().ToString();
         var commanderId3 = ObjectId.GenerateNewId().ToString();
@@ -90,22 +82,18 @@ public partial class ChainOfCommandServiceTests
         var parentUnit = CreateUnit(_parentUnitId, "Parent Unit", hasCommander: true, parent: _rootUnitId, commanderId: commanderId2);
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: true, parent: _parentUnitId, commanderId: commanderId1);
 
-        // Setup unit retrieval by ID for parent lookup
         _mockUnitsContext.Setup(x => x.GetSingle(_unitId)).Returns(unit);
         _mockUnitsContext.Setup(x => x.GetSingle(_parentUnitId)).Returns(parentUnit);
         _mockUnitsContext.Setup(x => x.GetSingle(_rootUnitId)).Returns(rootUnit);
 
-        // Setup GetSingle with predicate to find units by ID for parent traversal
         _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>()))
                          .Returns<Func<DomainUnit, bool>>(predicate => predicate(unit) ? unit :
                                                               predicate(parentUnit)    ? parentUnit :
                                                               predicate(rootUnit)      ? rootUnit : null
                          );
 
-        // Act
         var result = _chainOfCommandService.ResolveChain(ChainOfCommandMode.Full, _recipientId, unit, null);
 
-        // Assert
         result.Should().HaveCount(3);
         result.Should().Contain(commanderId1);
         result.Should().Contain(commanderId2);
@@ -115,13 +103,10 @@ public partial class ChainOfCommandServiceTests
     [Fact]
     public void ResolveChain_Next_Commander_Mode_Should_Return_Next_Commander()
     {
-        // Arrange
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: true);
 
-        // Act
         var result = _chainOfCommandService.ResolveChain(ChainOfCommandMode.Next_Commander, _recipientId, unit, null);
 
-        // Assert
         result.Should().HaveCount(1);
         result.Should().Contain(_commanderId);
     }
@@ -129,57 +114,45 @@ public partial class ChainOfCommandServiceTests
     [Fact]
     public void ResolveChain_Next_Commander_Exclude_Self_Should_Exclude_Context_User()
     {
-        // Arrange
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: true, commanderId: _contextUserId);
 
-        // Act
         var result = _chainOfCommandService.ResolveChain(ChainOfCommandMode.Next_Commander_Exclude_Self, _recipientId, unit, null);
 
-        // Assert
         result.Should().BeEmpty();
     }
 
     [Fact]
     public void ResolveChain_Should_Exclude_Recipient_From_Chain()
     {
-        // Arrange
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: true, commanderId: _recipientId);
 
-        // Act
         var result = _chainOfCommandService.ResolveChain(ChainOfCommandMode.Next_Commander, _recipientId, unit, null);
 
-        // Assert
         result.Should().BeEmpty();
     }
 
     [Fact]
     public void InContextChainOfCommand_Should_Return_True_For_Same_User()
     {
-        // Arrange
         var account = new DomainAccount { Id = _contextUserId, UnitAssignment = "Test Unit" };
         _mockAccountService.Setup(x => x.GetUserAccount()).Returns(account);
 
-        // Act
         var result = _chainOfCommandService.InContextChainOfCommand(_contextUserId);
 
-        // Assert
         result.Should().BeTrue();
     }
 
     [Fact]
     public void InContextChainOfCommand_Should_Return_False_For_Non_Member()
     {
-        // Arrange
         var account = new DomainAccount { Id = _contextUserId, UnitAssignment = "Test Unit" };
         var unit = CreateUnit(_unitId, "Test Unit", hasCommander: false);
 
         _mockAccountService.Setup(x => x.GetUserAccount()).Returns(account);
         _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>())).Returns(unit);
 
-        // Act
         var result = _chainOfCommandService.InContextChainOfCommand(_recipientId);
 
-        // Assert
         result.Should().BeFalse();
     }
 
@@ -193,7 +166,7 @@ public partial class ChainOfCommandServiceTests
             Parent = parent,
             Members = new List<string>(),
             ChainOfCommand = new ChainOfCommand(),
-            Branch = UnitBranch.Combat // Default to Combat for existing tests
+            Branch = UnitBranch.Combat
         };
 
         if (hasCommander)

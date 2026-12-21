@@ -29,15 +29,12 @@ public partial class BuildStepTests
 
     public BuildStepTests()
     {
-        // Setup default behavior for BUILD_FORCE_LOGS variable
         var buildForceLogsVariable = new DomainVariableItem { Key = "BUILD_FORCE_LOGS", Item = false };
         _mockVariablesService.Setup(x => x.GetVariable("BUILD_FORCE_LOGS")).Returns(buildForceLogsVariable);
 
-        // Setup default behavior for BUILD_STATE_UPDATE_INTERVAL variable
         var buildStateUpdateIntervalVariable = new DomainVariableItem { Key = "BUILD_STATE_UPDATE_INTERVAL", Item = 1.0 };
         _mockVariablesService.Setup(x => x.GetVariable("BUILD_STATE_UPDATE_INTERVAL")).Returns(buildStateUpdateIntervalVariable);
 
-        // Set up process service to return a real ProcessCommand that can be controlled
         _mockProcessService.Setup(x => x.CreateCommand(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
                            .Returns((string executable, string workingDir, string args) =>
                                         new ProcessCommand(_mockUksfLogger.Object, executable, workingDir, args)
@@ -47,22 +44,18 @@ public partial class BuildStepTests
     [Fact]
     public async Task RunProcess_Should_CaptureOutputCorrectly()
     {
-        // Arrange
         var buildStep = CreateTestBuildStep();
         InitializeBuildStep(buildStep);
 
         GetPlatformCommand(out var executable, out var args, "echo Output Line");
 
-        // Act
         var result = await buildStep.RunProcess(".", executable, args, 5000, true, raiseErrors: false);
 
-        // Assert
         result.Should().NotBeNull();
         result.Should().NotBeEmpty();
-        result.Should().HaveCountGreaterThanOrEqualTo(1); // Should capture at least one output
+        result.Should().HaveCountGreaterThanOrEqualTo(1);
         result.Should().Contain(line => line.Contains("Output"));
 
-        // Verify build step captured process output
         _modpackBuildStep.Logs.Should().NotBeEmpty();
         _modpackBuildStep.Logs.Should().Contain(log => log.Text.Contains("Output"));
 
@@ -72,17 +65,14 @@ public partial class BuildStepTests
     [Fact]
     public async Task RunProcess_Should_HandleCancellation_When_CancellationTokenIsTriggered()
     {
-        // Arrange
         var buildStep = CreateTestBuildStep();
         var preCancelledTokenSource = new CancellationTokenSource();
-        await preCancelledTokenSource.CancelAsync(); // Pre-cancel the token
+        await preCancelledTokenSource.CancelAsync();
 
         InitializeBuildStep(buildStep, preCancelledTokenSource);
 
         GetPlatformCommand(out var executable, out var args, "echo cancellation test");
 
-        // Act & Assert
-        // With a pre-cancelled token, we expect a TaskCanceledException
         await Assert.ThrowsAsync<OperationCanceledException>(async () =>
             {
                 await buildStep.RunProcess(".", executable, args, 5000, true, raiseErrors: false);
@@ -93,16 +83,13 @@ public partial class BuildStepTests
     [Fact]
     public async Task RunProcess_Should_HandleErrorSilently_When_ErrorSilentlyIsTrue()
     {
-        // Arrange
         var buildStep = CreateTestBuildStep();
         InitializeBuildStep(buildStep);
 
         GetPlatformCommand(out var executable, out var args, "exit 1");
 
-        // Act
         var result = await buildStep.RunProcess(".", executable, args, 5000, raiseErrors: false, errorSilently: true);
 
-        // Assert
         result.Should().NotBeNull();
         result.Should().NotBeEmpty();
         _mockStepLogger.Verify(x => x.LogError(It.IsAny<Exception>()), Times.Never);
@@ -111,7 +98,6 @@ public partial class BuildStepTests
     [Fact]
     public async Task RunProcess_Should_HandleFailingCommandWithErrorOutput_WithoutHanging()
     {
-        // Arrange
         var buildStep = CreateTestBuildStep();
         InitializeBuildStep(buildStep);
 
@@ -119,43 +105,29 @@ public partial class BuildStepTests
 
         var startTime = DateTime.UtcNow;
 
-        // Act
-        var result = await buildStep.RunProcess(
-            ".",
-            executable,
-            args,
-            10000, // 10 seconds
-            true,
-            raiseErrors: false
-        );
+        var result = await buildStep.RunProcess(".", executable, args, 10000, true, raiseErrors: false);
 
-        // Assert
         var duration = DateTime.UtcNow - startTime;
 
-        // The process should complete without hanging (much faster than timeout)
         duration.Should().BeLessThan(TimeSpan.FromSeconds(5), "Process should not hang and should complete quickly");
 
         result.Should().NotBeNull("Result should not be null even when process fails");
         result.Should().NotBeEmpty();
 
-        // Verify that the process was properly tracked and cleaned up
         _mockProcessTracker.Verify(x => x.RegisterProcess(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
         _mockProcessTracker.Verify(x => x.UnregisterProcess(It.IsAny<int>()), Times.Once);
 
-        // Verify that failure logging occurred for non-zero exit code
         _mockUksfLogger.Verify(x => x.LogWarning(It.Is<string>(s => s.Contains("non-zero code"))), Times.Once);
     }
 
     [Fact]
     public async Task RunProcess_Should_HandleIgnoreErrorGates()
     {
-        // Arrange
         var buildStep = CreateTestBuildStep();
         InitializeBuildStep(buildStep);
 
         GetPlatformCommand(out var executable, out var args, "echo test");
 
-        // Act & Assert - Should not throw
         var result = await buildStep.RunProcess(
             ".",
             executable,
@@ -173,19 +145,15 @@ public partial class BuildStepTests
     [Fact]
     public async Task RunProcess_Should_HandleSuppressOutput()
     {
-        // Arrange
         var buildStep = CreateTestBuildStep();
         InitializeBuildStep(buildStep);
 
         GetPlatformCommand(out var executable, out var args, "echo test output");
 
-        // Act
         var result = await buildStep.RunProcess(".", executable, args, 5000, suppressOutput: true);
 
-        // Assert
         result.Should().NotBeNull();
         result.Should().NotBeEmpty();
-        // With suppressOutput, StepLogger.Log should not be called for standard output
         _mockStepLogger.Verify(x => x.Log(It.Is<string>(s => s.Contains("test output")), It.IsAny<string>()), Times.Never);
     }
 
@@ -241,7 +209,6 @@ public partial class BuildStepTests
         }
     }
 
-    // Test implementation of BuildStep that exposes RunProcess as public
     private class TestBuildStep : BuildStep
     {
         public new async Task<List<string>> RunProcess(

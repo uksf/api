@@ -138,7 +138,6 @@ public class BackupEncryptionServiceTests
         var plaintext = Plaintext(4096);
         var ciphertext = await Encrypt(plaintext);
 
-        // Header plus exactly two whole frames, so the cut lands on a frame boundary.
         var frameLength = 4 + 12 + 16 + 1024;
         var header = 7 + 1 + 4 + 512;
         var act = () => Decrypt(ciphertext.Take(header + frameLength * 2).ToArray());

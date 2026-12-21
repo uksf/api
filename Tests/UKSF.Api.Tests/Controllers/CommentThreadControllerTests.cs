@@ -57,7 +57,6 @@ public class CommentThreadControllerTests
         };
         _mockCommentThreadService.Setup(x => x.GetCommentThreadComments("thread1")).Returns([comment]);
 
-        // Passing a non-existent comment ID should not attempt to remove null
         await _controller.Invoking(c => c.DeleteComment("thread1", "nonexistent")).Should().NotThrowAsync();
 
         _mockCommentThreadService.Verify(x => x.RemoveComment(It.IsAny<string>(), It.IsAny<DomainComment>()), Times.Never);

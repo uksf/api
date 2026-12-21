@@ -14,8 +14,6 @@ using Xunit;
 
 namespace UKSF.Api.Modpack.Tests.WorkshopModProcessing;
 
-// A mod uninstalled before it was ever released is deleted from the database by the uninstall itself, so the dev build change
-// must be named from what the uninstall read before deleting it.
 public class WorkshopModUninstallNamingTests
 {
     [Fact]

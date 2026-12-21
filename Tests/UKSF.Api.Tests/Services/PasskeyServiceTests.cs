@@ -21,7 +21,6 @@ namespace UKSF.Api.Tests.Services;
 
 public class PasskeyServiceTests
 {
-    // Same serializer settings as the API's MVC pipeline (Program.cs)
     private static readonly JsonSerializerOptions ApiJson = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -163,7 +162,6 @@ public class PasskeyServiceTests
 
         var act = () => _subject.VerifyLogin(FlowId(loginOptions), Assertion(loginOptions));
 
-        // 404 tells the browser to drop the passkey from the password manager (Signal API)
         await act.Should().ThrowAsync<NotFoundException>().WithMessage("This passkey is not registered with UKSF");
     }
 

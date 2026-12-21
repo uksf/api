@@ -36,7 +36,6 @@ public class BackupScheduledActionsTests
     [Fact]
     public void The_backup_lands_at_0400_uk_in_winter()
     {
-        // 2026-01-15 is GMT, so 04:00 UK is 04:00 UTC.
         var next = RunAction().NextRunAfter(new DateTime(2026, 1, 15, 5, 0, 0, DateTimeKind.Utc));
 
         next.Should().Be(new DateTime(2026, 1, 16, 4, 0, 0, DateTimeKind.Utc));
@@ -45,7 +44,6 @@ public class BackupScheduledActionsTests
     [Fact]
     public void The_backup_still_lands_at_0400_uk_in_summer()
     {
-        // 2026-08-02 is BST, so 04:00 UK is 03:00 UTC - a fixed UTC schedule would drift by an hour.
         var next = RunAction().NextRunAfter(new DateTime(2026, 8, 2, 5, 0, 0, DateTimeKind.Utc));
 
         next.Should().Be(new DateTime(2026, 8, 3, 3, 0, 0, DateTimeKind.Utc));
