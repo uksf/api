@@ -16,57 +16,46 @@ public class BuildsEventHandler(IEventBus eventBus, IHubContext<ModpackHub, IMod
 {
     private readonly Dictionary<string, long> _buildRevision = [];
     private readonly HashSet<string> _finished = [];
-    private readonly SemaphoreSlim _publish = new(1, 1);
     private readonly Dictionary<string, long> _stepRevision = [];
 
     public void EarlyInit() { }
 
     public void Init()
     {
-        eventBus.AsObservable().SubscribeWithAsyncNext<ModpackBuildEventData>(HandleBuildEvent, logger.LogError);
-        eventBus.AsObservable().SubscribeWithAsyncNext<ModpackBuildStepEventData>(HandleBuildStepEvent, logger.LogError);
+        eventBus.AsObservable().SubscribeWithAsyncNext<EventData>(Handle, logger.LogError);
+    }
+
+    private Task Handle(EventModel eventModel, EventData data)
+    {
+        return data switch
+        {
+            ModpackBuildStepEventData step => HandleBuildStepEvent(eventModel, step),
+            ModpackBuildEventData build    => HandleBuildEvent(eventModel, build),
+            _                              => Task.CompletedTask
+        };
     }
 
     private Task HandleBuildStepEvent(EventModel eventModel, ModpackBuildStepEventData data)
     {
-        if (data.BuildStep == null || eventModel.EventType != EventType.Update)
+        if (data.BuildStep == null || eventModel.EventType != EventType.Update || !AcceptStep(data.BuildId, data.BuildStep))
         {
             return Task.CompletedTask;
         }
 
-        return Publish(() => AcceptStep(data.BuildId, data.BuildStep), () => hub.Clients.Group(data.BuildId).ReceiveBuildStep(data.BuildStep));
+        return hub.Clients.Group(data.BuildId).ReceiveBuildStep(data.BuildStep);
     }
 
     private Task HandleBuildEvent(EventModel eventModel, ModpackBuildEventData data)
     {
-        if (data.Build == null || eventModel.EventType is not (EventType.Add or EventType.Update))
+        if (data.Build == null || eventModel.EventType is not (EventType.Add or EventType.Update) || !AcceptBuild(data.Build))
         {
             return Task.CompletedTask;
         }
 
         var summary = ModpackBuildSummary.From(data.Build);
-        return Publish(
-            () => AcceptBuild(data.Build),
-            () => data.Build.Environment == GameEnvironment.Development
-                ? hub.Clients.All.ReceiveBuild(summary)
-                : hub.Clients.All.ReceiveReleaseCandidateBuild(summary)
-        );
-    }
-
-    private async Task Publish(Func<bool> admit, Func<Task> send)
-    {
-        await _publish.WaitAsync();
-        try
-        {
-            if (admit())
-            {
-                await send();
-            }
-        }
-        finally
-        {
-            _publish.Release();
-        }
+        return data.Build.Environment == GameEnvironment.Development
+            ? hub.Clients.All.ReceiveBuild(summary)
+            : hub.Clients.All.ReceiveReleaseCandidateBuild(summary);
     }
 
     private bool AcceptStep(string buildId, ModpackBuildStep step)
