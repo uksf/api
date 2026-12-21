@@ -45,7 +45,11 @@ public class UpdateUnitCommandHandler(IUnitsContext unitsContext, IUksfLogger lo
                     UnitTopology.RejectBranch(command.Unit.Branch, units.FirstOrDefault(x => x.Id == command.Unit.Parent));
                 }
 
-                command.Unit.Name = UniqueNames.Require("unit", command.Unit.Name, units.Where(x => x.Id != command.UnitId).Select(x => x.Name));
+                if (command.Unit.Name != oldUnit.Name)
+                {
+                    command.Unit.Name = UniqueNames.Require("unit", command.Unit.Name, units.Where(x => x.Id != command.UnitId).Select(x => x.Name));
+                }
+
                 var branchChanged = command.Unit.Branch != oldUnit.Branch;
                 await unitsContext.Update(
                     command.UnitId,
