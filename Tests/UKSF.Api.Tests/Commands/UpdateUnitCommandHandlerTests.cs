@@ -70,6 +70,27 @@ public class UpdateUnitCommandHandlerTests
         capturedUpdate.RenderUpdate().Should().BeEquivalentTo(expectedUpdate);
     }
 
+    [Theory]
+    [InlineData("UKSF", true)]
+    [InlineData("uksf", false)]
+    [InlineData("Alpha", false)]
+    public async Task Should_only_accept_a_name_another_unit_has_when_it_is_unchanged(string name, bool accepted)
+    {
+        var storedUnit = CreateUnit("UKSF", "OLD", "ts1", "dc1");
+        var sameName = new DomainUnit { Id = ObjectId.GenerateNewId().ToString(), Name = "UKSF" };
+        var otherName = new DomainUnit { Id = ObjectId.GenerateNewId().ToString(), Name = "Alpha" };
+        var updatedUnit = CreateUnit(name, "NEW", "ts1", "dc1");
+        updatedUnit.Members = new List<string>();
+        _mockUnitsContext.Setup(x => x.Get()).Returns([storedUnit, sameName, otherName]);
+        _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>())).Returns(storedUnit);
+        _mockUnitsContext.Setup(x => x.GetSingle(_unitId)).Returns(updatedUnit);
+
+        var error = await Record.ExceptionAsync(() => _subject.ExecuteAsync(new UpdateUnitCommand(_unitId, CreateUnit(name, "NEW", "ts1", "dc1"))));
+
+        error?.Message.Should().Be("That unit name is already in use");
+        _mockUnitsContext.Verify(x => x.Update(_unitId, It.IsAny<UpdateDefinition<DomainUnit>>()), Times.Exactly(accepted ? 1 : 0));
+    }
+
     [Fact]
     public async Task Should_log_audit_with_shortname()
     {
