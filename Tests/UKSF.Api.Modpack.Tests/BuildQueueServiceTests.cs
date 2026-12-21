@@ -12,14 +12,13 @@ namespace UKSF.Api.Modpack.Tests;
 
 public class BuildQueueServiceTests
 {
-    private const int CleanupDelaySeconds = 1;
     private readonly BuildQueueService _buildQueueService;
     private readonly Mock<IBuildProcessorService> _mockBuildProcessorService = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
 
     public BuildQueueServiceTests()
     {
-        _buildQueueService = new BuildQueueService(_mockBuildProcessorService.Object, _mockLogger.Object, CleanupDelaySeconds);
+        _buildQueueService = new BuildQueueService(_mockBuildProcessorService.Object, _mockLogger.Object);
     }
 
     [Fact]
@@ -115,7 +114,7 @@ public class BuildQueueServiceTests
         _buildQueueService.QueueBuild(build);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        _buildQueueService.CancelRunning("testId");
+        _buildQueueService.CancelLiveRunner("testId").Should().BeTrue();
 
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
     }
@@ -145,10 +144,8 @@ public class BuildQueueServiceTests
         _buildQueueService.QueueBuild(build);
         await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        _buildQueueService.CancelRunning("testId");
+        _buildQueueService.CancelLiveRunner("testId").Should().BeTrue();
         await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-        await Task.Delay(TimeSpan.FromSeconds(CleanupDelaySeconds).Add(TimeSpan.FromMilliseconds(200)));
 
         var newBuild = new DomainModpackBuild { Id = "testId2" };
         var newProcessed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -160,33 +157,7 @@ public class BuildQueueServiceTests
         _buildQueueService.QueueBuild(newBuild);
 
         await newProcessed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-    }
-
-    [Fact]
-    public async Task WhenCancellingRunningBuildThatDoesNotComplete_ShouldLogWarning()
-    {
-        var build = new DomainModpackBuild { Id = "testId" };
-        _mockLogger.Invocations.Clear();
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var warningLogged = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var neverCompletingTcs = new TaskCompletionSource();
-        _mockBuildProcessorService.Setup(x => x.ProcessBuildWithErrorHandling(It.IsAny<DomainModpackBuild>(), It.IsAny<CancellationTokenSource>()))
-                                  .Returns(() =>
-                                      {
-                                          started.TrySetResult();
-                                          return neverCompletingTcs.Task;
-                                      }
-                                  );
-        _mockLogger.Setup(x => x.LogWarning(It.Is<string>(s => s.Contains("testId") && s.Contains("cancelled") && s.Contains("not completed"))))
-                   .Callback(() => warningLogged.TrySetResult());
-
-        _buildQueueService.QueueBuild(build);
-        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-        _buildQueueService.CancelRunning("testId");
-
-        await warningLogged.Task.WaitAsync(TimeSpan.FromSeconds(CleanupDelaySeconds + 5));
-        _mockLogger.Verify(x => x.LogWarning(It.Is<string>(s => s.Contains("testId") && s.Contains("cancelled") && s.Contains("not completed"))), Times.Once);
+        _buildQueueService.CancelLiveRunner("testId").Should().BeFalse();
     }
 
     [Fact]

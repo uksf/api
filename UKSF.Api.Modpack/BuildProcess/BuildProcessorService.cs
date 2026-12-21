@@ -18,18 +18,38 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
 {
     public async Task ProcessBuildWithErrorHandling(DomainModpackBuild build, CancellationTokenSource cancellationTokenSource)
     {
+        ModpackBuildResult result;
         try
         {
-            await ProcessBuild(build, cancellationTokenSource);
+            result = await ProcessBuild(build, cancellationTokenSource);
         }
         catch (Exception exception)
         {
             logger.LogError(exception);
-            await buildsService.FailBuild(build);
+            result = ModpackBuildResult.Failed;
+        }
+
+        var outcome = await Finish(build, result);
+        if (outcome == BuildFinishOutcome.Blocked && await buildsService.ReconcileOwnedSteps(build))
+        {
+            outcome = await Finish(build, result);
+        }
+
+        if (outcome == BuildFinishOutcome.Blocked)
+        {
+            throw new InvalidOperationException($"Build {build.Id} could not be finished as {result} because a stored step is still running");
         }
     }
 
-    private async Task ProcessBuild(DomainModpackBuild build, CancellationTokenSource cancellationTokenSource)
+    private Task<BuildFinishOutcome> Finish(DomainModpackBuild build, ModpackBuildResult result) =>
+        result switch
+        {
+            ModpackBuildResult.Cancelled => buildsService.CancelBuild(build),
+            ModpackBuildResult.Failed    => buildsService.FailBuild(build),
+            _                            => buildsService.SucceedBuild(build)
+        };
+
+    private async Task<ModpackBuildResult> ProcessBuild(DomainModpackBuild build, CancellationTokenSource cancellationTokenSource)
     {
         await buildsService.SetBuildRunning(build);
 
@@ -51,8 +71,7 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
             {
                 await step.Cancel();
                 await CommitStep(build, buildStep);
-                await buildsService.CancelBuild(build);
-                return;
+                return ModpackBuildResult.Cancelled;
             }
 
             try
@@ -60,8 +79,7 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
                 await step.Start();
                 if (!stepCommitted)
                 {
-                    await buildsService.FailBuild(build);
-                    return;
+                    return ModpackBuildResult.Failed;
                 }
 
                 if (!step.CheckGuards())
@@ -69,8 +87,7 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
                     await step.Skip();
                     if (!stepCommitted)
                     {
-                        await buildsService.FailBuild(build);
-                        return;
+                        return ModpackBuildResult.Failed;
                     }
 
                     continue;
@@ -80,42 +97,47 @@ public class BuildProcessorService(IServiceProvider serviceProvider, IBuildStepS
                 await step.Process();
                 await step.Succeed();
             }
-            catch (OperationCanceledException) when (cancellationTokenSource.IsCancellationRequested)
+            catch (Exception) when (cancellationTokenSource.IsCancellationRequested)
             {
                 await step.Cancel();
                 await CommitStep(build, buildStep);
                 await ProcessRestore(step, build);
-                await buildsService.CancelBuild(build);
-                return;
+                return ModpackBuildResult.Cancelled;
             }
             catch (Exception exception)
             {
                 await step.Fail(exception);
                 await ProcessRestore(step, build);
-                await buildsService.FailBuild(build);
-                return;
+                return ModpackBuildResult.Failed;
             }
 
             if (!stepCommitted)
             {
-                await buildsService.FailBuild(build);
-                return;
+                return ModpackBuildResult.Failed;
             }
         }
 
-        await buildsService.SucceedBuild(build);
+        return ModpackBuildResult.Success;
     }
 
     private async Task CommitStep(DomainModpackBuild build, ModpackBuildStep buildStep, Action<bool> committed = null)
     {
-        var stored = await buildsService.UpdateBuildStep(build, buildStep);
-        committed?.Invoke(stored);
-        if (stored)
+        bool stored;
+        try
         {
+            stored = await buildsService.UpdateBuildStep(build, buildStep);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError($"Build step {buildStep.Name} revision {buildStep.Revision} write failed", exception);
             return;
         }
 
-        logger.LogError($"Build step {buildStep.Name} revision {buildStep.Revision} did not commit");
+        committed?.Invoke(stored);
+        if (!stored)
+        {
+            logger.LogError($"Build step {buildStep.Name} revision {buildStep.Revision} did not commit");
+        }
     }
 
     private async Task ProcessRestore(IBuildStep runningStep, DomainModpackBuild build)

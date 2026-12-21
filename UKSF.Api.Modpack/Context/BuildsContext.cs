@@ -54,7 +54,10 @@ public class BuildsContext(IMongoCollectionFactory mongoCollectionFactory, IEven
 
     private async Task<bool> CommitOpen(string id, FilterDefinition<DomainModpackBuild> filter, UpdateDefinition<DomainModpackBuild> update)
     {
-        if (await FindAndUpdate(filter, update) is null)
+        if (await FindAndUpdate(
+                filter,
+                Builders<DomainModpackBuild>.Update.Combine(update, Builders<DomainModpackBuild>.Update.Inc(x => x.Revision, 1))
+            ) is null)
         {
             return false;
         }
@@ -113,6 +116,7 @@ public class BuildsContext(IMongoCollectionFactory mongoCollectionFactory, IEven
             EnvironmentVariables = source.EnvironmentVariables is null ? null : new Dictionary<string, object>(source.EnvironmentVariables),
             Finished = source.Finished,
             IsRebuild = source.IsRebuild,
+            Revision = source.Revision,
             Running = source.Running,
             StartTime = source.StartTime,
             EndTime = source.EndTime,
