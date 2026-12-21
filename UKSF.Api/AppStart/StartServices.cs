@@ -1,4 +1,5 @@
 using MongoDB.Driver;
+using UKSF.Api.Core;
 using UKSF.Api.Extensions;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.ScheduledActions;
@@ -85,17 +86,27 @@ public static class StartServices
 
         public Task StartBuildQueue(TimeSpan cleanupDeadline)
         {
+            var logger = serviceProvider.GetRequiredService<IUksfLogger>();
             var queue = RunQueuedBuildsAfterCleanup(serviceProvider.GetRequiredService<IBuildsService>().CancelInterruptedBuilds());
             if (!queue.Wait(cleanupDeadline))
             {
-                Console.Out.WriteLine("build queue starts after interrupted build cleanup finishes");
+                logger.LogInfo("build queue starts after interrupted build cleanup finishes");
             }
 
             return queue;
 
             async Task RunQueuedBuildsAfterCleanup(Task cleanup)
             {
-                await cleanup;
+                try
+                {
+                    await cleanup;
+                }
+                catch (Exception exception)
+                {
+                    logger.LogError("Interrupted build cleanup failed; the build queue was not started", exception);
+                    return;
+                }
+
                 using var scope = serviceProvider.CreateScope();
                 scope.ServiceProvider.GetRequiredService<IModpackService>().RunQueuedBuilds();
             }

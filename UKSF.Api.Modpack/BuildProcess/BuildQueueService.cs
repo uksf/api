@@ -81,12 +81,12 @@ public class BuildQueueService : IBuildQueueService
         await foreach (var build in _channel.Reader.ReadAllAsync())
         {
             using var source = new CancellationTokenSource();
-            _liveRunners[build.Id] = source;
             try
             {
                 _logger.LogInfo($"Handing off queued build {build.Id}");
                 if (_queuedBuilds.TryRemove(build.Id, out _))
                 {
+                    _liveRunners[build.Id] = source;
                     await RunContained(build, source);
                 }
             }

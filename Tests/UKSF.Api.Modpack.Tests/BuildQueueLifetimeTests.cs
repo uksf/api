@@ -83,6 +83,27 @@ public class BuildQueueLifetimeTests
         queue.CancelLiveRunner("first").Should().BeFalse();
     }
 
+    [Fact]
+    public async Task A_cancel_during_handoff_does_not_report_a_runner_for_an_entry_that_is_skipped()
+    {
+        BuildQueueService queue = null;
+        bool? signalled = null;
+        _logger.Setup(x => x.LogInfo("Handing off queued build first"))
+               .Callback(() =>
+                   {
+                       queue.CancelQueued("first").Should().BeTrue("the queued entry is still waiting at the handoff log");
+                       signalled = queue.CancelLiveRunner("first");
+                   }
+               );
+        queue = Queue(_ => Task.CompletedTask);
+        queue.QueueBuild(Build("first"));
+        queue.QueueBuild(Build("second"));
+        await Started("second").Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        signalled.Should().BeFalse("cancel during handoff of first reported a runner the queue then skipped");
+        _sources.ContainsKey("first").Should().BeFalse("first was skipped after the handoff cancel");
+    }
+
     [Theory]
     [InlineData("faulted")]
     [InlineData("thrown")]
