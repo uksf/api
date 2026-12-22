@@ -76,6 +76,17 @@ public class LinuxVerifyLaunchTests : IDisposable
         {
             thrown.Should().BeNull();
             pid.Should().BeGreaterThan(0);
+            WaitForExit(pid);
         }
+    }
+
+    private static void WaitForExit(int pid)
+    {
+        try
+        {
+            using var child = Process.GetProcessById(pid);
+            child.WaitForExit(TimeSpan.FromSeconds(10)).Should().BeTrue($"launched child {pid} should exit before its folder is deleted");
+        }
+        catch (ArgumentException) { }
     }
 }
