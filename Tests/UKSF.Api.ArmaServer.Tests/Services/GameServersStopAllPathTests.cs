@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
@@ -94,7 +95,7 @@ public class GameServersStopAllPathTests : GameServerProcessManagerTestBase
     private GameServersController Controller(params DomainGameServer[] servers)
     {
         var gameServers = new Mock<IGameServersService>();
-        gameServers.Setup(x => x.GetServers()).Returns(servers);
+        gameServers.Setup(x => x.GetServers()).Returns(new List<DomainGameServer>(servers));
         var controller = new GameServersController(
             gameServers.Object,
             _sut,
