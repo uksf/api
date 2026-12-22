@@ -129,9 +129,19 @@ public sealed class ApiHost : IAsyncDisposable
 
     public HttpClient As(string accountId, params string[] roles)
     {
+        return WithClaims(accountId, roles.Select(role => new Claim(ClaimTypes.Role, role)));
+    }
+
+    public HttpClient AsImpersonated(string accountId, string impersonatorId)
+    {
+        return WithClaims(accountId, [new Claim(UksfClaimTypes.ImpersonatingUserId, impersonatorId)]);
+    }
+
+    private HttpClient WithClaims(string accountId, IEnumerable<Claim> extraClaims)
+    {
         var client = _app.GetTestClient();
         List<Claim> claims = [new(ClaimTypes.Sid, accountId), new(ClaimTypes.NameIdentifier, accountId), new(ClaimTypes.Email, $"{accountId}@test")];
-        claims.AddRange(roles.Select(role => new Claim(ClaimTypes.Role, role)));
+        claims.AddRange(extraClaims);
         var token = new JwtSecurityTokenHandler().WriteToken(
             new JwtSecurityToken(
                 AuthExtensions.TokenIssuer,

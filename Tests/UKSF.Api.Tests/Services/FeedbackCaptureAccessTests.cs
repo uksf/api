@@ -89,8 +89,6 @@ public class FeedbackCaptureAccessTests
 
         accountId.Should().Be("other-id");
         FeedbackCaptureAccess.MayCapture(_variables.Object, accountId).Should().BeFalse();
-        var act = () => FeedbackCaptureAccess.Require(_variables.Object, accountId);
-        act.Should().Throw<AccessDeniedException>();
     }
 
     [Fact]
@@ -114,7 +112,17 @@ public class FeedbackCaptureAccessTests
         act.Should().Throw<UnauthorizedException>().WithMessage("Impersonation session expired");
     }
 
-    private void SetList(string item)
+    [Fact]
+    public void A_variable_that_is_not_text_allows_nobody()
+    {
+        SetList(new[] { "session-id" });
+        FeedbackCaptureAccess.MayCapture(_variables.Object, "session-id").Should().BeFalse();
+
+        SetList(42);
+        FeedbackCaptureAccess.MayCapture(_variables.Object, "session-id").Should().BeFalse();
+    }
+
+    private void SetList(object item)
     {
         _variables.Setup(x => x.GetVariable(FeedbackCaptureLimits.AccountIdsVariable))
                   .Returns(new DomainVariableItem { Key = FeedbackCaptureLimits.AccountIdsVariable, Item = item });

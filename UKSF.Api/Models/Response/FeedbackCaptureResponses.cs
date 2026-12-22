@@ -28,7 +28,6 @@ public record FeedbackCaptureDetailResponse(
     IReadOnlyList<FeedbackApiErrorResponse> ApiErrors,
     IReadOnlyList<string> ConsoleErrors,
     string ScreenshotContentType,
-    string ScreenshotBase64,
     string ResolutionNote
 );
 

@@ -4,6 +4,8 @@ namespace UKSF.Api.Services;
 
 public static class FeedbackCaptureImage
 {
+    private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
     public static byte[] Read(string contentType, string screenshotBase64)
     {
         if (contentType is not ("image/png" or "image/jpeg"))
@@ -52,15 +54,7 @@ public static class FeedbackCaptureImage
 
     private static bool Png(byte[] bytes)
     {
-        return bytes.Length >= 24 &&
-               bytes[0] == 0x89 &&
-               bytes[1] == 0x50 &&
-               bytes[2] == 0x4E &&
-               bytes[3] == 0x47 &&
-               bytes[12] == (byte)'I' &&
-               bytes[13] == (byte)'H' &&
-               bytes[14] == (byte)'D' &&
-               bytes[15] == (byte)'R';
+        return bytes.Length >= 24 && bytes.AsSpan().StartsWith(PngSignature) && bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8);
     }
 
     private static bool Jpeg(byte[] bytes)

@@ -1,3 +1,4 @@
+using MongoDB.Bson;
 using UKSF.Api.Context;
 using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Services;
@@ -26,52 +27,40 @@ public class FeedbackCaptureService(IFeedbackCaptureContext captures, IVariables
 
     public async Task<string> Create(CreateFeedbackCaptureRequest request)
     {
-        var accountId = RequireAccount();
-        var capture = FeedbackCaptureRules.Parse(request, accountId);
+        var capture = FeedbackCaptureRules.Parse(request, FeedbackCaptureAccess.RealAccountId(http));
         await captures.Add(capture);
         return capture.Id;
     }
 
     public IReadOnlyList<FeedbackCaptureSummaryResponse> List()
     {
-        RequireAccount();
-        return captures.Get().OrderByDescending(capture => capture.CreatedAt).Select(Summary).ToList();
+        return captures.NewestFirstWithoutScreenshots().Select(Summary).ToList();
     }
 
     public FeedbackCaptureDetailResponse Read(string id)
     {
-        RequireAccount();
         return Detail(Find(id));
     }
 
     public FeedbackScreenshot Screenshot(string id)
     {
-        RequireAccount();
         var capture = Find(id);
         return new FeedbackScreenshot(capture.Screenshot, capture.ScreenshotContentType);
     }
 
     public async Task<FeedbackCaptureSummaryResponse> Resolve(string id, ResolveFeedbackCaptureRequest request)
     {
-        RequireAccount();
         var capture = Find(id);
         var note = FeedbackCaptureRules.Note(request?.ResolutionNote);
         await captures.MarkResolved(id, note);
-        capture.Status = "resolved";
-        capture.ResolutionNote = note;
+        capture.Status = FeedbackCaptureStatus.Resolved;
+        capture.ResolutionNote = note ?? capture.ResolutionNote;
         return Summary(capture);
-    }
-
-    private string RequireAccount()
-    {
-        var accountId = FeedbackCaptureAccess.RealAccountId(http);
-        FeedbackCaptureAccess.Require(variables, accountId);
-        return accountId;
     }
 
     private DomainFeedbackCapture Find(string id)
     {
-        if (string.IsNullOrWhiteSpace(id))
+        if (!ObjectId.TryParse(id, out _))
         {
             throw new NotFoundException("feedback capture not found");
         }
@@ -108,7 +97,6 @@ public class FeedbackCaptureService(IFeedbackCaptureContext captures, IVariables
             (capture.ApiErrors ?? []).Select(error => new FeedbackApiErrorResponse(error.Method, error.Path, error.Status, error.At)).ToList(),
             capture.ConsoleErrors ?? [],
             capture.ScreenshotContentType,
-            capture.Screenshot is null ? null : Convert.ToBase64String(capture.Screenshot),
             capture.ResolutionNote
         );
     }

@@ -2,6 +2,12 @@ using UKSF.Api.Core.Models;
 
 namespace UKSF.Api.Models.Domain;
 
+public static class FeedbackCaptureStatus
+{
+    public const string Queued = "queued";
+    public const string Resolved = "resolved";
+}
+
 public class DomainFeedbackCapture : MongoObject
 {
     public string AccountId { get; set; }

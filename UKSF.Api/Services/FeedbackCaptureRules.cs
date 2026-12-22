@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Models.Domain;
 using UKSF.Api.Models.Request;
+using static UKSF.Api.Services.FeedbackCaptureText;
 
 namespace UKSF.Api.Services;
 
@@ -11,9 +12,6 @@ public static class FeedbackCaptureRules
         "^(code|token|access_token|refresh_token|id_token|reset|password|authorization|secret)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
     );
-
-    private static readonly Regex Bearer = new(@"Bearer\s+\S+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex Jwt = new(@"eyJ[A-Za-z0-9_-]{10,}", RegexOptions.CultureInvariant);
 
     public static DomainFeedbackCapture Parse(CreateFeedbackCaptureRequest request, string accountId)
     {
@@ -27,7 +25,7 @@ public static class FeedbackCaptureRules
         {
             AccountId = accountId,
             CreatedAt = DateTime.UtcNow,
-            Status = "queued",
+            Status = FeedbackCaptureStatus.Queued,
             Route = Route(request.Route),
             ViewportWidth = Viewport(request.Viewport, "width"),
             ViewportHeight = Viewport(request.Viewport, "height"),
@@ -252,7 +250,7 @@ public static class FeedbackCaptureRules
             value = value[..query];
         }
 
-        return Bound(Redact(value), FeedbackCaptureLimits.ErrorMax, field);
+        return BoundAndRedact(value, FeedbackCaptureLimits.ErrorMax, field);
     }
 
     private static List<string> Console(List<string> errors)
@@ -267,26 +265,6 @@ public static class FeedbackCaptureRules
             throw new BadRequestException($"consoleErrors exceeds {FeedbackCaptureLimits.ErrorsMax}");
         }
 
-        return errors.Select((error, index) => Bound(Redact(error ?? ""), FeedbackCaptureLimits.ErrorMax, $"consoleErrors[{index}]")).ToList();
-    }
-
-    private static string Redact(string value)
-    {
-        return Jwt.Replace(Bearer.Replace(value, "Bearer [redacted]"), "[redacted]");
-    }
-
-    private static string Optional(string value, int max, string field)
-    {
-        return string.IsNullOrEmpty(value) ? null : Bound(value, max, field);
-    }
-
-    private static string Bound(string value, int max, string field)
-    {
-        if (value.Length > max)
-        {
-            throw new BadRequestException($"{field} exceeds {max} characters");
-        }
-
-        return value;
+        return errors.Select((error, index) => BoundAndRedact(error ?? "", FeedbackCaptureLimits.ErrorMax, $"consoleErrors[{index}]")).ToList();
     }
 }

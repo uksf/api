@@ -43,12 +43,4 @@ public static class FeedbackCaptureAccess
         var ids = variables.GetVariable(FeedbackCaptureLimits.AccountIdsVariable).AsArrayWithDefault();
         return ids.Any(id => !string.IsNullOrWhiteSpace(id) && id.Trim() == accountId);
     }
-
-    public static void Require(IVariablesService variables, string accountId)
-    {
-        if (!MayCapture(variables, accountId))
-        {
-            throw new AccessDeniedException();
-        }
-    }
 }
