@@ -115,23 +115,6 @@ public class GameServerEventHandlerMissionEndTests
     }
 
     [Fact]
-    public async Task PersistenceSave_MarkedPartial_LogsAWarning()
-    {
-        await Send(
-            new Dictionary<string, object>
-            {
-                { "key", "k" },
-                { "sessionId", "s1" },
-                { "partial", true },
-                { "data", new Dictionary<string, object>() }
-            },
-            "persistence_save"
-        );
-
-        _logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("k") && message.Contains("partial"))), Times.Once);
-    }
-
-    [Fact]
     public async Task ShutdownDelivering_AdvancesTheStopPhase()
     {
         await Send(new Dictionary<string, object>(), "shutdown_delivering");
