@@ -24,6 +24,7 @@ using UKSF.Api.Extensions;
 using UKSF.Api.Integrations.Discord.Services;
 using UKSF.Api.Integrations.Teamspeak.Services;
 using UKSF.Api.Modpack.Services;
+using UKSF.Api.Modpack.WorkshopModProcessing;
 using UKSF.Api.Services;
 using Xunit;
 
@@ -43,7 +44,9 @@ public class VerifyModeStartupTests
         typeof(NpcTraceMaintenance),
         typeof(NpcIndexes),
         typeof(MissionStatsIndexes),
-        typeof(CommandRequestHistoryIndexes)
+        typeof(CommandRequestHistoryIndexes),
+        typeof(TrainingCategoryIndexes),
+        typeof(WorkshopModSagaRecoveryStartup)
     ];
 
     private static readonly Type[] AllowedInVerifyMode = [typeof(NpcTraceWriter)];
