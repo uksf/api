@@ -102,7 +102,8 @@ public class CampaignMissionsControllerWriteTests
 
         await _controller.Put("c1", "op1", "m1", payload);
 
-        _mockMissions.Verify(x => x.Replace(It.Is<DomainMission>(m => m.Id == "m1" && m.OperationId == "op1" && m.Title == "Updated")), Times.Once);
+        _mockMissions.Verify(x => x.Update("m1", It.IsAny<MongoDB.Driver.UpdateDefinition<DomainMission>>()), Times.Once);
+        _mockMissions.Verify(x => x.Replace(It.IsAny<DomainMission>()), Times.Never);
     }
 
     [Fact]
@@ -135,7 +136,8 @@ public class CampaignMissionsControllerWriteTests
         await _controller.Put("c1", "op1", "m1", put);
 
         _mockMissions.Verify(x => x.Add(It.Is<DomainMission>(m => m.Ao == computed)), Times.Once);
-        _mockMissions.Verify(x => x.Replace(It.Is<DomainMission>(m => m.Ao == computed)), Times.Once);
+        _mockMissions.Verify(x => x.Update("m1", It.IsAny<MongoDB.Driver.UpdateDefinition<DomainMission>>()), Times.Once);
+        _mockMissions.Verify(x => x.Replace(It.IsAny<DomainMission>()), Times.Never);
     }
 
     [Fact]

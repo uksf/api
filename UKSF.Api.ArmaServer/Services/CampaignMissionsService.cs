@@ -1,3 +1,4 @@
+using MongoDB.Driver;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.Core.Exceptions;
@@ -78,12 +79,14 @@ public class CampaignMissionsService(
 
         var reports = await gameServerLaunchService.LaunchAsync(mission.ServerId, mission.MissionName, launchedBy);
 
-        mission.LaunchedServerId = mission.ServerId;
-        mission.LaunchedMission = mission.MissionName;
-        mission.LaunchedAt = DateTime.UtcNow;
-        mission.SessionId = null;
-        mission.Status = MissionStatus.Scheduled;
-        await campaignMissionsContext.Replace(mission);
+        await campaignMissionsContext.Update(
+            mission.Id,
+            Builders<DomainMission>.Update.Set(x => x.LaunchedServerId, mission.ServerId)
+                                   .Set(x => x.LaunchedMission, mission.MissionName)
+                                   .Set(x => x.LaunchedAt, DateTime.UtcNow)
+                                   .Set(x => x.SessionId, (string)null)
+                                   .Set(x => x.Status, MissionStatus.Scheduled)
+        );
 
         return reports;
     }

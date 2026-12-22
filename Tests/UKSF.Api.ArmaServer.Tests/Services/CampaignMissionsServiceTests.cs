@@ -283,16 +283,7 @@ public class CampaignMissionsServiceTests
 
         await _service.LaunchMissionAsync(mission, "user1");
 
-        _mockCampaignMissionsContext.Verify(
-            x => x.Replace(
-                It.Is<DomainMission>(o => o.LaunchedServerId == "s1" &&
-                                          o.LaunchedMission == "m.Altis.pbo" &&
-                                          o.LaunchedAt != null &&
-                                          o.SessionId == null &&
-                                          o.Status == MissionStatus.Scheduled
-                )
-            ),
-            Times.Once
-        );
+        _mockCampaignMissionsContext.Verify(x => x.Update("m1", It.IsAny<MongoDB.Driver.UpdateDefinition<DomainMission>>()), Times.Once);
+        _mockCampaignMissionsContext.Verify(x => x.Replace(It.IsAny<DomainMission>()), Times.Never);
     }
 }

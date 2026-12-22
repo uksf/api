@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Driver;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
@@ -82,7 +83,16 @@ public class CampaignMissionsController(
         mission.Id = stored.Id;
         mission.OperationId = operationId;
         mission.Ao = missionAoService.ComputeForSave(mission, stored.Ao);
-        await campaignMissionsContext.Replace(mission);
+        await campaignMissionsContext.Update(
+            stored.Id,
+            Builders<DomainMission>.Update.Set(x => x.Title, mission.Title)
+                                   .Set(x => x.ScheduledTime, mission.ScheduledTime)
+                                   .Set(x => x.ServerId, mission.ServerId)
+                                   .Set(x => x.MissionName, mission.MissionName)
+                                   .Set(x => x.Warno, mission.Warno)
+                                   .Set(x => x.AutoLaunch, mission.AutoLaunch)
+                                   .Set(x => x.Ao, mission.Ao)
+        );
         logger.LogAudit($"Mission '{mission.Title}' updated for operation '{operationsContext.GetSingle(operationId).Title}'");
     }
 
