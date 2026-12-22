@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
@@ -9,14 +10,13 @@ namespace UKSF.Api.ArmaServer.Controllers;
 
 public partial class GameServersController
 {
-    private static readonly JsonSerializerOptions KillIdentityJson = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true
-    };
-
     [HttpPost("{id}/kill")]
     [Permissions(Permissions.Admin)]
-    public async Task KillServer(string id, [FromQuery] bool confirmDataLoss = false)
+    public async Task KillServer(
+        string id,
+        [FromQuery] bool confirmDataLoss = false,
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonElement body = default
+    )
     {
         var gameServer = gameServersService.GetServer(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         if (!gameServer.Status.Launching &&
@@ -39,7 +39,7 @@ public partial class GameServersController
             throw new BadRequestException("Killing now loses persistence data the API has not stored. Reload the page and confirm the kill");
         }
 
-        await RefuseStaleKill(gameServer);
+        RefuseStaleKill(gameServer, body);
         logger.LogAudit($"Game server kill requested for '{gameServer.Name}' in stop phase {gameServer.Status.StopPhase}");
         try
         {
@@ -56,9 +56,9 @@ public partial class GameServersController
         }
     }
 
-    private async Task RefuseStaleKill(DomainGameServer gameServer)
+    private static void RefuseStaleKill(DomainGameServer gameServer, JsonElement body)
     {
-        if (!RequestHasBody())
+        if (body.ValueKind == JsonValueKind.Undefined)
         {
             return;
         }
@@ -66,7 +66,7 @@ public partial class GameServersController
         TrackedProcess confirmed;
         try
         {
-            confirmed = await JsonSerializer.DeserializeAsync<TrackedProcess>(Request.Body, KillIdentityJson);
+            confirmed = body.Deserialize<TrackedProcess>(JsonSerializerOptions.Web);
         }
         catch (JsonException)
         {
@@ -78,6 +78,4 @@ public partial class GameServersController
             throw new BadRequestException($"The processes for '{gameServer.Name}' changed. Reload the page and try again");
         }
     }
-
-    private bool RequestHasBody() => Request.ContentLength is > 0 || (Request.Body.CanSeek && Request.Body.Length > 0);
 }

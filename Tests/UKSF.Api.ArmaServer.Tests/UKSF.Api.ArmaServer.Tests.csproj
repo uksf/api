@@ -21,6 +21,7 @@
     </ItemGroup>
 
     <ItemGroup>
+        <ProjectReference Include="..\..\UKSF.Api\UKSF.Api.csproj"/>
         <ProjectReference Include="..\..\UKSF.Api.ArmaServer\UKSF.Api.ArmaServer.csproj"/>
         <ProjectReference Include="..\UKSF.Api.Tests.Common\UKSF.Api.Tests.Common.csproj"/>
     </ItemGroup>
