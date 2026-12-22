@@ -1,6 +1,7 @@
+using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core.Exceptions;
@@ -11,107 +12,59 @@ public partial class GameServersController
 {
     [HttpPost("stopall")]
     [Authorize]
-    public async Task<GameServerStopAllResult> StopAllServers()
+    public async Task<GameServerStopAllResult> StopAllServers([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] JsonElement? body)
     {
-        if (await RequestHasBody())
+        if (body is not { } confirmation || !GameServerAccess.ConfirmsStopAll(confirmation))
         {
             throw new BadRequestException("stopall is a reserved server name");
         }
 
         EnsureControlEnabled();
+        logger.LogAudit("Stop requested for all game servers with a mission loaded");
         var stopped = new List<GameServerStopAllStopped>();
         var notStopped = new List<GameServerStopAllRefused>();
         foreach (var server in gameServersService.GetServers() ?? [])
         {
-            var decision = Decide(server);
-            if (!decision.Act)
+            var name = server.Name ?? server.Id;
+            var outcome = await StopForStopAllAsync(server.Id, name);
+            switch (outcome.Result)
             {
-                continue;
-            }
-
-            if (decision.Reason is not null)
-            {
-                Refuse(notStopped, server, decision.Reason);
-                continue;
-            }
-
-            try
-            {
-                var blocked = await processManager.TryStopServerAsync(server);
-                if (blocked is null)
-                {
-                    stopped.Add(new GameServerStopAllStopped(server.Id, server.Name ?? server.Id));
-                    logger.LogAudit($"Game server stop requested for '{server.Name}'");
-                }
-                else
-                {
-                    Refuse(notStopped, server, blocked);
-                }
-            }
-            catch (Exception exception)
-            {
-                logger.LogError($"Failed to stop game server '{server.Name}': {exception.Message}", exception);
-                notStopped.Add(new GameServerStopAllRefused(server.Id, server.Name ?? server.Id, exception.Message));
+                case GameServerStopResult.Sent:
+                    stopped.Add(new GameServerStopAllStopped(server.Id, name));
+                    LogStopAll(name, () => logger.LogAudit($"Game server stop requested for '{name}'"));
+                    break;
+                case GameServerStopResult.NotSent:
+                    notStopped.Add(new GameServerStopAllRefused(server.Id, name, outcome.Reason));
+                    LogStopAll(name, () => logger.LogInfo($"Stop all did not stop '{name}': {outcome.Reason}"));
+                    break;
             }
         }
 
         return new GameServerStopAllResult(stopped, notStopped);
     }
 
-    private async Task<bool> RequestHasBody()
+    private async Task<GameServerStopOutcome> StopForStopAllAsync(string id, string name)
     {
-        if (Request.ContentLength is > 0)
+        try
         {
-            return true;
+            return await processManager.StopIfMissionLoadedAsync(id);
         }
-
-        if (Request.Body is null || !Request.Body.CanRead)
+        catch (Exception exception)
         {
-            return false;
+            LogStopAll(name, () => logger.LogError($"Failed to stop game server '{name}': {exception.Message}", exception));
+            return GameServerStopOutcome.NotSent("The stop failed unexpectedly. Check the server before you try again.");
         }
-
-        Request.EnableBuffering();
-        var buffer = new byte[1];
-        var read = await Request.Body.ReadAsync(buffer);
-        Request.Body.Position = 0;
-        return read > 0;
     }
 
-    private void Refuse(List<GameServerStopAllRefused> notStopped, DomainGameServer server, string reason)
+    private static void LogStopAll(string name, Action write)
     {
-        notStopped.Add(new GameServerStopAllRefused(server.Id, server.Name ?? server.Id, reason));
-        logger.LogInfo($"Not stopping '{server.Name}': {reason}");
+        try
+        {
+            write();
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"Could not log the stop all result for '{name}': {exception.Message}");
+        }
     }
-
-    private static StopAllDecision Decide(DomainGameServer server)
-    {
-        if (server.Status is null)
-        {
-            return new StopAllDecision(true, "unreadable status");
-        }
-
-        if (StopPhaseWatchdog.ShutdownAcknowledged(server.Status))
-        {
-            return new StopAllDecision(true, "Server is already stopping. A second stop would interrupt the shutdown in progress");
-        }
-
-        if (server.Status.Launching && !server.Status.Running)
-        {
-            return new StopAllDecision(true, "launch in progress");
-        }
-
-        if (!server.Status.Running)
-        {
-            return new StopAllDecision(false, null);
-        }
-
-        if (!StopPhaseWatchdog.MissionLoaded(server.Status))
-        {
-            return new StopAllDecision(true, "no mission is loaded");
-        }
-
-        return new StopAllDecision(true, null);
-    }
-
-    private readonly record struct StopAllDecision(bool Act, string Reason);
 }

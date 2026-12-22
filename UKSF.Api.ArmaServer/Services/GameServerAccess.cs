@@ -20,20 +20,24 @@ public static class GameServerAccess
                string.Equals(value, "stopall", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static bool ReadDisabledState(JsonElement body, out bool state)
+    public static bool ReadDisabledState(JsonElement body, out bool state) => ReadOnlyFlag(body, "state", out state);
+
+    public static bool ConfirmsStopAll(JsonElement body) => ReadOnlyFlag(body, "confirm", out var confirmed) && confirmed;
+
+    private static bool ReadOnlyFlag(JsonElement body, string name, out bool value)
     {
-        state = false;
+        value = false;
         if (body.ValueKind != JsonValueKind.Object || body.EnumerateObject().Count() != 1)
         {
             return false;
         }
 
-        if (!body.TryGetProperty("state", out var property) || property.ValueKind is not JsonValueKind.True and not JsonValueKind.False)
+        if (!body.TryGetProperty(name, out var property) || property.ValueKind is not JsonValueKind.True and not JsonValueKind.False)
         {
             return false;
         }
 
-        state = property.GetBoolean();
+        value = property.GetBoolean();
         return true;
     }
 }

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -75,10 +76,10 @@ public sealed class GameServersStopAllHttpTests : IAsyncLifetime
     [InlineData("SUPERADMIN")]
     public async Task WithoutAnOperatorRoleStopAllIsForbidden(string roles)
     {
-        var response = await _client.SendAsync(Request(HttpMethod.Post, roles, "/gameservers/stopall"));
+        var response = await _client.SendAsync(Request(HttpMethod.Post, roles, "/gameservers/stopall", new { confirm = true }));
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        _processes.Verify(x => x.TryStopServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
+        _processes.Verify(x => x.StopIfMissionLoadedAsync(It.IsAny<string>()), Times.Never);
     }
 
     [Theory]
@@ -89,7 +90,7 @@ public sealed class GameServersStopAllHttpTests : IAsyncLifetime
     {
         _servers.Setup(x => x.GetServers()).Returns([]);
 
-        var response = await _client.SendAsync(Request(HttpMethod.Post, role, "/gameservers/stopall"));
+        var response = await _client.SendAsync(Request(HttpMethod.Post, role, "/gameservers/stopall", new { confirm = true }));
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync()).Should().Be("{\"stopped\":[],\"notStopped\":[]}");
@@ -98,38 +99,42 @@ public sealed class GameServersStopAllHttpTests : IAsyncLifetime
     [Fact]
     public async Task TheResponseNamesEachServerThatWasNotStopped()
     {
-        var loaded = new DomainGameServer
-        {
-            Id = "s1",
-            Name = "Main",
-            Status = new GameServerStatus { Running = true, CurrentMissionSessionId = "session" }
-        };
-        var launching = new DomainGameServer
-        {
-            Id = "s2",
-            Name = "Training",
-            Status = new GameServerStatus { Launching = true }
-        };
+        var loaded = new DomainGameServer { Id = "s1", Name = "Main" };
+        var launching = new DomainGameServer { Id = "s2", Name = "Training" };
         _servers.Setup(x => x.GetServers()).Returns([loaded, launching]);
-        _processes.Setup(x => x.TryStopServerAsync(loaded)).ReturnsAsync((string)null);
+        _processes.Setup(x => x.StopIfMissionLoadedAsync("s1")).ReturnsAsync(GameServerStopOutcome.Sent);
+        _processes.Setup(x => x.StopIfMissionLoadedAsync("s2")).ReturnsAsync(GameServerStopOutcome.NotSent("The server is still launching."));
 
-        var response = await _client.SendAsync(Request(HttpMethod.Post, "SERVERS", "/gameservers/stopall"));
+        var response = await _client.SendAsync(Request(HttpMethod.Post, "SERVERS", "/gameservers/stopall", new { confirm = true }));
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync()).Should()
                                                     .Be(
-                                                        "{\"stopped\":[{\"id\":\"s1\",\"name\":\"Main\"}],\"notStopped\":[{\"id\":\"s2\",\"name\":\"Training\",\"reason\":\"launch in progress\"}]}"
+                                                        "{\"stopped\":[{\"id\":\"s1\",\"name\":\"Main\"}],\"notStopped\":[{\"id\":\"s2\",\"name\":\"Training\",\"reason\":\"The server is still launching.\"}]}"
                                                     );
     }
 
-    [Fact]
-    public async Task ANameCheckBodyIsRejectedAndDoesNotStopServers()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    [InlineData("true")]
+    [InlineData("{\"name\":\"stopall\"}")]
+    [InlineData("{\"confirm\":false}")]
+    [InlineData("{\"confirm\":\"true\"}")]
+    [InlineData("{\"confirm\":true,\"name\":\"stopall\"}")]
+    public async Task ABodyThatIsNotTheExactConfirmationIsRejectedAndDoesNotStopServers(string body)
     {
-        var response = await _client.SendAsync(Request(HttpMethod.Post, "SERVERS", "/gameservers/stopall", new { name = "stopall" }));
+        _servers.Setup(x => x.GetServers()).Returns([new DomainGameServer { Id = "s1", Name = "Main" }]);
+        var request = Request(HttpMethod.Post, "SERVERS", "/gameservers/stopall");
+        request.Content = body is null ? null : new StringContent(body, Encoding.UTF8, "application/json");
+
+        var response = await _client.SendAsync(request);
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await response.Content.ReadAsStringAsync()).Should().Be("stopall is a reserved server name");
-        _processes.Verify(x => x.TryStopServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
+        _processes.Verify(x => x.StopIfMissionLoadedAsync(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -140,7 +145,7 @@ public sealed class GameServersStopAllHttpTests : IAsyncLifetime
         var response = await _client.SendAsync(Request(HttpMethod.Post, "SERVERS", "/gameservers/Training", new { }));
 
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
-        _processes.Verify(x => x.TryStopServerAsync(It.IsAny<DomainGameServer>()), Times.Never);
+        _processes.Verify(x => x.StopIfMissionLoadedAsync(It.IsAny<string>()), Times.Never);
     }
 
     public async Task DisposeAsync()
