@@ -19,7 +19,6 @@ public class MissionSessionServiceEndBeforeStartTests
     private static readonly DateTime Ended = new(2026, 10, 14, 20, 0, 0, DateTimeKind.Utc);
 
     private readonly Mock<IMissionSessionsContext> _sessions = new();
-    private readonly Mock<IPerformanceService> _performance = new();
     private readonly MissionSessionService _subject;
     private MissionSession _stored;
 
@@ -27,7 +26,7 @@ public class MissionSessionServiceEndBeforeStartTests
     {
         _sessions.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
                  .Returns(() => _stored);
-        _subject = new MissionSessionService(_sessions.Object, _performance.Object, Mock.Of<IUksfLogger>());
+        _subject = new MissionSessionService(_sessions.Object, Mock.Of<IUksfLogger>());
     }
 
     [Fact]
@@ -43,7 +42,6 @@ public class MissionSessionServiceEndBeforeStartTests
 
         written["$set"]["missionEnded"].ToUniversalTime().Should().Be(Ended);
         written["$setOnInsert"]["sessionId"].AsString.Should().Be("A");
-        _performance.Verify(x => x.ComputeFinalFpsStatsAsync(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]

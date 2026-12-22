@@ -149,7 +149,7 @@ public sealed class ResourceSummaryContractTests : IAsyncLifetime
                            Server = "Main",
                            MissionStarted = started,
                            MissionEnded = started.AddMinutes(20),
-                           ServerFps = [40, 41, -5]
+                           LatestServerFps = 41
                        }
                    );
 
@@ -182,8 +182,8 @@ public sealed class ResourceSummaryContractTests : IAsyncLifetime
                            SessionId = "session-live",
                            Mission = "Iron Wake",
                            MissionStarted = started,
-                           ServerFps = [40, 41, -8],
-                           HeadlessClientPerformance = [new HeadlessClientPerformance { Name = "Jarvis", Fps = [24, -2] }]
+                           LatestServerFps = 41,
+                           LatestHeadlessFps = [new HeadlessClientFps { Name = "Jarvis", Fps = 24 }]
                        }
                    );
         _monitor.Setup(x => x.Supported).Returns(true);

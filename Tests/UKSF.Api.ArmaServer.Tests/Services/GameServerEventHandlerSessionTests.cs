@@ -35,7 +35,6 @@ public class GameServerEventHandlerSessionTests
             _processManager.Object,
             _gameServers.Object,
             _missionStats.Object,
-            Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
             Mock.Of<IUksfLogger>(),
             Mock.Of<INpcBrokerService>(),

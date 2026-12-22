@@ -15,7 +15,7 @@ public partial class GameServerProcessManager
                     await effects();
                 }
 
-                if (PredatesProcess(gameServer, enqueuedAt) || started && (await missionStatsService.GetSessionAsync(sessionId))?.MissionEnded is not null)
+                if (PredatesProcess(gameServer, enqueuedAt) || started && (await missionSessionService.GetSessionAsync(sessionId))?.MissionEnded is not null)
                 {
                     accepted = false;
                     return;
@@ -41,7 +41,7 @@ public partial class GameServerProcessManager
         );
         if (!handled)
         {
-            if (started && (await missionStatsService.GetSessionAsync(sessionId))?.MissionEnded is not null)
+            if (started && (await missionSessionService.GetSessionAsync(sessionId))?.MissionEnded is not null)
             {
                 return false;
             }

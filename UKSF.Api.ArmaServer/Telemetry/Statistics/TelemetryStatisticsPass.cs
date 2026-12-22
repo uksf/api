@@ -8,7 +8,7 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
 {
     public static readonly TimeSpan Quiet = TimeSpan.FromMinutes(2);
     public static readonly TimeSpan Lookback = TimeSpan.FromDays(7);
-    private const string FingerprintVersion = "2";
+    private const string FingerprintVersion = "3";
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _waiting;
 

@@ -90,7 +90,7 @@ public sealed class ResourceServerStateContractTests : IAsyncLifetime
     public async Task A_running_server_pointing_at_an_ended_session_keeps_status_fields_without_session_fields()
     {
         await InsertServers(Server("Main", "status mission", 90, "ended"));
-        await InsertSessions(Session("ended", "Iron Wake", Start, Start.AddHours(1), [40, 41], "Jarvis"));
+        await InsertSessions(Session("ended", "Iron Wake", Start, Start.AddHours(1), 41, "Jarvis"));
 
         var running = (await Live()).Single();
 
@@ -106,7 +106,7 @@ public sealed class ResourceServerStateContractTests : IAsyncLifetime
     public async Task Two_running_servers_share_one_session_query_and_each_gets_its_own_fps()
     {
         await InsertServers(Server("Main", null, 10, "main-session"), Server("Training", null, 20, "training-session"));
-        await InsertSessions(Session("main-session", "Iron Wake", Start, null, [40, 41]), Session("training-session", "Range", Start, null, [55, 57]));
+        await InsertSessions(Session("main-session", "Iron Wake", Start, null, 41), Session("training-session", "Range", Start, null, 57));
         _host.ClearCommands();
 
         var running = await Live();
@@ -162,7 +162,7 @@ public sealed class ResourceServerStateContractTests : IAsyncLifetime
             }
         };
 
-    private static MissionSession Session(string sessionId, string mission, DateTime started, DateTime? ended, int[] fps = null, string headless = null) =>
+    private static MissionSession Session(string sessionId, string mission, DateTime started, DateTime? ended, int? fps = null, string headless = null) =>
         new()
         {
             SessionId = sessionId,
@@ -170,8 +170,8 @@ public sealed class ResourceServerStateContractTests : IAsyncLifetime
             Server = "Main",
             MissionStarted = started,
             MissionEnded = ended,
-            ServerFps = fps?.ToList() ?? [],
-            HeadlessClientPerformance = headless is null ? [] : [new HeadlessClientPerformance { Name = headless, Fps = [24] }]
+            LatestServerFps = fps,
+            LatestHeadlessFps = headless is null ? [] : [new HeadlessClientFps { Name = headless, Fps = 24 }]
         };
 
     private static ResourceRun Run(DateTime start, DateTime end) =>

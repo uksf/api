@@ -49,7 +49,6 @@ public sealed class PersistenceSlotGuardMongoTests : IDisposable
             Mock.Of<IGameServerProcessManager>(),
             Mock.Of<IGameServersContext>(),
             Mock.Of<IMissionSessionService>(),
-            Mock.Of<IPerformanceService>(),
             service,
             _logger.Object,
             Mock.Of<INpcBrokerService>(),

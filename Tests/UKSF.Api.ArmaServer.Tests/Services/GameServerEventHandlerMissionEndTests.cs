@@ -35,7 +35,6 @@ public class GameServerEventHandlerMissionEndTests
             _processManager.Object,
             Mock.Of<IGameServersContext>(),
             _missionStats.Object,
-            Mock.Of<IPerformanceService>(),
             _sessions.Object,
             _logger.Object,
             Mock.Of<INpcBrokerService>(),

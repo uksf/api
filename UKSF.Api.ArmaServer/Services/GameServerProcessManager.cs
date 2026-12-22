@@ -21,7 +21,7 @@ public partial class GameServerProcessManager(
     IHubContext<ServersHub, IServersClient> serversHub,
     IMissionsService missionsService,
     IRptLogService rptLogService,
-    IMissionSessionService missionStatsService,
+    IMissionSessionService missionSessionService,
     IMissionSessionCaptureService missionSessionCaptureService,
     IVariablesService variablesService,
     IUksfLogger logger,

@@ -47,7 +47,6 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
             Mock.Of<IGameServerProcessManager>(),
             Mock.Of<IGameServersContext>(),
             Mock.Of<IMissionSessionService>(),
-            Mock.Of<IPerformanceService>(),
             service,
             Mock.Of<IUksfLogger>(),
             Mock.Of<INpcBrokerService>(),

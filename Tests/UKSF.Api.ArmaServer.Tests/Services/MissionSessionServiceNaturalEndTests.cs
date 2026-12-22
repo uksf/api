@@ -21,7 +21,6 @@ public class MissionSessionServiceNaturalEndTests
     private const double NaturalDuration = 5400;
 
     private readonly Mock<IMissionSessionsContext> _sessions = new();
-    private readonly Mock<IPerformanceService> _performance = new();
     private readonly MissionSessionService _subject;
 
     private readonly MissionSession _stored = new()
@@ -48,7 +47,7 @@ public class MissionSessionServiceNaturalEndTests
                          return Task.CompletedTask;
                      }
                  );
-        _subject = new MissionSessionService(_sessions.Object, _performance.Object, new Mock<IUksfLogger>().Object);
+        _subject = new MissionSessionService(_sessions.Object, new Mock<IUksfLogger>().Object);
     }
 
     private MissionSession Snapshot()
@@ -108,7 +107,6 @@ public class MissionSessionServiceNaturalEndTests
 
         _stored.MissionEnded.Should().Be(NaturalEnd);
         _stored.DurationSeconds.Should().Be(NaturalDuration);
-        _performance.Verify(x => x.ComputeFinalFpsStatsAsync("session-1"), Times.Once);
     }
 
     [Fact]
@@ -121,7 +119,6 @@ public class MissionSessionServiceNaturalEndTests
 
         _stored.MissionEnded.Should().Be(NaturalEnd);
         _stored.DurationSeconds.Should().Be(NaturalDuration);
-        _performance.Verify(x => x.ComputeFinalFpsStatsAsync("session-1"), Times.Once);
     }
 
     [Fact]
@@ -131,19 +128,5 @@ public class MissionSessionServiceNaturalEndTests
         await _subject.HandleMissionEndedAsync("session-1", NaturalDuration, NaturalEnd);
 
         _stored.MissionEnded.Should().Be(NaturalEnd);
-        _performance.Verify(x => x.ComputeFinalFpsStatsAsync("session-1"), Times.Once);
-    }
-
-    [Fact]
-    public async Task NaturalEnd_WhenFinalFpsFailsOnce_TheRetryComputesItAndEndsTheSession()
-    {
-        _performance.SetupSequence(x => x.ComputeFinalFpsStatsAsync("session-1")).ThrowsAsync(new TimeoutException("mongo")).Returns(Task.CompletedTask);
-
-        var first = () => _subject.HandleMissionEndedAsync("session-1", NaturalDuration, NaturalEnd);
-        await first.Should().ThrowAsync<TimeoutException>();
-        await _subject.HandleMissionEndedAsync("session-1", NaturalDuration, NaturalEnd);
-
-        _stored.MissionEnded.Should().Be(NaturalEnd);
-        _performance.Verify(x => x.ComputeFinalFpsStatsAsync("session-1"), Times.Exactly(2));
     }
 }
