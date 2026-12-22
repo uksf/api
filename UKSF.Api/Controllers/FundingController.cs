@@ -26,9 +26,9 @@ public class FundingController(IFundingService fundingService, IUksfLogger logge
             var outcome = await fundingService.Receive(rawBody);
             return outcome == FundingIpnOutcome.Transient ? StatusCode(StatusCodes.Status500InternalServerError) : Ok();
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            logger.LogError("Funding IPN failed", exception);
+            logger.LogError("Funding IPN failed");
             return StatusCode(StatusCodes.Status500InternalServerError);
         }
     }

@@ -46,6 +46,7 @@ public class VerifyModeStartupTests
         typeof(MissionStatsIndexes),
         typeof(CommandRequestHistoryIndexes),
         typeof(TrainingCategoryIndexes),
+        typeof(FundingIndexes),
         typeof(WorkshopModSagaRecoveryStartup)
     ];
 

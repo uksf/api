@@ -67,7 +67,10 @@ public class FundingStartupTests
     [Fact]
     public async Task SandboxInProduction_RefusesToStart()
     {
-        var guard = new FundingConfigurationGuard(new AppSettings { Environment = "Production", Funding = new AppSettings.FundingConfig { Sandbox = true } });
+        var guard = new FundingConfigurationGuard(
+            new AppSettings { Environment = "Production", Funding = new AppSettings.FundingConfig { Sandbox = true } },
+            new Mock<IUksfLogger>().Object
+        );
 
         var act = () => guard.StartAsync(CancellationToken.None);
 
@@ -81,7 +84,8 @@ public class FundingStartupTests
     public async Task AllowedSandboxSettings_Start(string environment, bool sandbox)
     {
         var guard = new FundingConfigurationGuard(
-            new AppSettings { Environment = environment, Funding = new AppSettings.FundingConfig { Sandbox = sandbox, PayerKey = "test-payer-key" } }
+            new AppSettings { Environment = environment, Funding = new AppSettings.FundingConfig { Sandbox = sandbox, PayerKey = "test-payer-key" } },
+            new Mock<IUksfLogger>().Object
         );
 
         var act = () => guard.StartAsync(CancellationToken.None);

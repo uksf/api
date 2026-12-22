@@ -69,9 +69,9 @@ public class FundingIndexes : IHostedService, IFundingIndexes
             _readiness.MarkReady();
             return true;
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            _logger.LogError(CreateFailed, exception);
+            _logger.LogError(CreateFailed);
             return false;
         }
         finally

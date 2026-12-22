@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Configuration;
 using UKSF.Api.Services;
 using Xunit;
@@ -82,15 +83,19 @@ public sealed class FundingIpnAttributionTests : IDisposable
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public async Task MissingPayerKeyInProduction_RefusesToStart(string payerKey)
+    public async Task MissingPayerKeyInProduction_StartsAndDoesNotLogTheKey(string payerKey)
     {
+        var logger = new Mock<IUksfLogger>();
         var guard = new FundingConfigurationGuard(
-            new AppSettings { Environment = "Production", Funding = new AppSettings.FundingConfig { PayerKey = payerKey } }
+            new AppSettings { Environment = "Production", Funding = new AppSettings.FundingConfig { PayerKey = payerKey } },
+            logger.Object
         );
 
         var act = () => guard.StartAsync(CancellationToken.None);
 
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("Funding payer key is required in Production");
+        await act.Should().NotThrowAsync();
+        logger.Verify(x => x.LogWarning(FundingConfigurationGuard.MissingPayerKey), Times.Once);
+        logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("secret-payer-key"))), Times.Never);
     }
 
     [Fact]
@@ -113,7 +118,10 @@ public sealed class FundingIpnAttributionTests : IDisposable
     [InlineData(null)]
     public async Task MissingPayerKeyOutsideProduction_Starts(string environment)
     {
-        var guard = new FundingConfigurationGuard(new AppSettings { Environment = environment, Funding = new AppSettings.FundingConfig { Sandbox = true } });
+        var guard = new FundingConfigurationGuard(
+            new AppSettings { Environment = environment, Funding = new AppSettings.FundingConfig { Sandbox = true } },
+            new Mock<IUksfLogger>().Object
+        );
 
         var act = () => guard.StartAsync(CancellationToken.None);
 

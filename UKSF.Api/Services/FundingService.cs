@@ -151,9 +151,9 @@ public class FundingService(
             logger.LogInfo($"Funding IPN duplicate {txnId}");
             return FundingIpnOutcome.Duplicate;
         }
-        catch (MongoException exception)
+        catch (MongoException)
         {
-            logger.LogError("Funding IPN store failed", exception);
+            logger.LogError("Funding IPN store failed");
             return FundingIpnOutcome.Transient;
         }
     }
@@ -163,7 +163,17 @@ public class FundingService(
         var funding = Funding();
         var london = clock.UkNow();
         var month = london.ToString("yyyy-MM", CultureInfo.InvariantCulture);
-        var counted = context.GetForMonth(month).Where(x => PaypalIpnMessage.Counts(x.Status, x.Currency)).ToList();
+        List<DomainFundingTransaction> counted;
+        try
+        {
+            counted = context.GetForMonth(month).Where(x => PaypalIpnMessage.Counts(x.Status, x.Currency)).ToList();
+        }
+        catch (Exception)
+        {
+            logger.LogError("Funding month could not be read");
+            counted = [];
+        }
+
         var raisedPence = ToPence(counted.Sum(x => x.Gross - x.Fee));
         var targetPence = funding.TargetPence();
         return new FundingMonthResponse
@@ -194,9 +204,9 @@ public class FundingService(
 
             return result;
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            logger.LogError($"Funding IPN verification failed for {txnId}", exception);
+            logger.LogError($"Funding IPN verification failed for {txnId}");
             return PaypalIpnVerification.Unavailable;
         }
     }

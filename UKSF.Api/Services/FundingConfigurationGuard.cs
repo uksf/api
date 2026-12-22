@@ -1,9 +1,10 @@
 using Microsoft.Extensions.Hosting;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Configuration;
 
 namespace UKSF.Api.Services;
 
-public class FundingConfigurationGuard(AppSettings settings) : IHostedService
+public class FundingConfigurationGuard(AppSettings settings, IUksfLogger logger) : IHostedService
 {
     public const string SandboxInProduction = "Funding sandbox cannot run in Production";
     public const string MissingPayerKey = "Funding payer key is required in Production";
@@ -17,7 +18,7 @@ public class FundingConfigurationGuard(AppSettings settings) : IHostedService
 
         if (settings.Environment == "Production" && string.IsNullOrWhiteSpace(settings.Funding?.PayerKey))
         {
-            throw new InvalidOperationException(MissingPayerKey);
+            logger.LogWarning(MissingPayerKey);
         }
 
         return Task.CompletedTask;
