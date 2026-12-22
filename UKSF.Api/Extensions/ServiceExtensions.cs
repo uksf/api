@@ -162,7 +162,8 @@ public static class ServiceExtensions
 
         private IServiceCollection RemoveExternalHostedServicesInVerifyMode()
         {
-            return VerifyMode.FromEnvironment().Enabled ? services.RemoveExternalHostedServices() : services;
+            var verifyMode = VerifyMode.FromEnvironment();
+            return verifyMode.Enabled ? services.RemoveExternalHostedServices(verifyMode) : services;
         }
 
         private IServiceCollection AddUksfMassTransit(IConfiguration configuration)

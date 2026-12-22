@@ -172,11 +172,21 @@ public class VerifyModeStartupTests
         var services = RealRegistrations();
         HostedImplementations(services).Should().Contain(ForbiddenInVerifyMode.Concat(AllowedInVerifyMode));
 
-        services.RemoveExternalHostedServices();
+        services.RemoveExternalHostedServices(new VerifyMode("1", null));
 
         var hostedAfter = HostedImplementations(services);
         hostedAfter.Should().NotContain(ForbiddenInVerifyMode);
         hostedAfter.Should().Contain(AllowedInVerifyMode);
+    }
+
+    [Fact]
+    public void RemoveExternalHostedServices_WithTheGameServerMonitorFlag_KeepsOnlyThatForbiddenService()
+    {
+        var services = RealRegistrations();
+
+        services.RemoveExternalHostedServices(new VerifyMode("1", null, "1"));
+
+        HostedImplementations(services).Intersect(ForbiddenInVerifyMode).Should().Equal(typeof(GameServerProcessManagerStartup));
     }
 
     private static IServiceCollection RealRegistrations()

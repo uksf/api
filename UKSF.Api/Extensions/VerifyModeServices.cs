@@ -43,9 +43,11 @@ public static class VerifyModeServices
 
     extension(IServiceCollection services)
     {
-        public IServiceCollection RemoveExternalHostedServices()
+        public IServiceCollection RemoveExternalHostedServices(VerifyMode verifyMode)
         {
-            var external = services.Where(x => x.ServiceType == typeof(IHostedService) && ExternalHostedServices.Contains(x.ImplementationType)).ToList();
+            var external = services.Where(x => x.ServiceType == typeof(IHostedService) && ExternalHostedServices.Contains(x.ImplementationType))
+                                   .Where(x => !verifyMode.MonitorsGameServers || x.ImplementationType != typeof(GameServerProcessManagerStartup))
+                                   .ToList();
             external.ForEach(x => services.Remove(x));
             return services;
         }
