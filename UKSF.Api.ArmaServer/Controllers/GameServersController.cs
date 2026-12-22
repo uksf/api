@@ -140,47 +140,6 @@ public partial class GameServersController(
         await processManager.StopServerAsync(gameServer);
     }
 
-    [HttpPost("{id}/kill")]
-    [Permissions(Permissions.Admin)]
-    public async Task KillServer(string id, [FromQuery] bool confirmDataLoss = false)
-    {
-        var gameServer = gameServersService.GetServer(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
-        if (!gameServer.Status.Launching &&
-            !gameServer.Status.Running &&
-            gameServer.Status.StopPhase == StopPhase.None &&
-            gameServer.HeadlessClients.Count == 0)
-        {
-            throw new BadRequestException("Server is not running. This shouldn't happen so please contact an admin");
-        }
-
-        if (gameServer.Status.StopPhase != StopPhase.None &&
-            !StopPhaseWatchdog.WaitingForAMissionThatNeverLoaded(gameServer.Status) &&
-            DateTime.UtcNow < gameServer.Status.KillAllowedAt)
-        {
-            throw new BadRequestException("Server is stopping normally. Kill becomes available if the shutdown takes longer than expected");
-        }
-
-        if (StopPhaseWatchdog.SaveNotYetStored(gameServer.Status) && !confirmDataLoss)
-        {
-            throw new BadRequestException("Killing now loses persistence data the API has not stored. Reload the page and confirm the kill");
-        }
-
-        logger.LogAudit($"Game server kill requested for '{gameServer.Name}' in stop phase {gameServer.Status.StopPhase}");
-        try
-        {
-            await processManager.KillServerAsync(gameServer, confirmDataLoss);
-        }
-        catch (BadRequestException)
-        {
-            throw;
-        }
-        catch (Exception exception)
-        {
-            logger.LogError(exception);
-            throw new BadRequestException("Failed to stop server. Contact an admin");
-        }
-    }
-
     [HttpGet("killall")]
     [Permissions(Permissions.Admin, Permissions.Superadmin)]
     public List<TrackedProcess> KillAllTargets() => processManager.KillAllTargets();
