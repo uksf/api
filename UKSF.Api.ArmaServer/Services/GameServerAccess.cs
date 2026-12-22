@@ -15,7 +15,9 @@ public static class GameServerAccess
 
     public static bool IsReservedName(string value)
     {
-        return string.Equals(value, "killall", StringComparison.OrdinalIgnoreCase) || string.Equals(value, "disabled", StringComparison.OrdinalIgnoreCase);
+        return string.Equals(value, "killall", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(value, "disabled", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(value, "stopall", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool ReadDisabledState(JsonElement body, out bool state)

@@ -56,7 +56,7 @@ public partial class GameServersController(
         return gameServersService.CheckServer(name.Trim(), string.IsNullOrEmpty(id) ? null : id) is not null;
     }
 
-    [HttpPost("check/{check}")]
+    [HttpPost("{check}")]
     [Authorize]
     public DomainGameServer CheckGameServers(string check, [FromBody] DomainGameServer gameServer = null)
     {
@@ -138,34 +138,6 @@ public partial class GameServersController(
 
         logger.LogAudit($"Game server stop requested for '{gameServer.Name}'");
         await processManager.StopServerAsync(gameServer);
-    }
-
-    [HttpPost("stopall")]
-    [Authorize]
-    public async Task<int> StopAllServers()
-    {
-        var stopped = 0;
-        foreach (var server in gameServersService.GetServers()
-                                                 .Where(server => server.Status != null &&
-                                                                  (server.Status.Launching || server.Status.Running) &&
-                                                                  server.Status.StopPhase == StopPhase.None
-                                                 ))
-        {
-            try
-            {
-                if (await processManager.StopGracefullyAsync(server))
-                {
-                    stopped++;
-                    logger.LogAudit($"Game server stopped '{server.Name}'");
-                }
-            }
-            catch (Exception exception)
-            {
-                logger.LogError($"Failed to stop game server '{server.Name}': {exception.Message}", exception);
-            }
-        }
-
-        return stopped;
     }
 
     [HttpPost("{id}/kill")]

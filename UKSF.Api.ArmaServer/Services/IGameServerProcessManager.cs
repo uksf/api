@@ -6,7 +6,7 @@ public interface IGameServerProcessManager
 {
     Task LaunchServerAsync(DomainGameServer server, string missionName, string launchedBy, int playerCount);
     Task StopServerAsync(DomainGameServer server);
-    Task<bool> StopGracefullyAsync(DomainGameServer server);
+    Task<string> TryStopServerAsync(DomainGameServer server);
     Task StopIfIdleAsync(string id);
     Task KillServerAsync(DomainGameServer server, bool confirmDataLoss = false);
     List<TrackedProcess> KillAllTargets();

@@ -14,26 +14,47 @@ public partial class GameServerProcessManager
         EnsureMonitorRunning();
     }
 
-    public async Task<bool> StopGracefullyAsync(DomainGameServer requested)
+    public async Task<string> TryStopServerAsync(DomainGameServer requested)
     {
-        var started = false;
-        var found = await WithCurrentServerAsync(
-            requested.Id,
-            async server =>
-            {
-                if (!server.Status.Running || !StopPhaseWatchdog.MissionLoaded(server.Status) || server.Status.StopPhase != StopPhase.None)
-                {
-                    logger.LogInfo($"Not stopping '{server.Name}': it is not eligible for graceful shutdown");
-                    return;
-                }
+        var serverLock = GetServerLock(requested.Id);
+        if (!await serverLock.WaitAsync(0))
+        {
+            return "server lock is held";
+        }
 
-                await BeginGracefulStopAsync(server);
-                started = true;
+        try
+        {
+            var current = gameServersContext.GetSingle(requested.Id);
+            if (current is null)
+            {
+                return "The server no longer exists. Reload the page";
             }
-        );
-        if (!found) logger.LogInfo($"Not stopping server '{requested.Id}': it no longer exists");
-        if (started) EnsureMonitorRunning();
-        return started;
+
+            if (ChangedProcesses(requested, current) is { } changed)
+            {
+                return changed;
+            }
+
+            await StopCurrentServerAsync(current);
+            EnsureMonitorRunning();
+            return null;
+        }
+        finally
+        {
+            serverLock.Release();
+        }
+    }
+
+    private static string ChangedProcesses(DomainGameServer requested, DomainGameServer current)
+    {
+        if (requested.ProcessId != current.ProcessId ||
+            requested.ServerProcess != current.ServerProcess ||
+            !requested.HeadlessClients.ToHashSet().SetEquals(current.HeadlessClients))
+        {
+            return $"The processes for '{current.Name}' changed. Reload the page and try again";
+        }
+
+        return null;
     }
 
     public async Task StopIfIdleAsync(string id)

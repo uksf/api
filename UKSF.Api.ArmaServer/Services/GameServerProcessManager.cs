@@ -46,11 +46,9 @@ public partial class GameServerProcessManager(
             requested.Id,
             current =>
             {
-                if (requested.ProcessId != current.ProcessId ||
-                    requested.ServerProcess != current.ServerProcess ||
-                    !requested.HeadlessClients.ToHashSet().SetEquals(current.HeadlessClients))
+                if (ChangedProcesses(requested, current) is { } changed)
                 {
-                    throw new BadRequestException($"The processes for '{current.Name}' changed. Reload the page and try again");
+                    throw new BadRequestException(changed);
                 }
 
                 return action(current);
