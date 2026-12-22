@@ -6,6 +6,9 @@ using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaMissions.Models;
 using UKSF.Api.ArmaServer.Controllers;
@@ -70,6 +73,9 @@ public class MissionAoIsolationTests
                 Ao = stored
             }
         );
+        BsonDocument saved = null;
+        _missions.Setup(x => x.Update("m1", It.IsAny<UpdateDefinition<DomainMission>>()))
+                 .Callback<string, UpdateDefinition<DomainMission>>((_, update) => saved = SetFields(update));
         CampaignMissionsController controller = new(
             _missions.Object,
             operations.Object,
@@ -95,7 +101,10 @@ public class MissionAoIsolationTests
         );
 
         _missions.Verify(x => x.Add(It.Is<DomainMission>(m => m.Title == "New" && m.Ao == null)), Times.Once);
-        _missions.Verify(x => x.Replace(It.Is<DomainMission>(m => m.Title == "Edited" && m.Ao == stored)), Times.Once);
+        saved["title"].AsString.Should().Be("Edited");
+        saved["ao"]["name"].AsString.Should().Be("Kept");
+        saved["ao"]["x"].ToDouble().Should().Be(1);
+        saved["ao"]["y"].ToDouble().Should().Be(2);
         _logger.Verify(x => x.LogWarning(It.Is<string>(s => s.Contains("mongo down"))), Times.Exactly(2));
     }
 
@@ -124,5 +133,11 @@ public class MissionAoIsolationTests
         result.MissionReports.Should().ContainSingle(x => x.Mission == "op.altis.pbo");
         client.Verify(x => x.ReceiveMissionsUpdate(It.IsAny<List<MissionFile>>()), Times.Once);
         _logger.Verify(x => x.LogWarning(It.Is<string>(s => s.Contains("mongo down"))), Times.Once);
+    }
+
+    private static BsonDocument SetFields(UpdateDefinition<DomainMission> update)
+    {
+        var registry = BsonSerializer.SerializerRegistry;
+        return update.Render(new RenderArgs<DomainMission>(registry.GetSerializer<DomainMission>(), registry)).AsBsonDocument["$set"].AsBsonDocument;
     }
 }
