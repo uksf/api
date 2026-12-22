@@ -43,19 +43,9 @@ public partial class GameServerEventHandler(
                         await processManager.HandleServerStatusAsync(gameServerEvent.ApiPort, gameServerEvent.Data, EnqueueTime(gameServerEvent.Data));
                     break;
                 case "shutdown_ending":
-                    if (!hasNoGameServerRow) await processManager.HandleStopEndingAsync(gameServerEvent.ApiPort, EnqueueTime(gameServerEvent.Data));
-                    break;
                 case "shutdown_saving":
-                    if (!hasNoGameServerRow) await processManager.HandleStopSavingAsync(gameServerEvent.ApiPort, EnqueueTime(gameServerEvent.Data));
-                    break;
                 case "shutdown_delivering":
-                    if (!hasNoGameServerRow) await processManager.HandleStopDeliveringAsync(gameServerEvent.ApiPort, EnqueueTime(gameServerEvent.Data));
-                    break;
-                case "shutdown_stopping":
-                    ReportUnstoredShutdownSave(gameServerEvent.ApiPort, gameServerEvent.Data);
-                    await RecordShutdownSaveAsync(gameServerEvent.ApiPort, gameServerEvent.Data);
-                    if (!hasNoGameServerRow) await processManager.HandleStopStoppingAsync(gameServerEvent.ApiPort, EnqueueTime(gameServerEvent.Data));
-                    break;
+                case "shutdown_stopping": await HandleLegacyShutdownAsync(gameServerEvent, hasNoGameServerRow); break;
                 case "lifecycle_goal":
                 case "lifecycle_phase":
                 case "lifecycle_producer":

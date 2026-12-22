@@ -96,7 +96,7 @@ public class GameServerEventHandlerMissionEndTests
         await Send(new Dictionary<string, object> { { "saveOutcome", "delivered" } }, "shutdown_stopping");
 
         _logger.Verify(x => x.LogError(It.IsAny<string>()), Times.Never);
-        _processManager.Verify(x => x.HandleStopStoppingAsync(2303), Times.Once);
+        _processManager.Verify(x => x.AdvanceStopPhaseAsync(2303, StopPhase.Stopping, "shutdown_stopping"), Times.Once);
     }
 
     [Fact]
@@ -136,6 +136,6 @@ public class GameServerEventHandlerMissionEndTests
     {
         await Send(new Dictionary<string, object>(), "shutdown_delivering");
 
-        _processManager.Verify(x => x.HandleStopDeliveringAsync(2303), Times.Once);
+        _processManager.Verify(x => x.AdvanceStopPhaseAsync(2303, StopPhase.Delivering, "shutdown_delivering"), Times.Once);
     }
 }

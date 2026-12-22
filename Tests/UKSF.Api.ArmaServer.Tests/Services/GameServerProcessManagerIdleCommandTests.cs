@@ -85,8 +85,8 @@ public class GameServerProcessManagerIdleCommandTests : GameServerProcessManager
         _servers.Add(server);
         await _sut.StopIfIdleAsync(server.Id);
         server.Status.StopPhase.Should().Be(StopPhase.None);
-        await _sut.HandleStopEndingAsync(server.ApiPort);
-        await _sut.HandleStopEndingAsync(server.ApiPort);
+        await _sut.AdvanceStopPhaseAsync(server.ApiPort, StopPhase.Ending, "shutdown_ending");
+        await _sut.AdvanceStopPhaseAsync(server.ApiPort, StopPhase.Ending, "shutdown_ending");
         server.Status.StopPhase.Should().Be(StopPhase.Ending);
         server.Status.StopPhaseEnteredAt.Should().NotBeNull();
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Once);

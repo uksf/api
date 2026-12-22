@@ -13,10 +13,7 @@ public interface IGameServerProcessManager
     List<TrackedProcess> KillAllTargets();
     Task<int> KillAllAsync(IReadOnlyCollection<TrackedProcess> confirmed, bool confirmDataLoss = false);
     int GetInstanceCount();
-    Task HandleStopEndingAsync(int apiPort, DateTime? enqueuedAt = null);
-    Task HandleStopSavingAsync(int apiPort, DateTime? enqueuedAt = null);
-    Task HandleStopDeliveringAsync(int apiPort, DateTime? enqueuedAt = null);
-    Task HandleStopStoppingAsync(int apiPort, DateTime? enqueuedAt = null);
+    Task AdvanceStopPhaseAsync(int apiPort, StopPhase phase, string eventName, DateTime? enqueuedAt = null);
     Task<bool> RecordMissionSessionAsync(int apiPort, string sessionId, bool started, DateTime? enqueuedAt, Func<Task> effects);
     Task HandleServerStatusAsync(int apiPort, Dictionary<string, object> data, DateTime? enqueuedAt = null);
     Task PushServerUpdateAsync(DomainGameServer server);

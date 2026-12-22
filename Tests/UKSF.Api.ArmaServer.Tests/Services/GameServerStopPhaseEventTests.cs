@@ -20,7 +20,7 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
 {
     [Fact]
-    public async Task HandleStopEndingAsync_SetsEndingArmedAndPushes()
+    public async Task AdvanceStopPhaseAsync_ToEnding_SetsEndingArmedAndPushes()
     {
         var server = new DomainGameServer
         {
@@ -34,7 +34,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        await _sut.HandleStopEndingAsync(2303);
+        await _sut.AdvanceStopPhaseAsync(2303, StopPhase.Ending, "shutdown_ending");
 
         server.Status.StopPhase.Should().Be(StopPhase.Ending);
         server.Status.StopPhaseEnteredAt.Should().NotBeNull();
@@ -48,7 +48,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
     }
 
     [Fact]
-    public async Task HandleStopEndingAsync_PreservesExistingStopRequestedAt()
+    public async Task AdvanceStopPhaseAsync_ToEnding_PreservesExistingStopRequestedAt()
     {
         var requested = DateTime.UtcNow.AddSeconds(-3);
         var server = new DomainGameServer
@@ -61,7 +61,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        await _sut.HandleStopEndingAsync(2303);
+        await _sut.AdvanceStopPhaseAsync(2303, StopPhase.Ending, "shutdown_ending");
 
         server.Status.StopRequestedAt.Should().Be(requested);
         server.Status.StopPhaseEnteredAt.Should().NotBeNull();
@@ -86,7 +86,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        await _sut.HandleStopEndingAsync(2303);
+        await _sut.AdvanceStopPhaseAsync(2303, StopPhase.Ending, "shutdown_ending");
 
         server.Status.StopPhase.Should().Be(StopPhase.Saving);
         server.Status.StopPhaseEnteredAt.Should().Be(enteredAt);
@@ -95,7 +95,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
     }
 
     [Fact]
-    public async Task HandleStopSavingAsync_SetsSavingArmedWithoutClearingState()
+    public async Task AdvanceStopPhaseAsync_ToSaving_SetsSavingArmedWithoutClearingState()
     {
         var server = new DomainGameServer
         {
@@ -113,7 +113,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        await _sut.HandleStopSavingAsync(2303);
+        await _sut.AdvanceStopPhaseAsync(2303, StopPhase.Saving, "shutdown_saving");
 
         server.Status.StopPhase.Should().Be(StopPhase.Saving);
         server.Status.StopPhaseEnteredAt.Should().NotBeNull();
@@ -124,7 +124,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
     }
 
     [Fact]
-    public async Task HandleStopStoppingAsync_SetsStoppingArmedWithoutClearingState()
+    public async Task AdvanceStopPhaseAsync_ToStopping_SetsStoppingArmedWithoutClearingState()
     {
         var server = new DomainGameServer
         {
@@ -142,7 +142,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        await _sut.HandleStopStoppingAsync(2303);
+        await _sut.AdvanceStopPhaseAsync(2303, StopPhase.Stopping, "shutdown_stopping");
 
         server.Status.StopPhase.Should().Be(StopPhase.Stopping);
         server.Status.StopPhaseEnteredAt.Should().NotBeNull();
@@ -154,18 +154,18 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
     }
 
     [Fact]
-    public async Task HandleStopStoppingAsync_WhenNoMatchingServer_LogsWarning()
+    public async Task AdvanceStopPhaseAsync_ToStopping_WhenNoMatchingServer_LogsWarning()
     {
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns((DomainGameServer)null);
 
-        await _sut.HandleStopStoppingAsync(9999);
+        await _sut.AdvanceStopPhaseAsync(9999, StopPhase.Stopping, "shutdown_stopping");
 
         _mockLogger.Verify(x => x.LogWarning(It.Is<string>(s => s.Contains("9999"))), Times.Once);
         _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
     }
 
     [Fact]
-    public async Task HandleStopDeliveringAsync_AdvancesFromSaving()
+    public async Task AdvanceStopPhaseAsync_ToDelivering_AdvancesFromSaving()
     {
         var server = new DomainGameServer
         {
@@ -177,14 +177,14 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        await _sut.HandleStopDeliveringAsync(2303);
+        await _sut.AdvanceStopPhaseAsync(2303, StopPhase.Delivering, "shutdown_delivering");
 
         server.Status.StopPhase.Should().Be(StopPhase.Delivering);
         _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
     }
 
     [Fact]
-    public async Task HandleStopDeliveringAsync_ArrivingAfterStopping_DoesNotRegress()
+    public async Task AdvanceStopPhaseAsync_ToDelivering_ArrivingAfterStopping_DoesNotRegress()
     {
         var enteredAt = DateTime.UtcNow.AddSeconds(-2);
         var server = new DomainGameServer
@@ -197,7 +197,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        await _sut.HandleStopDeliveringAsync(2303);
+        await _sut.AdvanceStopPhaseAsync(2303, StopPhase.Delivering, "shutdown_delivering");
 
         server.Status.StopPhase.Should().Be(StopPhase.Stopping);
         server.Status.StopPhaseEnteredAt.Should().Be(enteredAt);
@@ -205,7 +205,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
     }
 
     [Fact]
-    public async Task HandleStopStoppingAsync_AfterDelivering_Advances()
+    public async Task AdvanceStopPhaseAsync_ToStopping_AfterDelivering_Advances()
     {
         var server = new DomainGameServer
         {
@@ -217,7 +217,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        await _sut.HandleStopStoppingAsync(2303);
+        await _sut.AdvanceStopPhaseAsync(2303, StopPhase.Stopping, "shutdown_stopping");
 
         server.Status.StopPhase.Should().Be(StopPhase.Stopping);
         _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);

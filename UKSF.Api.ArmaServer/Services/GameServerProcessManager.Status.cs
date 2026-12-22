@@ -5,19 +5,7 @@ namespace UKSF.Api.ArmaServer.Services;
 
 public partial class GameServerProcessManager
 {
-    public Task HandleStopEndingAsync(int apiPort, DateTime? enqueuedAt = null) =>
-        AdvanceStopPhaseAsync(apiPort, StopPhase.Ending, "shutdown_ending", enqueuedAt);
-
-    public Task HandleStopSavingAsync(int apiPort, DateTime? enqueuedAt = null) =>
-        AdvanceStopPhaseAsync(apiPort, StopPhase.Saving, "shutdown_saving", enqueuedAt);
-
-    public Task HandleStopDeliveringAsync(int apiPort, DateTime? enqueuedAt = null) =>
-        AdvanceStopPhaseAsync(apiPort, StopPhase.Delivering, "shutdown_delivering", enqueuedAt);
-
-    public Task HandleStopStoppingAsync(int apiPort, DateTime? enqueuedAt = null) =>
-        AdvanceStopPhaseAsync(apiPort, StopPhase.Stopping, "shutdown_stopping", enqueuedAt);
-
-    private Task AdvanceStopPhaseAsync(int apiPort, StopPhase phase, string eventName, DateTime? enqueuedAt) =>
+    public Task AdvanceStopPhaseAsync(int apiPort, StopPhase phase, string eventName, DateTime? enqueuedAt = null) =>
         WithCurrentServerAsync(
             apiPort,
             eventName,

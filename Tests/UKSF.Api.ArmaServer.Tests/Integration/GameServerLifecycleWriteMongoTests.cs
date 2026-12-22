@@ -84,7 +84,7 @@ public sealed class GameServerLifecycleWriteMongoTests : GameServerMongoHarness
         );
         var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
 
-        await manager.HandleStopSavingAsync(2502);
+        await manager.AdvanceStopPhaseAsync(2502, StopPhase.Saving, "shutdown_saving");
 
         var stored = await StoredRow(server.Id);
         stored.Name.Should().Be("Renamed");

@@ -33,13 +33,7 @@ public class GameServerProcessManagerStopPhaseRepeatTests : GameServerProcessMan
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
         _mockContext.Setup(x => x.GetSingle("s1")).Returns(server);
 
-        await (phase switch
-        {
-            StopPhase.Ending     => _sut.HandleStopEndingAsync(2303),
-            StopPhase.Saving     => _sut.HandleStopSavingAsync(2303),
-            StopPhase.Delivering => _sut.HandleStopDeliveringAsync(2303),
-            _                    => _sut.HandleStopStoppingAsync(2303)
-        });
+        await _sut.AdvanceStopPhaseAsync(2303, phase, "lifecycle_phase");
 
         server.Status.StopPhase.Should().Be(phase);
         server.Status.StopPhaseEnteredAt.Should().Be(enteredAt);

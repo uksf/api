@@ -5,9 +5,8 @@ namespace UKSF.Api.ArmaServer.Services;
 
 public partial class GameServerEventHandler
 {
-    private void ReportUnstoredShutdownSave(int apiPort, Dictionary<string, object> data)
+    private void ReportUnstoredShutdownSave(int apiPort, string outcome)
     {
-        var outcome = data.GetValueOrDefault("saveOutcome")?.ToString();
         if (outcome is not null && outcome != "delivered")
         {
             logger.LogError($"Server on API port {apiPort} shut down without its save stored by the API: {outcome}");
@@ -29,9 +28,6 @@ public partial class GameServerEventHandler
             logger.LogWarning($"Persistence save for key {data.GetValueOrDefault("key")} is partial: the server hit its capture cap");
         }
     }
-
-    private Task RecordShutdownSaveAsync(int apiPort, Dictionary<string, object> data) =>
-        RecordSaveReportAsync(apiPort, "shutdown_stopping", data.GetValueOrDefault("saveOutcome")?.ToString());
 
     private async Task RecordMissionEndSaveAsync(int apiPort, Dictionary<string, object> data)
     {

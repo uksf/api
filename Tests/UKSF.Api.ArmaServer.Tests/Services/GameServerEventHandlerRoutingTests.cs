@@ -43,16 +43,28 @@ public class GameServerEventHandlerRoutingTests
     [Theory]
     [InlineData("server_status", SyntheticApiPorts.GameDataExport, "HandleServerStatusAsync")]
     [InlineData("server_status", SyntheticApiPorts.DevRun, "HandleServerStatusAsync")]
-    [InlineData("shutdown_ending", SyntheticApiPorts.GameDataExport, "HandleStopEndingAsync")]
-    [InlineData("shutdown_saving", SyntheticApiPorts.DevRun, "HandleStopSavingAsync")]
-    [InlineData("shutdown_delivering", SyntheticApiPorts.GameDataExport, "HandleStopDeliveringAsync")]
-    [InlineData("shutdown_stopping", SyntheticApiPorts.GameDataExport, "HandleStopStoppingAsync")]
     public async Task EventFromAnOrdinaryAndASyntheticApiPort_RoutesOnlyTheOrdinaryOne(string type, int syntheticPort, string handler)
     {
         await _sut.HandleEventAsync(Event(type, syntheticPort));
         await _sut.HandleEventAsync(Event(type, 2303));
 
         _mockProcessManager.Invocations.Select(call => (call.Method.Name, call.Arguments[0])).Should().Equal((handler, 2303));
+        _mockLogger.Verify(x => x.LogWarning(It.IsAny<string>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData("shutdown_ending", SyntheticApiPorts.GameDataExport, StopPhase.Ending)]
+    [InlineData("shutdown_saving", SyntheticApiPorts.DevRun, StopPhase.Saving)]
+    [InlineData("shutdown_delivering", SyntheticApiPorts.GameDataExport, StopPhase.Delivering)]
+    [InlineData("shutdown_stopping", SyntheticApiPorts.GameDataExport, StopPhase.Stopping)]
+    public async Task ShutdownEvent_AdvancesOnlyTheOrdinaryServerToItsPhase(string type, int syntheticPort, StopPhase phase)
+    {
+        await _sut.HandleEventAsync(Event(type, syntheticPort));
+        await _sut.HandleEventAsync(Event(type, 2303));
+
+        _mockProcessManager.Invocations.Select(call => (call.Method.Name, call.Arguments[0], call.Arguments[1], call.Arguments[2]))
+                           .Should()
+                           .Equal(("AdvanceStopPhaseAsync", 2303, phase, type));
         _mockLogger.Verify(x => x.LogWarning(It.IsAny<string>()), Times.Never);
     }
 

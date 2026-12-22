@@ -211,7 +211,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
 
-        await _sut.HandleStopSavingAsync(2303, _processStart.AddMinutes(-1));
+        await _sut.AdvanceStopPhaseAsync(2303, StopPhase.Saving, "shutdown_saving", _processStart.AddMinutes(-1));
 
         server.Status.StopPhase.Should().Be(StopPhase.None);
     }

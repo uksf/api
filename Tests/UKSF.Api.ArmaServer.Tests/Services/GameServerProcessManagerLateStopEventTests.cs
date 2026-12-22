@@ -11,7 +11,7 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public class GameServerProcessManagerLateStopEventTests : GameServerProcessManagerTestBase
 {
     [Fact]
-    public async Task HandleStopStoppingAsync_AfterTheExitedRowWasReset_LeavesItReset()
+    public async Task AdvanceStopPhaseAsync_AfterTheExitedRowWasReset_LeavesItReset()
     {
         var server = new DomainGameServer
         {
@@ -38,7 +38,7 @@ public class GameServerProcessManagerLateStopEventTests : GameServerProcessManag
         server.Status.StopPhase.Should().Be(StopPhase.None);
         server.Status.Running.Should().BeFalse();
 
-        await _sut.HandleStopStoppingAsync(2303);
+        await _sut.AdvanceStopPhaseAsync(2303, StopPhase.Stopping, "shutdown_stopping");
 
         server.ProcessId.Should().BeNull();
         server.Status.StopPhase.Should().Be(StopPhase.None);

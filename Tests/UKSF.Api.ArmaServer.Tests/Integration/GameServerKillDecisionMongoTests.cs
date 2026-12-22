@@ -111,7 +111,7 @@ public sealed class GameServerKillDecisionMongoTests : GameServerMongoHarness
         await cleanup.Run();
         var pending = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         pending.Status.StopPhase.Should().Be(StopPhase.None);
-        await manager.HandleStopEndingAsync(server.ApiPort);
+        await manager.AdvanceStopPhaseAsync(server.ApiPort, StopPhase.Ending, "shutdown_ending");
 
         var stored = await Stored.Find(x => x.Id == server.Id).SingleAsync();
         stored.Status.StopPhase.Should().Be(StopPhase.Ending);

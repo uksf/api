@@ -154,7 +154,8 @@ public class GameServerEventHandlerSessionTests
                               )
                        )
                        .ThrowsAsync(new TimeoutException("mongo"));
-        _processManager.Setup(x => x.HandleStopSavingAsync(It.IsAny<int>(), It.IsAny<DateTime?>())).ThrowsAsync(new TimeoutException("mongo"));
+        _processManager.Setup(x => x.AdvanceStopPhaseAsync(It.IsAny<int>(), StopPhase.Saving, "shutdown_saving", It.IsAny<DateTime?>()))
+                       .ThrowsAsync(new TimeoutException("mongo"));
 
         var act = () => Send(type, "old");
 
