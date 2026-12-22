@@ -51,6 +51,11 @@ public class CampaignsController(
     [Permissions(Permissions.Command)]
     public async Task Put([FromBody] DomainCampaign campaign)
     {
+        if (campaignsContext.GetSingle(campaign.Id) is null)
+        {
+            throw new NotFoundException("Campaign not found");
+        }
+
         await campaignsContext.Replace(campaign);
         logger.LogAudit($"Campaign updated '{campaign.Name}'");
     }

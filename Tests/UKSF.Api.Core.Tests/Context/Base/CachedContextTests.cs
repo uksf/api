@@ -111,6 +111,7 @@ public class CachedContextTests
         _testCachedContext.Get().Should().HaveCount(1);
 
         var updatedItem = new DomainTestModel { Id = item.Id, Name = "Updated" };
+        _mockDataCollection.Setup(x => x.GetSingle(item.Id)).Returns(updatedItem);
         await _testCachedContext.Replace(updatedItem);
 
         _testCachedContext.Get().Should().HaveCount(1);

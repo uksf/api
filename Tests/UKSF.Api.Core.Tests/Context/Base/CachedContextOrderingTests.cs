@@ -105,6 +105,7 @@ public class CachedContextOrderingTests
         _testOrderedContext.Get().Select(x => x.Name).Should().ContainInOrder("A", "B", "C");
 
         var replacedItem = new DomainTestModel { Id = itemA.Id, Name = "Z" };
+        _mockDataCollection.Setup(x => x.GetSingle(itemA.Id)).Returns(replacedItem);
         await _testOrderedContext.Replace(replacedItem);
 
         _testOrderedContext.Get().Select(x => x.Name).Should().ContainInOrder("B", "C", "Z");
