@@ -43,6 +43,33 @@ public class TelemetryKillFixTests
         result.Players["P2"].KillsByWeapon.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(693, "ace_hellfire_launcher_drone")]
+    [InlineData(906, "arifle_MX_F")]
+    public void A_client_impact_stamped_just_after_the_server_death_names_the_weapon(int impactMs, string weapon)
+    {
+        var server = new SegmentWriter("run", 1).At(0)
+                                                .Identity("2:222", "O_MBT_02_cannon_F", "EAST")
+                                                .Class("O_MBT_02_cannon_F", "CfgVehicles", "1200")
+                                                .Identity("2:214", "uksf_air_reaper_raf", "WEST")
+                                                .At(14, 655)
+                                                .Row(4, "2:222", "2:214", "2:200", "", "");
+        var client = new SegmentWriter("run", 3).At(0)
+                                                .Identity("2:200", "B_Soldier_F", "WEST", "Alpha", "P1")
+                                                .At(5)
+                                                .Shot("2:200", 1, "arifle_MX_F", "30Rnd_65x39_caseless_mag", "B_65x39_Caseless", Origin)
+                                                .Hit(1, "2:222", Target)
+                                                .At(14, 646)
+                                                .Shot("2:200", 2, "ace_hellfire_launcher_drone", "PylonRack_2Rnd", "ACE_Hellfire_AGM114K_drone", Origin)
+                                                .At(14, impactMs)
+                                                .Hit(2, "2:222", Target);
+
+        var result = TelemetryStatistics.Build([server.Rows().Concat(client.Rows())]);
+
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 1 });
+        result.Players["P1"].KillsByWeapon.Keys.Should().Equal(weapon);
+    }
+
     [Fact]
     public void A_client_identity_credits_a_server_death()
     {

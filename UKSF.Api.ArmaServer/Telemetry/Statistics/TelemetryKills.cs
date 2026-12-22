@@ -3,10 +3,11 @@ namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 internal sealed class TelemetryKills
 {
     private const long UavKillWindow = 5_000;
+    private const long LateImpactWindow = 250;
 
     private readonly TelemetryStatistics _statistics;
     private readonly Dictionary<string, LastHit> _lastHits = [];
-    private readonly Dictionary<(string Victim, long Time), List<TelemetryRow>> _hitsByVictimAndTime = [];
+    private readonly Dictionary<string, List<TelemetryRow>> _hitsByVictim = [];
 
     public TelemetryKills(TelemetryStatistics statistics) => _statistics = statistics;
 
@@ -17,8 +18,8 @@ internal sealed class TelemetryKills
         foreach (var row in Run.Rows)
         {
             if (row.Kind is not (2 or 3)) continue;
-            var key = (row.Id(1), row.Time);
-            if (!_hitsByVictimAndTime.TryGetValue(key, out var list)) _hitsByVictimAndTime[key] = list = [];
+            var victim = row.Id(1);
+            if (!_hitsByVictim.TryGetValue(victim, out var list)) _hitsByVictim[victim] = list = [];
             list.Add(row);
         }
 
@@ -47,7 +48,8 @@ internal sealed class TelemetryKills
         if (targetType == "vehicle") _statistics.Mission.VehiclesDestroyed++;
         else if (targetType == "infantry") TelemetryStatistics.Casualties(_statistics.Mission, target?.Side).Killed++;
 
-        var launch = LaunchHit(death);
+        var lateHits = LateHits(death);
+        var launch = LaunchHit(death, lateHits);
         var (uid, indirect) = Killer(death, instigator.Length > 0 ? instigator : killer, launch);
         if (_statistics.Player(uid) is not { } stats) return;
         if (indirect) stats.Kills.Indirect++;
@@ -58,7 +60,7 @@ internal sealed class TelemetryKills
         var targetClass = TelemetryStatistics.Key(target?.Class);
         bucket.Types[targetClass] = bucket.Types.GetValueOrDefault(targetClass) + 1;
 
-        var hit = launch?.Uid == uid ? launch : _lastHits.GetValueOrDefault(victim);
+        var hit = launch?.Uid == uid ? launch : lateHits.Find(x => x.Uid == uid) ?? _lastHits.GetValueOrDefault(victim);
         if (hit is null || hit.Uid != uid) return;
         var weapon = TelemetryStatistics.Key(hit.Shot.Weapon);
         var ammo = TelemetryStatistics.Key(hit.Shot.Ammo);
@@ -81,25 +83,26 @@ internal sealed class TelemetryKills
         return ace.Length > 0 && Credit(ace, death) is { } indirectUid ? (indirectUid, true) : (null, false);
     }
 
-    private LastHit LaunchHit(TelemetryRow death)
+    private LastHit LaunchHit(TelemetryRow death, List<LastHit> lateHits)
     {
-        LastHit found = _lastHits.TryGetValue(death.Id(0), out var prior) && Accepts(death, prior) ? prior : null;
-        if (!_hitsByVictimAndTime.TryGetValue((death.Id(0), death.Time), out var hits)) return found;
-        foreach (var row in hits)
-        {
-            if (row.Order <= death.Order || row.Producer == death.Producer) continue;
-            if (Impact(row) is { } hit && Accepts(death, hit)) found = hit;
-        }
+        if (lateHits.Find(x => Accepts(death, x)) is { } late) return late;
+        return _lastHits.TryGetValue(death.Id(0), out var prior) && Accepts(death, prior) ? prior : null;
+    }
 
-        return found;
+    private List<LastHit> LateHits(TelemetryRow death)
+    {
+        if (!_hitsByVictim.TryGetValue(death.Id(0), out var hits)) return [];
+        return hits.Where(row => row.Producer != death.Producer && FollowsClosely(row, death)).Select(Impact).OfType<LastHit>().ToList();
+    }
+
+    private static bool FollowsClosely(TelemetryRow hit, TelemetryRow death)
+    {
+        var delay = hit.Time - death.Time;
+        return delay == 0 ? hit.Order > death.Order : delay > 0 && delay <= LateImpactWindow + hit.Rtt + death.Rtt;
     }
 
     private bool Accepts(TelemetryRow death, LastHit hit) =>
-        hit.Shot.Uav.Length > 0 &&
-        hit.Shot.Controller.Length > 0 &&
-        hit.Time <= death.Time &&
-        death.Time - hit.Time < UavKillWindow &&
-        UavEvidence(death, hit.Shot.Uav);
+        hit.Shot.Uav.Length > 0 && hit.Shot.Controller.Length > 0 && death.Time - hit.Time < UavKillWindow && UavEvidence(death, hit.Shot.Uav);
 
     private bool UavEvidence(TelemetryRow death, string uav)
     {
