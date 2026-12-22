@@ -1,6 +1,9 @@
 using System.Linq;
 using FluentAssertions;
+using MongoDB.Bson;
+using MongoDB.Bson.Serialization;
 using UKSF.Api.Core.Exceptions;
+using UKSF.Api.Models.Domain;
 using UKSF.Api.Models.Request;
 using UKSF.Api.Services;
 using Xunit;
@@ -87,6 +90,7 @@ public class FeedbackCaptureRulesTests
     [Theory]
     [InlineData("failed Bearer secret-token", "failed Bearer [redacted]")]
     [InlineData("failed eyJabcdefghij", "failed [redacted]")]
+    [InlineData("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.SflKxwRJ", "[redacted]")]
     [InlineData("failed Bearer secret-token eyJabcdefghij", "failed Bearer [redacted] [redacted]")]
     public void Redacts_tokens_from_console_errors_and_api_error_paths(string raw, string stored)
     {
@@ -117,6 +121,28 @@ public class FeedbackCaptureRulesTests
     }
 
     [Fact]
+    public void A_console_error_cut_inside_an_emoji_loses_the_whole_emoji_and_can_be_stored()
+    {
+        var request = Request();
+        request.ConsoleErrors = ["Bearer a " + new string('x', 281) + "\U0001F600"];
+
+        var stored = StoreAndLoad(FeedbackCaptureRules.Parse(request, "account"));
+
+        stored.ConsoleErrors.Should().Equal("Bearer [redacted] " + new string('x', 281));
+    }
+
+    [Fact]
+    public void An_api_error_path_cut_inside_an_emoji_loses_the_whole_emoji_and_can_be_stored()
+    {
+        var request = Request();
+        request.ApiErrors[0].Path = "Bearer a " + new string('x', 281) + "\U0001F600";
+
+        var stored = StoreAndLoad(FeedbackCaptureRules.Parse(request, "account"));
+
+        stored.ApiErrors.Select(x => x.Path).Should().Equal("Bearer [redacted] " + new string('x', 281));
+    }
+
+    [Fact]
     public void Redaction_that_shrinks_an_over_long_value_does_not_make_it_valid()
     {
         var raw = "eyJ" + new string('a', 298);
@@ -136,6 +162,11 @@ public class FeedbackCaptureRulesTests
         request.ApiErrors[0].Path = "/auth?token=secret";
 
         FeedbackCaptureRules.Parse(request, "account").ApiErrors[0].Path.Should().Be("/auth");
+    }
+
+    private static DomainFeedbackCapture StoreAndLoad(DomainFeedbackCapture capture)
+    {
+        return BsonSerializer.Deserialize<DomainFeedbackCapture>(capture.ToBson());
     }
 
     private static void Reject(CreateFeedbackCaptureRequest request, string message)

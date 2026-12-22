@@ -7,7 +7,10 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Metadata;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using MongoDB.Bson;
@@ -16,6 +19,7 @@ using Moq;
 using UKSF.Api.Context;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Filters;
 using UKSF.Api.Models.Domain;
 using UKSF.Api.Services;
 using Xunit;
@@ -40,6 +44,7 @@ public sealed class FeedbackCapturesHttpTests : IAsyncLifetime
                         .Returns(new DomainVariableItem { Key = "FEEDBACK_CAPTURE_ACCOUNT_IDS", Item = _listed });
                 services.AddSingleton<IFeedbackCaptureContext, FeedbackCaptureContext>();
                 services.AddTransient<IFeedbackCaptureService, FeedbackCaptureService>();
+                services.AddHostedService<FeedbackCaptureIndexes>();
             }
         );
         await Captures.InsertManyAsync([Capture(OlderId, 1, 1), Capture(NewerId, 2, 2)]);
@@ -73,6 +78,18 @@ public sealed class FeedbackCapturesHttpTests : IAsyncLifetime
     }
 
     [Fact]
+    public void Only_the_allowed_route_lacks_the_access_filter()
+    {
+        var unguarded = _host.Services.GetRequiredService<EndpointDataSource>()
+                             .Endpoints.OfType<RouteEndpoint>()
+                             .Where(x => x.RoutePattern.RawText!.TrimStart('/').StartsWith("feedback-captures", StringComparison.OrdinalIgnoreCase))
+                             .Where(x => !HasAccessFilter(x))
+                             .Select(x => x.RoutePattern.RawText);
+
+        unguarded.Should().Equal("feedback-captures/allowed");
+    }
+
+    [Fact]
     public async Task Allowed_answers_about_the_real_account_and_needs_a_session()
     {
         (await _host.As(_listed).GetStringAsync("/feedback-captures/allowed")).Should().Be("{\"allowed\":true}");
@@ -90,7 +107,15 @@ public sealed class FeedbackCapturesHttpTests : IAsyncLifetime
         list.EnumerateArray().Select(x => x.GetProperty("id").GetString()).Should().Equal(NewerId, OlderId);
         list.EnumerateArray().Select(x => x.GetProperty("pinCount").GetInt32()).Should().Equal(2, 1);
         var stages = _host.LastCommand("aggregate", "feedbackCaptures")["pipeline"].AsBsonArray.Select(x => x.ToJson());
-        stages.Should().Equal("{ \"$project\" : { \"screenshot\" : 0 } }", "{ \"$sort\" : { \"createdAt\" : -1 } }");
+        stages.Should().Equal("{ \"$sort\" : { \"createdAt\" : -1 } }", "{ \"$limit\" : 200 }", "{ \"$project\" : { \"screenshot\" : 0 } }");
+    }
+
+    [Fact]
+    public async Task Startup_indexes_captures_newest_first()
+    {
+        var indexes = await (await Captures.Indexes.ListAsync()).ToListAsync();
+
+        indexes.Select(x => x["key"].ToJson()).Should().Equal("{ \"_id\" : 1 }", "{ \"createdAt\" : -1 }");
     }
 
     [Fact]
@@ -197,7 +222,7 @@ public sealed class FeedbackCapturesHttpTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Create_accepts_at_most_eight_million_body_bytes()
+    public void Create_declares_an_eight_million_byte_body_limit()
     {
         var endpoint = _host.Services.GetRequiredService<EndpointDataSource>()
                             .Endpoints.OfType<RouteEndpoint>()
@@ -206,6 +231,12 @@ public sealed class FeedbackCapturesHttpTests : IAsyncLifetime
                             );
 
         endpoint.Metadata.GetMetadata<IRequestSizeLimitMetadata>()!.MaxRequestBodySize.Should().Be(8_000_000);
+    }
+
+    private static bool HasAccessFilter(Endpoint endpoint)
+    {
+        var filters = endpoint.Metadata.GetMetadata<ControllerActionDescriptor>()?.FilterDescriptors ?? [];
+        return filters.Any(x => x.Filter is TypeFilterAttribute filter && filter.ImplementationType == typeof(FeedbackCaptureAccessFilter));
     }
 
     private static async Task<HttpStatusCode> SendUnreadableBody(HttpClient client, string method, string path)

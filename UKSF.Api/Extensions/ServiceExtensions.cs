@@ -95,6 +95,7 @@ public static class ServiceExtensions
                            .AddTransient<IBoardService, BoardService>()
                            .AddTransient<IApplicationFunnelService, ApplicationFunnelService>()
                            .AddTransient<IFeedbackCaptureService, FeedbackCaptureService>()
+                           .AddHostedService<FeedbackCaptureIndexes>()
                            .AddTransient<ITrainingCategoriesService, TrainingCategoriesService>()
                            .AddHostedService<TrainingCategoryIndexes>()
                            .AddScoped<IDocumentFolderService, DocumentFolderService>()

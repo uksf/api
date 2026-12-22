@@ -33,7 +33,7 @@ public class FeedbackCaptureServiceTests
     }
 
     [Fact]
-    public void Allowed_uses_the_real_account()
+    public void Allowed_is_true_for_a_listed_account()
     {
         _subject.Allowed().Should().BeTrue();
     }

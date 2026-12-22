@@ -3,6 +3,7 @@ namespace UKSF.Api.Services;
 public static class FeedbackCaptureLimits
 {
     public const string AccountIdsVariable = "FEEDBACK_CAPTURE_ACCOUNT_IDS";
+    public const int ListMax = 200;
     public const int ScreenshotMaxBytes = 4_000_000;
     public const int PinsMax = 20;
     public const int CommentMax = 2_000;

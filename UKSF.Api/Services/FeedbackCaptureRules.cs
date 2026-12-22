@@ -99,7 +99,7 @@ public static class FeedbackCaptureRules
             throw new BadRequestException("viewport is required");
         }
 
-        if (viewport.DevicePixelRatio is < 0.5 or > 8 || double.IsNaN(viewport.DevicePixelRatio) || double.IsInfinity(viewport.DevicePixelRatio))
+        if (viewport.DevicePixelRatio is < 0.5 or > 8 || double.IsNaN(viewport.DevicePixelRatio))
         {
             throw new BadRequestException("viewport.devicePixelRatio is invalid");
         }
@@ -187,7 +187,7 @@ public static class FeedbackCaptureRules
 
     private static void RequireBox(double value, string field)
     {
-        if (double.IsNaN(value) || double.IsInfinity(value) || Math.Abs(value) > FeedbackCaptureLimits.BoxLimit)
+        if (double.IsNaN(value) || Math.Abs(value) > FeedbackCaptureLimits.BoxLimit)
         {
             throw new BadRequestException($"{field} is invalid");
         }
