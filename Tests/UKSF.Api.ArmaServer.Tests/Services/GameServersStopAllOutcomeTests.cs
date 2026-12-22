@@ -11,7 +11,7 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public class GameServersStopAllOutcomeTests : GameServersStopAllTestBase
 {
-    private readonly DomainGameServer _stored = Main();
+    private readonly DomainGameServer _stored = MainServer();
 
     public GameServersStopAllOutcomeTests()
     {
@@ -83,7 +83,7 @@ public class GameServersStopAllOutcomeTests : GameServersStopAllTestBase
         var release = new TaskCompletionSource();
         var holder = HoldMainLock(release.Task);
 
-        var stopAll = StopAll(Main());
+        var stopAll = StopAll(MainServer());
         await Task.WhenAny(stopAll, Task.Delay(TimeSpan.FromMilliseconds(200)));
         release.SetResult();
         var result = await stopAll;
@@ -103,7 +103,7 @@ public class GameServersStopAllOutcomeTests : GameServersStopAllTestBase
         var release = new TaskCompletionSource();
         var holder = HoldMainLock(release.Task);
 
-        var result = await StopAll(Main(), Server("s2", "Next", 2313, nextProcess)).WaitAsync(TimeSpan.FromSeconds(30));
+        var result = await StopAll(MainServer(), Server("s2", "Next", 2313, nextProcess)).WaitAsync(TimeSpan.FromSeconds(30));
         release.SetResult();
         await holder;
 

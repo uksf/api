@@ -10,7 +10,7 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
 {
-    private readonly DomainGameServer _stored = Main();
+    private readonly DomainGameServer _stored = MainServer();
 
     public GameServersStopAllEligibilityTests()
     {
@@ -44,7 +44,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
     public async Task AMissionThatLoadedAfterTheSnapshotIsStopped()
     {
         TestProcess.Sight(MainProcess);
-        var snapshot = Main();
+        var snapshot = MainServer();
         snapshot.Status.CurrentMissionSessionId = null;
 
         await IsStoppedFrom(snapshot);
@@ -54,7 +54,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
     public async Task ALaunchThatFinishedAfterTheSnapshotIsStopped()
     {
         TestProcess.Sight(MainProcess);
-        var snapshot = Main();
+        var snapshot = MainServer();
         snapshot.Status = new GameServerStatus { Launching = true };
 
         await IsStoppedFrom(snapshot);
@@ -64,7 +64,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
     public async Task AHeadlessClientPrunedAfterTheSnapshotDoesNotRefuseTheServer()
     {
         TestProcess.Sight(MainProcess);
-        var snapshot = Main();
+        var snapshot = MainServer();
         snapshot.HeadlessClients = [new TrackedProcess(5001, HeadlessClientStart)];
 
         await IsStoppedFrom(snapshot);
@@ -74,7 +74,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
     public async Task AProcessIdThatChangedAfterTheSnapshotDoesNotRefuseTheServer()
     {
         TestProcess.Sight(MainProcess);
-        var snapshot = Main();
+        var snapshot = MainServer();
         snapshot.ProcessId = 4001;
 
         await IsStoppedFrom(snapshot);
@@ -84,7 +84,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
     public async Task ATrackedProcessThatChangedAfterTheSnapshotDoesNotRefuseTheServer()
     {
         TestProcess.Sight(MainProcess);
-        var snapshot = Main();
+        var snapshot = MainServer();
         snapshot.ProcessStartedAt = HeadlessClientStart.AddMinutes(-10);
 
         await IsStoppedFrom(snapshot);
@@ -95,7 +95,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
     {
         _stored.Status = new GameServerStatus();
 
-        var result = await StopAll(Main());
+        var result = await StopAll(MainServer());
 
         result.Stopped.Should().BeEmpty();
         result.NotStopped.Should().BeEmpty();

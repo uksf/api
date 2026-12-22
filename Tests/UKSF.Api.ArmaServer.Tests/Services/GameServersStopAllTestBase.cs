@@ -28,7 +28,7 @@ public abstract class GameServersStopAllTestBase : GameServerProcessManagerTestB
         _mockHttpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(new RecordingHandler(this)));
     }
 
-    protected static DomainGameServer Main() => Server("s1", "Main", 2303, MainProcess);
+    protected static DomainGameServer MainServer() => Server("s1", "Main", 2303, MainProcess);
 
     protected static DomainGameServer Server(string id, string name, int apiPort, TrackedProcess process)
     {
@@ -62,7 +62,7 @@ public abstract class GameServersStopAllTestBase : GameServerProcessManagerTestB
 
     protected async Task MainIsStoppedWithOneShutdown()
     {
-        var result = await StopAll(Main());
+        var result = await StopAll(MainServer());
 
         result.Stopped.Should().Equal(new GameServerStopAllStopped("s1", "Main"));
         result.NotStopped.Should().BeEmpty();
@@ -71,7 +71,7 @@ public abstract class GameServersStopAllTestBase : GameServerProcessManagerTestB
 
     protected async Task MainIsRefused(string reason, params string[] posts)
     {
-        var result = await StopAll(Main());
+        var result = await StopAll(MainServer());
 
         result.Stopped.Should().BeEmpty();
         result.NotStopped.Should().Equal(new GameServerStopAllRefused("s1", "Main", reason));
