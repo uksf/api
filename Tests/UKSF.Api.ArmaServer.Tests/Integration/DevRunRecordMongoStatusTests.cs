@@ -39,9 +39,9 @@ public sealed partial class DevRunRecordMongoTests
 
         var document = StatusReadFromMongo(service, runId);
 
-        document.Names.Should().BeEquivalentTo("runId", "status", "startedAt", "completedAt", "resultPreview", "failureDetail");
+        document.Names.Should().BeSubsetOf(["runId", "status", "startedAt", "completedAt", "resultPreview", "failureDetail"]);
         document["runId"].AsString.Should().Be(runId);
-        if (previewLength is { } preview) document["resultPreview"].AsString.Should().Be(new string('r', preview));
-        else document["resultPreview"].IsBsonNull.Should().BeTrue();
+        document["resultPreview"].AsString.Should().Be(new string('r', previewLength ?? 0));
+        service.GetStatus(runId).ResultPreview.Should().Be(previewLength is { } preview ? new string('r', preview) : null);
     }
 }

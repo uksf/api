@@ -22,13 +22,13 @@ public interface IProcessUtilities
 [ExcludeFromCodeCoverage]
 public class ProcessUtilities : IProcessUtilities
 {
-    public LaunchUnits Units => OperatingSystem.IsLinux() ? LaunchUnits.System : null;
+    public LaunchUnits Units => LaunchUnits.ForHost();
 
     public int LaunchManagedProcess(string executable, string arguments, ProcessPriorityClass priority, IReadOnlyDictionary<string, string> environment = null)
     {
         if (OperatingSystem.IsLinux())
         {
-            return LinuxProcesses.LaunchDetached(executable, arguments, priority, DateTime.Now, environment);
+            return LinuxProcesses.LaunchDetached(executable, arguments, priority, DateTime.Now, environment, Units);
         }
 
         if (!OperatingSystem.IsWindows())

@@ -53,6 +53,8 @@ public class DomainGameServer : MongoObject
 
     public int? AllowedFilePatching { get; set; }
 
+    public bool AutoInit { get; set; }
+
     public List<GameServerMod> ServerMods { get; set; } = [];
     public GameServerOption ServerOption { get; set; }
 

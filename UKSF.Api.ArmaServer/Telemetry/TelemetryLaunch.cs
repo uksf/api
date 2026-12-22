@@ -43,7 +43,7 @@ public sealed class TelemetryLaunch
             return new LaunchedProcess(unitProcessId, OwnedProcesses.Track(unitProcessId));
         }
 
-        var processId = unit is null
+        var processId = unit is null || processes.Units is null
             ? processes.LaunchManagedProcess(executable, decorated, priority, environment)
             : processes.Units.Launch(unit, executable, decorated, priority, DateTime.Now, environment);
         var tracked = OwnedProcesses.Track(processId);

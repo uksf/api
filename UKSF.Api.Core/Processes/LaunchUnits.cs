@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.Core.Processes;
 
@@ -15,6 +16,10 @@ public sealed class LaunchUnits(Func<IReadOnlyList<string>, string> systemctl, s
     private const string Suffix = ".service";
 
     public static LaunchUnits System { get; } = new(RunSystemctl, "/run/uksf-arma");
+
+    public static LaunchUnits ForHost() => ForHost(OperatingSystem.IsLinux(), VerifyMode.FromEnvironment().Enabled, System);
+
+    internal static LaunchUnits ForHost(bool isLinux, bool verifyMode, LaunchUnits system) => isLinux && !verifyMode ? system : null;
 
     public bool Available => Directory.Exists(specDirectory);
 

@@ -34,7 +34,7 @@ public sealed partial class TelemetryService
     internal TelemetryDailyGate Diagnostics { get; } = new();
     internal Lock RootLock { get; } = new();
     internal TimeSpan LaunchAttempt { get; set; } = TimeSpan.FromMinutes(2);
-    internal LaunchUnits Units { get; set; } = OperatingSystem.IsLinux() ? LaunchUnits.System : null;
+    internal LaunchUnits Units { get; set; } = LaunchUnits.ForHost();
 
     private const string StorageRootKey = "Telemetry:StorageRoot";
     private const string StateRootKey = "Telemetry:StateRoot";

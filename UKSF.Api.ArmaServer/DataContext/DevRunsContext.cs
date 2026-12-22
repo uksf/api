@@ -31,17 +31,20 @@ public class DevRunsContext(IMongoCollectionFactory mongoCollectionFactory, IEve
     public Task UpdateAllMatched(Expression<Func<DomainDevRun, bool>> filter, UpdateDefinition<DomainDevRun> update) =>
         database.GetCollection<DomainDevRun>(Collection).UpdateManyAsync(filter, update);
 
-    public DevRunStatusResponse StatusOf(string runId) =>
-        database.GetCollection<DomainDevRun>(Collection)
-                .Find(x => x.RunId == runId)
-                .Project(x => new DevRunStatusResponse(
-                             x.RunId,
-                             x.Status,
-                             x.StartedAt,
-                             x.CompletedAt,
-                             x.Result == null ? null : x.Result.Substring(0, ResultPreviewLength),
-                             x.FailureDetail
-                         )
-                )
-                .FirstOrDefault();
+    public DevRunStatusResponse StatusOf(string runId)
+    {
+        var status = database.GetCollection<DomainDevRun>(Collection)
+                             .Find(x => x.RunId == runId)
+                             .Project(x => new DevRunStatusResponse(
+                                          x.RunId,
+                                          x.Status,
+                                          x.StartedAt,
+                                          x.CompletedAt,
+                                          x.Result.Substring(0, ResultPreviewLength),
+                                          x.FailureDetail
+                                      )
+                             )
+                             .FirstOrDefault();
+        return status is { ResultPreview: "" } ? status with { ResultPreview = null } : status;
+    }
 }

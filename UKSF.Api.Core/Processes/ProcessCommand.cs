@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
@@ -65,13 +66,14 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
                 }
                 catch (OperationCanceledException) when (timeoutToken.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
                 {
-                    LogWarning($"Process execution timed out after {_timeout}");
+                    var message = $"Process execution timed out after {_timeout}";
+                    LogWarning(message);
                     await writer.WriteAsync(
                         new ProcessOutputLine
                         {
-                            Content = $"Process execution timed out after {_timeout}",
+                            Content = message,
                             Type = ProcessOutputType.Error,
-                            Exception = new TimeoutException($"Process execution timed out after {_timeout}")
+                            Exception = new TimeoutException(message)
                         },
                         CancellationToken.None
                     );
@@ -89,6 +91,7 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
                         CancellationToken.None
                     );
                 }
+                catch (OperationCanceledException) { }
                 catch (Exception ex)
                 {
                     LogError($"Process execution failed: {ex.Message}", ex);
@@ -119,6 +122,7 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
         }
         finally
         {
+            await combinedCts.CancelAsync();
             await executionTask;
         }
     }
@@ -140,11 +144,9 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
                 {
                     case StartedCommandEvent started:
                         processId = started.ProcessId;
-
                         if (_processTracker != null && !string.IsNullOrEmpty(_processId))
                         {
-                            var description = $"'{executable}' in '{workingDirectory}' with '{arguments}'";
-                            _processTracker.RegisterProcess(processId, _processId, description);
+                            _processTracker.RegisterProcess(processId, _processId, _logContext);
                         }
 
                         break;
@@ -179,6 +181,11 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
         }
         finally
         {
+            if (cancellationToken.IsCancellationRequested && processId > 0)
+            {
+                KillProcessTree(processId);
+            }
+
             if (_processTracker != null && processId > 0)
             {
                 _processTracker.UnregisterProcess(processId);
@@ -192,7 +199,20 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
         }
     }
 
-    private async Task ProcessStandardOutputAsync(
+    private static void KillProcessTree(int processId)
+    {
+        try
+        {
+            using var process = Process.GetProcessById(processId);
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception) { }
+    }
+
+    private static async Task ProcessStandardOutputAsync(
         string data,
         JsonOutputParser jsonParser,
         ChannelWriter<ProcessOutputLine> writer,
@@ -204,9 +224,7 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
             return;
         }
 
-        var lines = data.Split('\n', StringSplitOptions.RemoveEmptyEntries);
-
-        foreach (var line in lines)
+        foreach (var line in data.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var trimmedLine = line.Trim();
             if (string.IsNullOrEmpty(trimmedLine))

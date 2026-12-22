@@ -163,7 +163,8 @@ public class GameServerHelpers(IVariablesService variablesService, IProcessUtili
                $" -apiUrl=\"{ApiUrl}\"" +
                $" {(string.IsNullOrEmpty(serverMods) ? "" : $"\"-serverMod={serverMods}\"")}" +
                $" {(string.IsNullOrEmpty(mods) ? "" : $"\"-mod={mods}\"")}" +
-               " -bandwidthAlg=2 -hugepages -loadMissionToMemory -filePatching -limitFPS=200";
+               " -bandwidthAlg=2 -hugepages -loadMissionToMemory -filePatching -limitFPS=200" +
+               (gameServer.AutoInit ? " -autoInit" : "");
     }
 
     public string FormatHeadlessClientLaunchArguments(DomainGameServer gameServer, int index)
