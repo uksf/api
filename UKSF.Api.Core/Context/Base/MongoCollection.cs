@@ -21,6 +21,7 @@ public interface IMongoCollection<T> where T : MongoObject
     PagedResult<T> GetSortedPage(FilterDefinition<T> filter, SortDefinition<T> sort, int page, int pageSize, TimeSpan maxTime);
 
     List<T> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<T> projection);
+    List<T> Find(Expression<Func<T, bool>> filter);
     T GetSingle(string id);
     T GetSingle(Func<T, bool> predicate);
     T FindFirst(Expression<Func<T, bool>> filter, Expression<Func<T, object>> sortDescending = null);
@@ -95,6 +96,11 @@ public class MongoCollection<T>(IMongoDatabase database, string collectionName) 
     public List<T> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<T> projection)
     {
         return GetCollection().Find(Builders<T>.Filter.In(x => x.Id, ids)).Project<T>(projection).ToList();
+    }
+
+    public List<T> Find(Expression<Func<T, bool>> filter)
+    {
+        return GetCollection().Find(filter).ToList();
     }
 
     public T GetSingle(string id)

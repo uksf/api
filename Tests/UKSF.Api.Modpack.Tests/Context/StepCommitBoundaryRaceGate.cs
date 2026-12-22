@@ -41,6 +41,8 @@ internal sealed class StepCommitBoundaryRaceGate(IMongoDatabase database) : Core
     public List<DomainModpackBuild> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<DomainModpackBuild> projection) =>
         throw new NotSupportedException(nameof(GetByIds));
 
+    public List<DomainModpackBuild> Find(Expression<Func<DomainModpackBuild, bool>> filter) => throw new NotSupportedException(nameof(Find));
+
     public DomainModpackBuild GetSingle(string id) => _inner.GetSingle(id);
 
     public DomainModpackBuild GetSingle(Func<DomainModpackBuild, bool> predicate) => _inner.GetSingle(predicate);

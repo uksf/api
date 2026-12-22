@@ -1,3 +1,4 @@
+using System.Net;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Options;
 using MongoDB.Driver;
@@ -137,7 +138,13 @@ public class NotificationsService(
         var link = notification.Link is null ? null : appSettings.Value.WebLink(notification.Link);
         return appSettings.Value.Emails?.UseNewTemplates == true
             ? NotificationEmail.Substitutions(notification, link)
-            : new Dictionary<string, string> { { "message", $"{notification.Message}{(link is not null ? $"<br><a href='{link}'>{link}</a>" : "")}" } };
+            : new Dictionary<string, string> { ["message"] = PlainEmailMessage(notification.Message, link) };
+    }
+
+    private static string PlainEmailMessage(string message, string link)
+    {
+        var encodedLink = WebUtility.HtmlEncode(link);
+        return $"{WebUtility.HtmlEncode(message)}{(link is null ? "" : $"<br><a href='{encodedLink}'>{encodedLink}</a>")}";
     }
 
     private string TeamspeakMessage(DomainNotification notification)
