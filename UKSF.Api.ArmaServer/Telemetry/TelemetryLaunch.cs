@@ -37,10 +37,23 @@ public sealed class TelemetryLaunch
         var decorated = Decorate(arguments, slot);
         if (SpoolRoot is not null && processes.Units is { Available: true } units)
         {
+            var namedHere = unit is null;
             unit ??= LaunchUnits.NewUnit(DateTime.Now);
             HandOff(unit, slot, () => units.Start(unit, executable, decorated, priority, DateTime.Now, environment));
-            var unitProcessId = units.MainProcessId(unit);
-            return new LaunchedProcess(unitProcessId, OwnedProcesses.Track(unitProcessId));
+            try
+            {
+                var unitProcessId = units.MainProcessId(unit);
+                return new LaunchedProcess(unitProcessId, OwnedProcesses.Track(unitProcessId));
+            }
+            catch (Exception exception)
+            {
+                if (namedHere)
+                {
+                    StopOrphan(units, unit, exception);
+                }
+
+                throw;
+            }
         }
 
         var processId = unit is null || processes.Units is null
@@ -49,6 +62,20 @@ public sealed class TelemetryLaunch
         var tracked = OwnedProcesses.Track(processId);
         Record(slot, processId, tracked);
         return new LaunchedProcess(processId, tracked);
+    }
+
+    private void StopOrphan(LaunchUnits units, string unit, Exception exception)
+    {
+        try
+        {
+            units.Stop(unit);
+        }
+        catch (Exception stopFailure)
+        {
+            _service.Logger?.LogError($"Could not stop {unit} after its process id could not be read", stopFailure);
+        }
+
+        _service.Logger?.LogError($"Stopped {unit} because its process id could not be read", exception);
     }
 
     private void HandOff(string unit, string slot, Action start)
