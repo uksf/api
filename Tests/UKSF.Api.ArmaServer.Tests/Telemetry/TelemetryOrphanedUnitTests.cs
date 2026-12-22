@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using FluentAssertions;
 using Moq;
 using UKSF.Api.ArmaServer.Telemetry;
@@ -39,10 +41,40 @@ public sealed class TelemetryOrphanedUnitTests : IDisposable
         act.Should().Throw<InvalidOperationException>().WithMessage("*systemctl show*failed*");
         var unit = _systemctl.Started.Should().ContainSingle().Subject;
         _systemctl.Stops.Should().Contain(unit);
-        _spool.Logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains(unit)), It.IsAny<Exception>()), Times.Once);
+        ErrorsLogged().Should().Equal($"Stopped {unit} because its process id could not be read");
     }
 
-    private void Start() => _spool.Service.Begin("srv", Executable).Start(_processes.Object, Executable, "-port=2302", ProcessPriorityClass.Normal, "dedi");
+    [Fact]
+    public void PidLookupFailure_LogsOnlyTheFailedStop()
+    {
+        _systemctl.MainPidFails = true;
+        _systemctl.StopFails = true;
+
+        var act = () => Start();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*systemctl show*failed*");
+        var unit = _systemctl.Started.Should().ContainSingle().Subject;
+        ErrorsLogged().Should().Equal($"Could not stop {unit} after its process id could not be read");
+    }
+
+    [Fact]
+    public void PidLookupFailure_LeavesAUnitTheCallerNamed()
+    {
+        const string CallerUnit = "uksf-arma@caller.service";
+        _systemctl.MainPidFails = true;
+
+        var act = () => Start(CallerUnit);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("*systemctl show*failed*");
+        _systemctl.Started.Should().Equal(CallerUnit);
+        _systemctl.Stops.Should().BeEmpty();
+    }
+
+    private void Start(string unit = null) =>
+        _spool.Service.Begin("srv", Executable).Start(_processes.Object, Executable, "-port=2302", ProcessPriorityClass.Normal, "dedi", unit);
+
+    private IEnumerable<string> ErrorsLogged() =>
+        _spool.Logger.Invocations.Where(x => x.Method.Name == nameof(IUksfLogger.LogError)).Select(x => (string)x.Arguments[0]);
 
     private string Executable => Path.Combine(_spool.Home, "arma3server_x64");
 }

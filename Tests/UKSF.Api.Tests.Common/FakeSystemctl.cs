@@ -37,6 +37,7 @@ public sealed class FakeSystemctl : IDisposable
     public bool MainPidFails { get; set; }
     public int MainPid { get; set; } = 4242;
     public bool StopsTakeEffect { get; set; } = true;
+    public bool StopFails { get; set; }
     public bool ListFails { get; set; }
     public Action<string> OnStart { get; set; }
 
@@ -100,6 +101,7 @@ public sealed class FakeSystemctl : IDisposable
         lock (_units)
         {
             _stops.Add(unit);
+            if (StopFails) throw new InvalidOperationException($"systemctl stop {unit} failed");
             if (StopsTakeEffect && _units.ContainsKey(unit)) _units[unit] = FakeUnitState.Inactive;
         }
 

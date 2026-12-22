@@ -69,13 +69,12 @@ public sealed class TelemetryLaunch
         try
         {
             units.Stop(unit);
+            _service.Logger?.LogError($"Stopped {unit} because its process id could not be read", exception);
         }
         catch (Exception stopFailure)
         {
             _service.Logger?.LogError($"Could not stop {unit} after its process id could not be read", stopFailure);
         }
-
-        _service.Logger?.LogError($"Stopped {unit} because its process id could not be read", exception);
     }
 
     private void HandOff(string unit, string slot, Action start)
