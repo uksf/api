@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
@@ -12,7 +13,7 @@ public partial class GameServersController
     [Authorize]
     public async Task<GameServerStopAllResult> StopAllServers()
     {
-        if (Request.ContentLength is > 0)
+        if (await RequestHasBody())
         {
             throw new BadRequestException("stopall is a reserved server name");
         }
@@ -20,7 +21,7 @@ public partial class GameServersController
         EnsureControlEnabled();
         var stopped = new List<GameServerStopAllStopped>();
         var notStopped = new List<GameServerStopAllRefused>();
-        foreach (var server in gameServersService.GetServers())
+        foreach (var server in gameServersService.GetServers() ?? [])
         {
             var decision = Decide(server);
             if (!decision.Act)
@@ -55,6 +56,25 @@ public partial class GameServersController
         }
 
         return new GameServerStopAllResult(stopped, notStopped);
+    }
+
+    private async Task<bool> RequestHasBody()
+    {
+        if (Request.ContentLength is > 0)
+        {
+            return true;
+        }
+
+        if (Request.Body is null || !Request.Body.CanRead)
+        {
+            return false;
+        }
+
+        Request.EnableBuffering();
+        var buffer = new byte[1];
+        var read = await Request.Body.ReadAsync(buffer);
+        Request.Body.Position = 0;
+        return read > 0;
     }
 
     private void Refuse(List<GameServerStopAllRefused> notStopped, DomainGameServer server, string reason)
