@@ -173,11 +173,6 @@ public class CachedMongoContext<T> : MongoContextBase<T>, IMongoContext<T>, ICac
         _cache.Refresh(id, base.GetSingle, OrderCollection);
     }
 
-    private void UpdateCacheItem(T item)
-    {
-        _cache.UpdateItem(item, OrderCollection);
-    }
-
     private bool UseCache()
     {
         return _variablesService.GetFeatureState(UseMemoryDataCacheFeatureKey);
