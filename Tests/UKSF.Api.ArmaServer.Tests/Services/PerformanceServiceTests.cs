@@ -19,6 +19,7 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public partial class PerformanceServiceTests
 {
+    private static readonly DateTime BatchTime = new(2026, 6, 14, 20, 30, 0, DateTimeKind.Utc);
     private readonly Mock<IMissionSessionsContext> _mockSessionsContext = new();
     private readonly Mock<IPlayerMissionStatsContext> _mockPlayerStatsContext = new();
     private readonly Mock<IClock> _mockClock = new();
@@ -26,7 +27,7 @@ public partial class PerformanceServiceTests
 
     public PerformanceServiceTests()
     {
-        _mockClock.Setup(x => x.UtcNow()).Returns(new DateTime(2026, 6, 14, 20, 30, 0, DateTimeKind.Utc));
+        _mockClock.Setup(x => x.UtcNow()).Returns(BatchTime);
         _subject = new PerformanceService(_mockSessionsContext.Object, _mockPlayerStatsContext.Object, _mockClock.Object);
     }
 
@@ -43,8 +44,8 @@ public partial class PerformanceServiceTests
 
         await _subject.HandlePerformanceEventAsync("session-1", [48, 49, 47], [], []);
 
-        var json = captured.RenderUpdate().ToJson();
-        json.Should().Contain(Builders<MissionSession>.Update.PushEach(x => x.ServerFps, [48, 49, 47]).RenderUpdate().ToJson());
+        var expected = LastBatchUpdate().PushEach(x => x.ServerFps, [48, 49, 47]).RenderUpdate();
+        captured.RenderUpdate().Should().BeEquivalentTo(expected);
     }
 
     [Fact]
@@ -78,11 +79,7 @@ public partial class PerformanceServiceTests
 
         await _subject.HandlePerformanceEventAsync("session-1", [50], headlessClients, []);
 
-        var expected = Builders<MissionSession>.Update.Combine(
-                                                   Builders<MissionSession>.Update.PushEach(x => x.ServerFps, [50]),
-                                                   Builders<MissionSession>.Update.PushEach(x => x.HeadlessClientPerformance[0].Fps, [47, 48])
-                                               )
-                                               .RenderUpdate();
+        var expected = LastBatchUpdate().PushEach(x => x.ServerFps, [50]).PushEach(x => x.HeadlessClientPerformance[0].Fps, [47, 48]).RenderUpdate();
         captured.RenderUpdate().Should().BeEquivalentTo(expected);
     }
 
@@ -111,7 +108,7 @@ public partial class PerformanceServiceTests
             .RenderUpdate()
             .Should()
             .BeEquivalentTo(Builders<MissionSession>.Update.PushEach(x => x.HeadlessClientPerformance, headlessClients).RenderUpdate());
-        captured[1].RenderUpdate().Should().BeEquivalentTo(Builders<MissionSession>.Update.PushEach(x => x.ServerFps, [50]).RenderUpdate());
+        captured[1].RenderUpdate().Should().BeEquivalentTo(LastBatchUpdate().PushEach(x => x.ServerFps, [50]).RenderUpdate());
     }
 
     [Fact]
@@ -194,5 +191,10 @@ public partial class PerformanceServiceTests
         capturedUpdates[^1]
             .Should()
             .BeEquivalentTo(BsonDocument.Parse("{ '$push': { 'playerPerformance.0.fps': -5 }, '$set': { 'playerPerformance.2.fps.1': -10 } }"));
+    }
+
+    private static UpdateDefinition<MissionSession> LastBatchUpdate()
+    {
+        return Builders<MissionSession>.Update.Set(x => x.LastBatchReceived, BatchTime);
     }
 }
