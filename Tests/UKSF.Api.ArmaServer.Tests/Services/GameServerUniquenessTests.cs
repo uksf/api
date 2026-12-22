@@ -43,11 +43,13 @@ public class GameServerUniquenessTests
         await act.Should().ThrowAsync<BadRequestException>().WithMessage("That name is already in use");
     }
 
-    [Fact]
-    public async Task Add_rejects_a_reserved_name()
+    [Theory]
+    [InlineData("killall")]
+    [InlineData("stopall")]
+    public async Task Add_rejects_a_reserved_name(string name)
     {
-        var act = () => _service.AddServerAsync(new DomainGameServer { Name = "killall", ApiPort = 7000 });
+        var act = () => _service.AddServerAsync(new DomainGameServer { Name = name, ApiPort = 7000 });
 
-        await act.Should().ThrowAsync<BadRequestException>().WithMessage("killall is a reserved server name");
+        await act.Should().ThrowAsync<BadRequestException>().WithMessage($"{name} is a reserved server name");
     }
 }
