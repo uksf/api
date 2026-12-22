@@ -92,7 +92,7 @@ public sealed class FundingIpnTests : IDisposable
         (await _host.Post(body)).Should().BeOfType<OkResult>();
 
         _host.Handler.Calls.Should().Be(0);
-        _host.Logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("receiver did not match"))), Times.Once);
+        _host.Logger.Invocations.Should().BeEmpty();
         _host.Stored().Should().BeEmpty();
     }
 
@@ -191,6 +191,19 @@ public sealed class FundingIpnTests : IDisposable
         _host.Clock.Utc = new DateTime(2024, 8, 31, 22, 30, 0, DateTimeKind.Utc);
         _host.Month().RaisedPence.Should().Be(0);
         _host.Clock.Utc = new DateTime(2024, 8, 31, 23, 30, 0, DateTimeKind.Utc);
+        _host.Month().RaisedPence.Should().Be(900);
+    }
+
+    [Fact]
+    public async Task YearBoundary_0030UtcOnNewYearsDay_FallsInJanuary()
+    {
+        await _host.Post(FundingTestHost.Payment(FundingTestHost.Txn("NEWYEAR"), "Completed", "10.00", "1.00", "GBP", "PAYER1", "16:30:00 Dec 31, 2024 PST"));
+
+        var stored = _host.Stored().Single();
+        stored.LondonMonth.Should().Be("2025-01");
+        stored.PaidAtUtc.Should().Be(new DateTime(2025, 1, 1, 0, 30, 0, DateTimeKind.Utc));
+        _host.Month().RaisedPence.Should().Be(0);
+        _host.Clock.Utc = new DateTime(2025, 1, 1, 0, 30, 0, DateTimeKind.Utc);
         _host.Month().RaisedPence.Should().Be(900);
     }
 

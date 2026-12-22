@@ -6,22 +6,9 @@ namespace UKSF.Api.Services;
 
 public static class FundingPayerHash
 {
-    public const string DevelopmentKey = "uksf-funding-payer-dev";
-
-    public static string Key(AppSettings settings)
+    public static string Key(AppSettings.FundingConfig funding)
     {
-        var configured = settings.Funding?.PayerKey;
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            return configured;
-        }
-
-        if (settings.Environment == "Production")
-        {
-            throw new InvalidOperationException(FundingConfigurationGuard.MissingPayerKey);
-        }
-
-        return DevelopmentKey;
+        return string.IsNullOrWhiteSpace(funding.PayerKey) ? throw new InvalidOperationException(FundingConfigurationGuard.MissingPayerKey) : funding.PayerKey;
     }
 
     public static string Of(string key, string payerId)

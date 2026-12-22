@@ -2,14 +2,10 @@ using System;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
-using UKSF.Api.Core;
-using UKSF.Api.Core.Configuration;
-using UKSF.Api.Services;
 using Xunit;
 
 namespace UKSF.Api.Tests.Services;
@@ -77,55 +73,6 @@ public sealed class FundingIpnAttributionTests : IDisposable
         _host.Month().PayerCount.Should().Be(1);
         _host.Month().RaisedPence.Should().Be(1900);
         _host.Raw().Should().OnlyContain(document => !document.ToString().Contains("PAYER1"));
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task MissingPayerKeyInProduction_StartsAndDoesNotLogTheKey(string payerKey)
-    {
-        var logger = new Mock<IUksfLogger>();
-        var guard = new FundingConfigurationGuard(
-            new AppSettings { Environment = "Production", Funding = new AppSettings.FundingConfig { PayerKey = payerKey } },
-            logger.Object
-        );
-
-        var act = () => guard.StartAsync(CancellationToken.None);
-
-        await act.Should().NotThrowAsync();
-        logger.Verify(x => x.LogWarning(FundingConfigurationGuard.MissingPayerKey), Times.Once);
-        logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("secret-payer-key"))), Times.Never);
-    }
-
-    [Fact]
-    public async Task MissingPayerKeyOutsideProduction_StoresTheDefaultHash()
-    {
-        _host.Settings.Environment = "Development";
-        _host.Settings.Funding.PayerKey = "   ";
-
-        await _host.Post(Pay("DEF"));
-
-        var hash = HMACSHA256.HashData(Encoding.UTF8.GetBytes("uksf-funding-payer-dev"), Encoding.UTF8.GetBytes("PAYER1"));
-        _host.Stored().Single().PayerId.Should().Be(Convert.ToHexString(hash).ToLowerInvariant());
-        _host.Raw().Single().ToString().Should().NotContain("PAYER1");
-        _host.Month().PayerCount.Should().Be(1);
-        _host.Month().RaisedPence.Should().Be(950);
-    }
-
-    [Theory]
-    [InlineData("Development")]
-    [InlineData(null)]
-    public async Task MissingPayerKeyOutsideProduction_Starts(string environment)
-    {
-        var guard = new FundingConfigurationGuard(
-            new AppSettings { Environment = environment, Funding = new AppSettings.FundingConfig { Sandbox = true } },
-            new Mock<IUksfLogger>().Object
-        );
-
-        var act = () => guard.StartAsync(CancellationToken.None);
-
-        await act.Should().NotThrowAsync();
     }
 
     private static string Pay(

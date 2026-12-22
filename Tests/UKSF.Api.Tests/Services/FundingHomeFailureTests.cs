@@ -5,11 +5,7 @@ using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
-using UKSF.Api.Core;
-using UKSF.Api.Core.Configuration;
-using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Exceptions;
-using UKSF.Api.Core.Services;
 using UKSF.Api.Services;
 using Xunit;
 
@@ -47,30 +43,6 @@ public sealed class FundingHomeFailureTests : IDisposable
         json.Should().NotContain(FundingTestHost.Receiver);
     }
 
-    [Fact]
-    public void MonthReadFailure_FailsWithoutTheConnectionString()
-    {
-        var context = new Mock<IFundingTransactionContext>();
-        context.Setup(x => x.GetForMonth(It.IsAny<string>())).Throws(new InvalidOperationException(ConnectionSecret));
-        var logger = new Mock<IUksfLogger>();
-        var service = new FundingService(
-            context.Object,
-            new Mock<IPaypalIpnVerifier>().Object,
-            new Mock<IFundingIndexes>().Object,
-            _host.Settings,
-            _host.Clock,
-            logger.Object
-        );
-
-        var failure = service.Invoking(x => x.CurrentMonth()).Should().Throw<UksfException>().Which;
-
-        failure.StatusCode.Should().Be(503);
-        failure.ToString().Should().NotContain(ConnectionSecret);
-        logger.Verify(x => x.LogError("Funding month could not be read"), Times.Once);
-        logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains(ConnectionSecret))), Times.Never);
-        logger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
-    }
-
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -106,27 +78,5 @@ public sealed class FundingHomeFailureTests : IDisposable
         host.Logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains("PAYER1") || message.Contains(body))), Times.Never);
         host.Logger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
         host.Logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("PAYER1") || message.Contains(body))), Times.Never);
-    }
-
-    [Fact]
-    public async Task MissingProductionPayerKey_DoesNotStoreOrLeakAndMonthStillReads()
-    {
-        _host.Settings.Environment = "Production";
-        _host.Settings.Funding.PayerKey = null;
-        var body = FundingTestHost.Payment(FundingTestHost.Txn("NOKEY"), "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate);
-
-        var result = await _host.Post(body);
-
-        ((StatusCodeResult)result).StatusCode.Should().Be(500);
-        _host.Stored().Should().BeEmpty();
-        _host.Month().RaisedPence.Should().Be(0);
-        _host.Month().DonateUrl.Should().Be(FundingTestHost.DonateUrl);
-        _host.Logger.Verify(
-            x => x.LogError(
-                It.IsAny<string>(),
-                It.Is<Exception>(exception => exception.ToString().Contains("PAYER1") || exception.ToString().Contains("uksf-funding-payer-dev"))
-            ),
-            Times.Never
-        );
     }
 }

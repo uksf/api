@@ -48,7 +48,7 @@ public sealed class FundingIndexRetryTests
         ((StatusCodeResult)failed).StatusCode.Should().Be(500);
         context.Get().Should().BeEmpty();
         indexes.Ready.Should().BeFalse();
-        logger.Verify(x => x.LogError(FundingIndexes.CreateFailed), Times.Once);
+        logger.Verify(x => x.LogError("Failed to create funding indexes: MongoException"), Times.Once);
 
         (await Post(controller, body)).Should().BeOfType<OkResult>();
         (await Post(controller, body)).Should().BeOfType<OkResult>();
@@ -70,7 +70,7 @@ public sealed class FundingIndexRetryTests
 
         await act.Should().NotThrowAsync();
         indexes.Ready.Should().BeFalse();
-        logger.Verify(x => x.LogError(FundingIndexes.CreateFailed), Times.Once);
+        logger.Verify(x => x.LogError("Failed to create funding indexes: MongoException"), Times.Once);
     }
 
     [Fact]

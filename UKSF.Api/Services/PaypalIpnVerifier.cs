@@ -49,6 +49,11 @@ public class PaypalIpnVerifier : IPaypalIpnVerifier
         }
 
         var text = (await response.Content.ReadAsStringAsync()).Trim();
-        return text == "VERIFIED" ? PaypalIpnVerification.Verified : PaypalIpnVerification.Invalid;
+        return text switch
+        {
+            "VERIFIED" => PaypalIpnVerification.Verified,
+            "INVALID"  => PaypalIpnVerification.Invalid,
+            _          => PaypalIpnVerification.Unavailable
+        };
     }
 }

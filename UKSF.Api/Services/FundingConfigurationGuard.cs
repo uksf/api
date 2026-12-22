@@ -7,18 +7,23 @@ namespace UKSF.Api.Services;
 public class FundingConfigurationGuard(AppSettings settings, IUksfLogger logger) : IHostedService
 {
     public const string SandboxInProduction = "Funding sandbox cannot run in Production";
-    public const string MissingPayerKey = "Funding payer key is required in Production";
+    public const string MissingPayerKey = "Funding payer key is required when a receiver is set";
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (settings.Environment == "Production" && settings.Funding is { Sandbox: true })
+        if (settings.Funding is not { } funding || !funding.HasReceiver())
+        {
+            return Task.CompletedTask;
+        }
+
+        if (settings.Environment == "Production" && funding.Sandbox)
         {
             throw new InvalidOperationException(SandboxInProduction);
         }
 
-        if (settings.Environment == "Production" && string.IsNullOrWhiteSpace(settings.Funding?.PayerKey))
+        if (string.IsNullOrWhiteSpace(funding.PayerKey))
         {
-            logger.LogWarning(MissingPayerKey);
+            logger.LogError(MissingPayerKey);
         }
 
         return Task.CompletedTask;

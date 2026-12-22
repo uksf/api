@@ -60,7 +60,8 @@ public sealed class FundingTestHost : IDisposable
                 MonthlyTargetPence = 10000,
                 Receiver = Receiver,
                 Sandbox = false,
-                DonateUrl = DonateUrl
+                DonateUrl = DonateUrl,
+                PayerKey = "test-payer-key"
             }
         };
         var service = new FundingService(Context, new PaypalIpnVerifier(Handler, verifierTimeout), indexes, Settings, Clock, Logger.Object);
@@ -216,6 +217,7 @@ public sealed class PaypalPostbackHandler : HttpMessageHandler
     public HttpStatusCode StatusCode { get; set; } = HttpStatusCode.OK;
     public TimeSpan Delay { get; set; }
     public Exception Exception { get; set; }
+    public TaskCompletionSource Gate { get; set; }
     public Uri RedirectLocation { get; set; }
     public Uri RequestUri { get; private set; }
     public string RequestBody { get; private set; }
@@ -231,6 +233,11 @@ public sealed class PaypalPostbackHandler : HttpMessageHandler
 
         cancellationToken.ThrowIfCancellationRequested();
         Calls++;
+        if (Gate is not null)
+        {
+            await Gate.Task.WaitAsync(cancellationToken);
+        }
+
         if (Exception is not null)
         {
             throw Exception;

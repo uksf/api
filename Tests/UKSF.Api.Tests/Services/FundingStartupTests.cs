@@ -67,30 +67,68 @@ public class FundingStartupTests
     [Fact]
     public async Task SandboxInProduction_RefusesToStart()
     {
-        var guard = new FundingConfigurationGuard(
-            new AppSettings { Environment = "Production", Funding = new AppSettings.FundingConfig { Sandbox = true } },
-            new Mock<IUksfLogger>().Object
+        var act = () => StartGuard(
+            "Production",
+            new AppSettings.FundingConfig
+            {
+                Receiver = "donate@uksf.uk",
+                Sandbox = true,
+                PayerKey = "test-payer-key"
+            }
         );
 
-        var act = () => guard.StartAsync(CancellationToken.None);
-
-        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage(FundingConfigurationGuard.SandboxInProduction);
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("Funding sandbox cannot run in Production");
     }
 
     [Theory]
     [InlineData("Production", false)]
     [InlineData("Development", true)]
     [InlineData(null, true)]
-    public async Task AllowedSandboxSettings_Start(string environment, bool sandbox)
+    public async Task AllowedSandboxSettings_StartSilently(string environment, bool sandbox)
     {
-        var guard = new FundingConfigurationGuard(
-            new AppSettings { Environment = environment, Funding = new AppSettings.FundingConfig { Sandbox = sandbox, PayerKey = "test-payer-key" } },
-            new Mock<IUksfLogger>().Object
+        var logger = await StartGuard(
+            environment,
+            new AppSettings.FundingConfig
+            {
+                Receiver = "donate@uksf.uk",
+                Sandbox = sandbox,
+                PayerKey = "test-payer-key"
+            }
         );
 
-        var act = () => guard.StartAsync(CancellationToken.None);
+        logger.VerifyNoOtherCalls();
+    }
 
-        await act.Should().NotThrowAsync();
+    [Fact]
+    public async Task NoFundingSectionInProduction_StartsSilently()
+    {
+        var logger = await StartGuard("Production", null);
+
+        logger.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task NoReceiverInProduction_StartsSilently(string receiver)
+    {
+        var logger = await StartGuard("Production", new AppSettings.FundingConfig { Receiver = receiver, Sandbox = true });
+
+        logger.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData("Production", null)]
+    [InlineData("Production", "")]
+    [InlineData("Development", "   ")]
+    [InlineData(null, null)]
+    public async Task ReceiverWithoutAPayerKey_StartsAndLogsAnError(string environment, string payerKey)
+    {
+        var logger = await StartGuard(environment, new AppSettings.FundingConfig { Receiver = "donate@uksf.uk", PayerKey = payerKey });
+
+        logger.Verify(x => x.LogError("Funding payer key is required when a receiver is set"), Times.Once);
+        logger.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -136,5 +174,13 @@ public class FundingStartupTests
         get.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         funding.Verify(x => x.CurrentMonth(), Times.Never);
         client.Dispose();
+    }
+
+    private static async Task<Mock<IUksfLogger>> StartGuard(string environment, AppSettings.FundingConfig funding)
+    {
+        var logger = new Mock<IUksfLogger>();
+        var guard = new FundingConfigurationGuard(new AppSettings { Environment = environment, Funding = funding }, logger.Object);
+        await guard.StartAsync(CancellationToken.None);
+        return logger;
     }
 }

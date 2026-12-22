@@ -16,19 +16,12 @@ public class FundingController(IFundingService fundingService, IUksfLogger logge
     {
         try
         {
-            var rawBody = await ReadBody();
-            if (rawBody is null)
-            {
-                logger.LogWarning("Funding IPN rejected: body too large");
-                return Ok();
-            }
-
-            var outcome = await fundingService.Receive(rawBody);
+            var outcome = await fundingService.Receive(await ReadBody());
             return outcome == FundingIpnOutcome.Transient ? StatusCode(StatusCodes.Status500InternalServerError) : Ok();
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            logger.LogError("Funding IPN failed");
+            logger.LogFundingFailure("Funding IPN failed", exception);
             return StatusCode(StatusCodes.Status500InternalServerError);
         }
     }

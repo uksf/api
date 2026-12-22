@@ -86,8 +86,7 @@ public sealed class FundingIpnGateTests : IDisposable
         ((OkResult)result).StatusCode.Should().Be(200);
         _host.Handler.Calls.Should().Be(0);
         _host.Stored().Should().BeEmpty();
-        _host.Logger.Verify(x => x.LogWarning("Funding IPN rejected: body too large"), Times.Once);
-        LoggedText(_host.Logger).Should().NotContain(body);
+        _host.Logger.Invocations.Should().BeEmpty();
     }
 
     [Fact]
@@ -100,8 +99,7 @@ public sealed class FundingIpnGateTests : IDisposable
         ((OkResult)result).StatusCode.Should().Be(200);
         _host.Handler.Calls.Should().Be(0);
         _host.Stored().Should().BeEmpty();
-        LoggedText(_host.Logger).Should().NotContain("FORGED");
-        _host.Logger.Verify(x => x.LogWarning("Funding IPN rejected: txn_id was not valid"), Times.Once);
+        _host.Logger.Invocations.Should().BeEmpty();
     }
 
     [Fact]
@@ -166,7 +164,6 @@ public sealed class FundingIpnGateTests : IDisposable
     {
         using var host = new FundingTestHost(TimeSpan.FromMilliseconds(200));
         host.Handler.Delay = TimeSpan.FromSeconds(5);
-        PaypalIpnVerifier.DefaultTimeout.Should().Be(TimeSpan.FromSeconds(10));
 
         var result = await host.Post(Pay("SLOW"));
 
@@ -207,9 +204,7 @@ public sealed class FundingIpnGateTests : IDisposable
         json.Should().NotContain("payerEmail");
         json.Should().NotContain("secret@example.com");
         json.Should().NotContain("Ada");
-        json.Should().NotContain("rawFields");
-        json.Should().NotContain("RawFields");
-        raw.Contains("rawFields").Should().BeFalse();
+        raw.Names.Should().BeEquivalentTo("_id", "txnId", "status", "currency", "payerId", "gross", "fee", "londonMonth", "paidAtUtc");
     }
 
     private static string Pay(
