@@ -12,6 +12,7 @@ public class AppSettings
     public WebConfig Web { get; set; } = new();
     public PasskeysConfig Passkeys { get; set; } = new();
     public EmailsConfig Emails { get; set; } = new();
+    public FundingConfig Funding { get; set; }
     public ConnectionStringsConfig ConnectionStrings { get; set; }
     public SecretsConfig Secrets { get; set; }
 
@@ -50,6 +51,27 @@ public class AppSettings
     public class EmailsConfig
     {
         public bool UseNewTemplates { get; set; }
+    }
+
+    public class FundingConfig
+    {
+        public const int DefaultMonthlyTargetPence = 10000;
+
+        public int MonthlyTargetPence { get; set; }
+        public string Receiver { get; set; }
+        public bool Sandbox { get; set; }
+        public string DonateUrl { get; set; }
+        public string PayerKey { get; set; }
+
+        public int TargetPence()
+        {
+            return MonthlyTargetPence > 0 ? MonthlyTargetPence : DefaultMonthlyTargetPence;
+        }
+
+        public bool HasReceiver()
+        {
+            return !string.IsNullOrWhiteSpace(Receiver);
+        }
     }
 
     public class ConnectionStringsConfig

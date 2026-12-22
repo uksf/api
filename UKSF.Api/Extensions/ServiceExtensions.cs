@@ -58,7 +58,8 @@ public static class ServiceExtensions
                            .AddCachedContext<ILoaContext, LoaContext>()
                            .AddCachedContext<ICommentThreadContext, CommentThreadContext>()
                            .AddContext<IBoardContext, BoardContext>()
-                           .AddContext<IFeedbackCaptureContext, FeedbackCaptureContext>();
+                           .AddContext<IFeedbackCaptureContext, FeedbackCaptureContext>()
+                           .AddContext<IFundingTransactionContext, FundingTransactionContext>();
         }
 
         private IServiceCollection AddEventHandlers()
@@ -93,6 +94,13 @@ public static class ServiceExtensions
                            .AddTransient<LiveDelivery>()
                            .AddTransient<ICommentThreadAccess, CommentThreadAccess>()
                            .AddTransient<IBoardService, BoardService>()
+                           .AddSingleton<IPaypalIpnVerifier>(_ => new PaypalIpnVerifier(new SocketsHttpHandler { AllowAutoRedirect = false }))
+                           .AddSingleton<FundingIndexReadiness>()
+                           .AddSingleton<FundingIndexes>()
+                           .AddSingleton<IFundingIndexes>(provider => provider.GetRequiredService<FundingIndexes>())
+                           .AddSingleton<IFundingService, FundingService>()
+                           .AddHostedService<FundingConfigurationGuard>()
+                           .AddHostedService<FundingIndexes>()
                            .AddTransient<IApplicationFunnelService, ApplicationFunnelService>()
                            .AddTransient<IFeedbackCaptureService, FeedbackCaptureService>()
                            .AddHostedService<FeedbackCaptureIndexes>()
