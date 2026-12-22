@@ -21,7 +21,6 @@ public interface IGameServersService
     DomainGameServer CheckServer(string check, string excludeId = null);
     Task AddServerAsync(DomainGameServer server);
     Task<bool> EditServerAsync(DomainGameServer server);
-    Task DeleteServerAsync(string id);
     List<GameServerMod> GetAvailableMods(string id);
     List<GameServerMod> GetEnvironmentMods(GameEnvironment environment);
     Task SetServerModsAsync(string id, DomainGameServer server);
@@ -116,13 +115,6 @@ public class GameServersService(
         );
 
         return environmentChanged;
-    }
-
-    public async Task DeleteServerAsync(string id)
-    {
-        var gameServer = gameServersContext.GetSingle(id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
-        logger.LogAudit($"Game server deleted '{gameServer.Name}'");
-        await gameServersContext.Delete(id);
     }
 
     public List<GameServerMod> GetAvailableMods(string id)

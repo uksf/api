@@ -97,7 +97,7 @@ public partial class GameServersController(
     [Permissions(Permissions.Admin)]
     public async Task DeleteGameServer(string id)
     {
-        await gameServersService.DeleteServerAsync(id);
+        await processManager.DeleteServerAsync(id);
         await processManager.PushAllServersUpdateAsync();
     }
 

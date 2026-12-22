@@ -84,25 +84,6 @@ public class GameServersServiceTests
     }
 
     [Fact]
-    public async Task DeleteServerAsync_ShouldDeleteServer()
-    {
-        var server = new DomainGameServer { Id = "s1", Name = "Server 1" };
-        _mockGameServersContext.Setup(x => x.GetSingle("s1")).Returns(server);
-
-        await _subject.DeleteServerAsync("s1");
-
-        _mockGameServersContext.Verify(x => x.Delete("s1"), Times.Once);
-    }
-
-    [Fact]
-    public async Task DeleteServerAsync_WhenServerMissing_ThrowsBadRequest()
-    {
-        var act = () => _subject.DeleteServerAsync("missing");
-
-        await act.Should().ThrowAsync<UKSF.Api.Core.Exceptions.BadRequestException>();
-    }
-
-    [Fact]
     public async Task SetServerModsAsync_WhenServerMissing_ThrowsBadRequest()
     {
         var act = () => _subject.SetServerModsAsync("missing", new DomainGameServer());

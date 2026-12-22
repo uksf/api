@@ -179,7 +179,7 @@ public class GameServersControllerTests
     {
         await _sut.DeleteGameServer("s1");
 
-        _mockGameServersService.Verify(x => x.DeleteServerAsync("s1"), Times.Once);
+        _mockProcessManager.Verify(x => x.DeleteServerAsync("s1"), Times.Once);
         _mockProcessManager.Verify(x => x.PushAllServersUpdateAsync(), Times.Once);
     }
 

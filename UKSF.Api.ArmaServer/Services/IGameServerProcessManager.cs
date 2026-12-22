@@ -8,6 +8,7 @@ public interface IGameServerProcessManager
     Task StopServerAsync(DomainGameServer server);
     Task StopIfIdleAsync(string id);
     Task KillServerAsync(DomainGameServer server, bool confirmDataLoss = false);
+    Task DeleteServerAsync(string id);
     List<TrackedProcess> KillAllTargets();
     Task<int> KillAllAsync(IReadOnlyCollection<TrackedProcess> confirmed, bool confirmDataLoss = false);
     int GetInstanceCount();
