@@ -124,16 +124,7 @@ public partial class GameServerEventHandler(
                     continue;
                 }
 
-                var existing = headless.FindIndex(client => client.Name == name);
-                var reading = new HeadlessClientFps { Name = name, Fps = fps };
-                if (existing >= 0)
-                {
-                    headless[existing] = reading;
-                }
-                else
-                {
-                    headless.Add(reading);
-                }
+                headless.Add(new HeadlessClientFps { Name = name, Fps = fps });
             }
         }
 

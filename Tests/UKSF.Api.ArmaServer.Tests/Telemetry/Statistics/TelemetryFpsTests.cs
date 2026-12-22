@@ -65,7 +65,7 @@ public class TelemetryFpsTests
             new SegmentWriter(producer: 1).At(0)
                                           .Row(26, 1, 2, "", "__SERVER__", "server")
                                           .Row(26, 3, 5, "HC1", "HC", "client")
-                                          .Row(26, 8, 5, "76561198000000099", "HC", "headless")
+                                          .Row(26, 8, 5, "76561198000000099", "HC", "hc")
                                           .Row(26, 4, 2, "P1", "Alpha", "client")
                                           .Row(36, 5, 1),
             new SegmentWriter(producer: 3).At(0).Row(36, 7, 2),

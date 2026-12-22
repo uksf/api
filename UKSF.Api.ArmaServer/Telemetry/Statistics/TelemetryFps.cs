@@ -49,7 +49,7 @@ internal static class TelemetryFps
             var producer = (int)row.Number(0);
             var uid = row.Text(2);
             var role = row.Text(4);
-            if (producer == 1 || uid.Length == 0 || uid.StartsWith("HC", StringComparison.Ordinal) || role is "server" or "headless")
+            if (producer == 1 || uid.Length == 0 || uid.StartsWith("HC", StringComparison.Ordinal) || role is "server" or "hc")
             {
                 continue;
             }
