@@ -1,9 +1,9 @@
 using System.Collections.Generic;
+using System.IO;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
-using MongoDB.Bson.Serialization.Conventions;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
@@ -17,26 +17,15 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public class GameServerHelpersBsonAutoInitTests
 {
-    private const string WithoutAutoInit =
-        "-config=\"/srv/SERVER_PATH_CONFIGS\\arma-run-test.cfg\" -profiles=\"/srv/SERVER_PATH_PROFILES\\arma-run-test\" -cfg=\"/srv/SERVER_PATH_PERF\" -name=arma-run-test -port=2799 -apiport=\"7799\" -apiUrl=\"http://127.0.0.1:5799\"   -bandwidthAlg=2 -hugepages -loadMissionToMemory -filePatching -limitFPS=200";
+    private static readonly string WithoutAutoInit =
+        $"-config=\"{Path.Combine("/srv/SERVER_PATH_CONFIGS", "arma-run-test.cfg")}\" -profiles=\"{Path.Combine("/srv/SERVER_PATH_PROFILES", "arma-run-test")}\" -cfg=\"/srv/SERVER_PATH_PERF\" -name=arma-run-test -port=2799 -apiport=\"7799\" -apiUrl=\"http://127.0.0.1:5799\"   -bandwidthAlg=2 -hugepages -loadMissionToMemory -filePatching -limitFPS=200";
 
-    private const string WithAutoInit = WithoutAutoInit + " -autoInit";
+    private static readonly string WithAutoInit = WithoutAutoInit + " -autoInit";
 
     private readonly GameServerHelpers _sut;
 
     public GameServerHelpersBsonAutoInitTests()
     {
-        ConventionRegistry.Register(
-            "ProductionConventions",
-            new ConventionPack
-            {
-                new IgnoreExtraElementsConvention(true),
-                new IgnoreIfNullConvention(true),
-                new CamelCaseElementNameConvention()
-            },
-            _ => true
-        );
-
         var variables = new Mock<IVariablesService>();
         variables.Setup(x => x.GetVariable(It.IsAny<string>())).Returns<string>(key => new DomainVariableItem { Key = key, Item = $"/srv/{key}" });
         var configuration = new ConfigurationBuilder()

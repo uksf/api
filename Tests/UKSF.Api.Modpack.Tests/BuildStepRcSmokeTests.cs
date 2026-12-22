@@ -58,7 +58,6 @@ public class BuildStepRcSmokeTests : IDisposable
     public async Task Process_RunsTheApiSuite_WithTheRcModPaths()
     {
         var step = CreateStep(out var buildStep);
-        _makeCommand = workingDirectory => ExitProcess.EchoThenExit(_logger.Object, workingDirectory, "PASS", 0);
 
         await step.Setup();
         await step.Process();
@@ -72,7 +71,6 @@ public class BuildStepRcSmokeTests : IDisposable
     public async Task Exit0_PassesTheBuild()
     {
         var (processor, builds, build, step) = Processor();
-        _makeCommand = workingDirectory => ExitProcess.EchoThenExit(_logger.Object, workingDirectory, "PASS", 0);
 
         await processor.ProcessBuildWithErrorHandling(build, _cancellation);
 
@@ -110,6 +108,20 @@ public class BuildStepRcSmokeTests : IDisposable
         builds.Verify(x => x.CancelBuild(It.IsAny<DomainModpackBuild>()), Times.Never);
         step.BuildResult.Should().Be(ModpackBuildResult.Failed);
         step.Logs.Should().Contain(log => log.Text.Contains("exit code 1"));
+    }
+
+    [Fact]
+    public async Task MissingRunnerPath_FailsTheBuildAndNamesTheVariable()
+    {
+        var (processor, builds, build, step) = Processor();
+        _variables.Setup(x => x.GetVariable("BUILD_PATH_ARMA_RUN")).Returns(new DomainVariableItem { Key = "BUILD_PATH_ARMA_RUN" });
+
+        await processor.ProcessBuildWithErrorHandling(build, _cancellation);
+
+        _commands.Should().BeEmpty();
+        builds.Verify(x => x.FailBuild(build), Times.Once);
+        step.BuildResult.Should().Be(ModpackBuildResult.Failed);
+        step.Logs.Should().Contain(log => log.Text.Contains("BUILD_PATH_ARMA_RUN"));
     }
 
     [Fact]

@@ -181,14 +181,14 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
         }
         finally
         {
-            if (cancellationToken.IsCancellationRequested && processId > 0)
-            {
-                KillProcessTree(processId);
-            }
-
             if (_processTracker != null && processId > 0)
             {
                 _processTracker.UnregisterProcess(processId);
+            }
+
+            if (cancellationToken.IsCancellationRequested && processId > 0)
+            {
+                KillProcessTree(processId);
             }
 
             stopwatch.Stop();
@@ -199,7 +199,7 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
         }
     }
 
-    private static void KillProcessTree(int processId)
+    private void KillProcessTree(int processId)
     {
         try
         {
@@ -209,7 +209,11 @@ public class ProcessCommand(IUksfLogger logger, string executable, string workin
                 process.Kill(entireProcessTree: true);
             }
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception) { }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { }
+        catch (Exception ex) when (ex is AggregateException or Win32Exception)
+        {
+            LogWarning($"Could not kill the process tree of {processId}: {ex.Message}: {_logContext}");
+        }
     }
 
     private static async Task ProcessStandardOutputAsync(
