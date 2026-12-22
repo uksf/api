@@ -5,6 +5,7 @@ using UKSF.Api.ArmaMissions;
 using UKSF.Api.ArmaServer;
 using UKSF.Api.Backups;
 using UKSF.Api.Commands;
+using UKSF.Api.Context;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Context;
@@ -57,6 +58,7 @@ public static class ServiceExtensions
                            .AddCachedContext<ILoaContext, LoaContext>()
                            .AddCachedContext<ICommentThreadContext, CommentThreadContext>()
                            .AddContext<IBoardContext, BoardContext>()
+                           .AddContext<IFeedbackCaptureContext, FeedbackCaptureContext>()
                            .AddContext<IFundingTransactionContext, FundingTransactionContext>();
         }
 
@@ -100,6 +102,8 @@ public static class ServiceExtensions
                            .AddHostedService<FundingConfigurationGuard>()
                            .AddHostedService<FundingIndexes>()
                            .AddTransient<IApplicationFunnelService, ApplicationFunnelService>()
+                           .AddTransient<IFeedbackCaptureService, FeedbackCaptureService>()
+                           .AddHostedService<FeedbackCaptureIndexes>()
                            .AddTransient<ITrainingCategoriesService, TrainingCategoriesService>()
                            .AddHostedService<TrainingCategoryIndexes>()
                            .AddScoped<IDocumentFolderService, DocumentFolderService>()
