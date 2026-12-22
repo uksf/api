@@ -105,7 +105,7 @@ public sealed class FundingFailureLogTests
     {
         var database = new Mock<IMongoDatabase>();
         database.Setup(x => x.GetCollection<DomainFundingTransaction>("fundingTransactions", null)).Throws(ServerFailure(85));
-        var indexes = new FundingIndexes(database.Object, _logger.Object, new FundingIndexReadiness());
+        var indexes = new FundingIndexes(database.Object, _logger.Object, new FundingIndexReadiness(), new AppSettings());
 
         (await indexes.EnsureAsync()).Should().BeFalse();
 

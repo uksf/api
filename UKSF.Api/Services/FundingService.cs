@@ -54,7 +54,12 @@ public class FundingService(
             return FundingIpnOutcome.Ignored;
         }
 
-        var payerKey = FundingPayerHash.Key(funding);
+        if (string.IsNullOrWhiteSpace(funding.PayerKey))
+        {
+            logger.LogError(FundingConfigurationGuard.MissingPayerKey);
+            return FundingIpnOutcome.Transient;
+        }
+
         var verification = await Verify(rawBody, funding.Sandbox, txnId);
         if (verification == PaypalIpnVerification.Invalid)
         {
@@ -95,7 +100,7 @@ public class FundingService(
             return FundingIpnOutcome.Transient;
         }
 
-        var storedPayerId = PayerFor(payerKey, status, payerId, parentTxnId);
+        var storedPayerId = PayerFor(funding.PayerKey, status, payerId, parentTxnId);
         if (!PaypalPaymentDate.TryGetLondonMonth(paymentDate, out var londonMonth, out var paidAt))
         {
             logger.LogWarning($"Funding IPN {txnId} payment_date was not parsed; counted at received time");

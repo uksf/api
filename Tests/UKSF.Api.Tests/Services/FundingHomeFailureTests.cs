@@ -76,7 +76,7 @@ public sealed class FundingHomeFailureTests : IDisposable
         host.Month().TargetPence.Should().Be(10000);
         host.Month().DonateUrl.Should().Be(FundingTestHost.DonateUrl);
         host.Logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains("PAYER1") || message.Contains(body))), Times.Never);
-        host.Logger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
+        host.Logger.Verify(x => x.LogError("Funding IPN verification failed for SLOW0000000000000: TaskCanceledException"), Times.Once);
         host.Logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("PAYER1") || message.Contains(body))), Times.Never);
     }
 }

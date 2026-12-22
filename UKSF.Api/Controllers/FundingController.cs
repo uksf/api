@@ -14,9 +14,10 @@ public class FundingController(IFundingService fundingService, IUksfLogger logge
     [AllowAnonymous]
     public async Task<IActionResult> ReceiveIpn()
     {
+        var body = await ReadBody();
         try
         {
-            var outcome = await fundingService.Receive(await ReadBody());
+            var outcome = await fundingService.Receive(body);
             return outcome == FundingIpnOutcome.Transient ? StatusCode(StatusCodes.Status500InternalServerError) : Ok();
         }
         catch (Exception exception)

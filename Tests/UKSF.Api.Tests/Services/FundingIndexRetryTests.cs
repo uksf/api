@@ -23,6 +23,11 @@ namespace UKSF.Api.Tests.Services;
 
 public sealed class FundingIndexRetryTests
 {
+    private static readonly AppSettings Settings = new()
+    {
+        Funding = new AppSettings.FundingConfig { Receiver = FundingTestHost.Receiver, PayerKey = "test-payer-key" }
+    };
+
     [Fact]
     public async Task IndexCreationThrowsOnce_PostReturns500ThenDuplicatePostStoresOneRow()
     {
@@ -31,12 +36,11 @@ public sealed class FundingIndexRetryTests
         var logger = new Mock<IUksfLogger>();
         var indexes = new ThrowsOnceIndexes(database, logger.Object);
         var context = new FundingTransactionContext(new MongoCollectionFactory(database), new Mock<IEventBus>().Object);
-        var settings = new AppSettings { Funding = new AppSettings.FundingConfig { Receiver = FundingTestHost.Receiver, PayerKey = "test-payer-key" } };
         var service = new FundingService(
             context,
             new PaypalIpnVerifier(new PaypalPostbackHandler()),
             indexes,
-            settings,
+            Settings,
             new FixedClock(new DateTime(2024, 12, 13, 12, 0, 0, DateTimeKind.Utc)),
             logger.Object
         );
@@ -80,8 +84,8 @@ public sealed class FundingIndexRetryTests
         var database = new MongoClient(runner.ConnectionString).GetDatabase($"funding-ready-{ObjectId.GenerateNewId()}");
         var logger = new Mock<IUksfLogger>().Object;
         var readiness = new FundingIndexReadiness();
-        var hosted = new FundingIndexes(database, logger, readiness);
-        var receive = new FundingIndexes(database, logger, readiness);
+        var hosted = new FundingIndexes(database, logger, readiness, Settings);
+        var receive = new FundingIndexes(database, logger, readiness, Settings);
 
         await hosted.StartAsync(CancellationToken.None);
 
@@ -105,7 +109,7 @@ public sealed class FundingIndexRetryTests
     {
         private int _remaining;
 
-        public ThrowsOnceIndexes(IMongoDatabase database, IUksfLogger logger, int remaining = 1) : base(database, logger, new FundingIndexReadiness())
+        public ThrowsOnceIndexes(IMongoDatabase database, IUksfLogger logger, int remaining = 1) : base(database, logger, new FundingIndexReadiness(), Settings)
         {
             _remaining = remaining;
         }

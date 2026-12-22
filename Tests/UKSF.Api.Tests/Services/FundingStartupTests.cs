@@ -38,7 +38,8 @@ public class FundingStartupTests
         var database = new MongoClient(runner.ConnectionString).GetDatabase("funding-indexes");
         var logger = new Mock<IUksfLogger>();
 
-        var fundingIndexes = new FundingIndexes(database, logger.Object, new FundingIndexReadiness());
+        var settings = new AppSettings { Funding = new AppSettings.FundingConfig { Receiver = "donate@uksf.uk" } };
+        var fundingIndexes = new FundingIndexes(database, logger.Object, new FundingIndexReadiness(), settings);
         await fundingIndexes.StartAsync(CancellationToken.None);
         fundingIndexes.Ready.Should().BeTrue();
 
@@ -52,7 +53,34 @@ public class FundingStartupTests
         keys["status"].ToInt32().Should().Be(1);
         indexes.Single(index => index["name"].AsString == "ix_londonMonth")["key"].AsBsonDocument.Names.Should().Equal("londonMonth");
         (await collection.CountDocumentsAsync(FilterDefinition<DomainFundingTransaction>.Empty)).Should().Be(0);
-        logger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
+        logger.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task NoReceiver_StartsIndexesWithoutDatabaseOrLog(string receiver)
+    {
+        await AssertIndexStartIsUntouched(new AppSettings.FundingConfig { Receiver = receiver });
+    }
+
+    [Fact]
+    public async Task NoFundingSection_StartsIndexesWithoutDatabaseOrLog()
+    {
+        await AssertIndexStartIsUntouched(null);
+    }
+
+    [Fact]
+    public void FundingService_IsASingletonSoAllRequestsShareThePostbackCap()
+    {
+        DependencyInjectionTests.RealRegistrations.Single(x => x.ServiceType == typeof(IFundingService)).Lifetime.Should().Be(ServiceLifetime.Singleton);
+    }
+
+    [Fact]
+    public void DefaultVerification_IsUnavailable()
+    {
+        default(PaypalIpnVerification).Should().Be(PaypalIpnVerification.Unavailable);
     }
 
     [Fact]
@@ -174,6 +202,18 @@ public class FundingStartupTests
         get.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         funding.Verify(x => x.CurrentMonth(), Times.Never);
         client.Dispose();
+    }
+
+    private static async Task AssertIndexStartIsUntouched(AppSettings.FundingConfig funding)
+    {
+        var database = new Mock<IMongoDatabase>();
+        var logger = new Mock<IUksfLogger>();
+        var indexes = new FundingIndexes(database.Object, logger.Object, new FundingIndexReadiness(), new AppSettings { Funding = funding });
+
+        await indexes.StartAsync(CancellationToken.None);
+
+        database.VerifyNoOtherCalls();
+        logger.VerifyNoOtherCalls();
     }
 
     private static async Task<Mock<IUksfLogger>> StartGuard(string environment, AppSettings.FundingConfig funding)

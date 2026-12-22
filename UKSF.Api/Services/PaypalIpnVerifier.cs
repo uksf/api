@@ -5,9 +5,9 @@ namespace UKSF.Api.Services;
 
 public enum PaypalIpnVerification
 {
+    Unavailable,
     Verified,
-    Invalid,
-    Unavailable
+    Invalid
 }
 
 public interface IPaypalIpnVerifier

@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -54,6 +55,18 @@ public sealed class FundingIpnIntakeTests
         var result = await Post(receiver, "txn_id=ABCDEFGHIJKLMNOPQ&receiver_email=");
 
         result.Should().BeOfType<OkResult>();
+        AssertUntouched();
+    }
+
+    [Fact]
+    public async Task BodyReadFailure_ReachesTheSharedMiddlewareWithoutAFundingLog()
+    {
+        var body = new Mock<Stream>();
+        body.Setup(x => x.ReadAsync(It.IsAny<Memory<byte>>(), It.IsAny<CancellationToken>())).ThrowsAsync(new IOException("connection reset"));
+
+        var act = () => Post(FundingTestHost.Receiver, body.Object);
+
+        await act.Should().ThrowAsync<IOException>().WithMessage("connection reset");
         AssertUntouched();
     }
 
@@ -135,7 +148,7 @@ public sealed class FundingIpnIntakeTests
         ((StatusCodeResult)result).StatusCode.Should().Be(500);
         host.Handler.Calls.Should().Be(0);
         host.Stored().Should().BeEmpty();
-        host.Logger.Verify(x => x.LogError("Funding IPN failed: InvalidOperationException"), Times.Once);
+        host.Logger.Verify(x => x.LogError("Funding payer key is required when a receiver is set"), Times.Once);
         host.Month().RaisedPence.Should().Be(0);
     }
 
@@ -144,11 +157,16 @@ public sealed class FundingIpnIntakeTests
         return FundingTestHost.Payment(FundingTestHost.Txn(label), "Completed", "10.00", "0.50", "GBP", "PAYER1", FundingTestHost.DecemberDate);
     }
 
-    private async Task<IActionResult> Post(string receiver, string body)
+    private Task<IActionResult> Post(string receiver, string body)
+    {
+        return Post(receiver, new MemoryStream(Encoding.Latin1.GetBytes(body)));
+    }
+
+    private async Task<IActionResult> Post(string receiver, Stream body)
     {
         var settings = new AppSettings { Funding = new AppSettings.FundingConfig { Receiver = receiver, PayerKey = "test-payer-key" } };
         var service = new FundingService(_context.Object, _verifier.Object, _indexes.Object, settings, new FixedClock(DateTime.UnixEpoch), _logger.Object);
-        var http = new DefaultHttpContext { Request = { Body = new MemoryStream(Encoding.Latin1.GetBytes(body)) } };
+        var http = new DefaultHttpContext { Request = { Body = body } };
         var controller = new FundingController(service, _logger.Object) { ControllerContext = new ControllerContext { HttpContext = http } };
         return await controller.ReceiveIpn();
     }

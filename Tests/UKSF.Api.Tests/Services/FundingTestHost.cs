@@ -51,8 +51,6 @@ public sealed class FundingTestHost : IDisposable
         var factory = new MongoCollectionFactory(_database);
         var bus = new Mock<IEventBus>().Object;
         Context = addThrowsConnection ? new ConnectionFailureContext(factory, bus) : new FundingTransactionContext(factory, bus);
-        var indexes = new FundingIndexes(_database, Logger.Object, new FundingIndexReadiness());
-        indexes.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
         Settings = new AppSettings
         {
             Funding = new AppSettings.FundingConfig
@@ -64,6 +62,8 @@ public sealed class FundingTestHost : IDisposable
                 PayerKey = "test-payer-key"
             }
         };
+        var indexes = new FundingIndexes(_database, Logger.Object, new FundingIndexReadiness(), Settings);
+        indexes.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
         var service = new FundingService(Context, new PaypalIpnVerifier(Handler, verifierTimeout), indexes, Settings, Clock, Logger.Object);
         Controller = new FundingController(service, Logger.Object);
     }

@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Hosting;
 using MongoDB.Driver;
 using UKSF.Api.Core;
+using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Models.Domain;
 
@@ -35,19 +36,21 @@ public class FundingIndexes : IHostedService, IFundingIndexes
     private readonly IMongoDatabase _database;
     private readonly IUksfLogger _logger;
     private readonly FundingIndexReadiness _readiness;
+    private readonly AppSettings _settings;
 
-    public FundingIndexes(IMongoDatabase database, IUksfLogger logger, FundingIndexReadiness readiness)
+    public FundingIndexes(IMongoDatabase database, IUksfLogger logger, FundingIndexReadiness readiness, AppSettings settings)
     {
         _database = database;
         _logger = logger;
         _readiness = readiness;
+        _settings = settings;
     }
 
     public bool Ready => _readiness.Ready;
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        return EnsureAsync(cancellationToken);
+        return _settings.Funding?.HasReceiver() == true ? EnsureAsync(cancellationToken) : Task.CompletedTask;
     }
 
     public async Task<bool> EnsureAsync(CancellationToken cancellationToken = default)
