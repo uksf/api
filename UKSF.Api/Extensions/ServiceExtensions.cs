@@ -5,6 +5,7 @@ using UKSF.Api.ArmaMissions;
 using UKSF.Api.ArmaServer;
 using UKSF.Api.Backups;
 using UKSF.Api.Commands;
+using UKSF.Api.Context;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Context;
@@ -56,7 +57,8 @@ public static class ServiceExtensions
                            .AddCachedContext<IDischargeContext, DischargeContext>()
                            .AddCachedContext<ILoaContext, LoaContext>()
                            .AddCachedContext<ICommentThreadContext, CommentThreadContext>()
-                           .AddContext<IBoardContext, BoardContext>();
+                           .AddContext<IBoardContext, BoardContext>()
+                           .AddContext<IFeedbackCaptureContext, FeedbackCaptureContext>();
         }
 
         private IServiceCollection AddEventHandlers()
@@ -92,6 +94,7 @@ public static class ServiceExtensions
                            .AddTransient<ICommentThreadAccess, CommentThreadAccess>()
                            .AddTransient<IBoardService, BoardService>()
                            .AddTransient<IApplicationFunnelService, ApplicationFunnelService>()
+                           .AddTransient<IFeedbackCaptureService, FeedbackCaptureService>()
                            .AddTransient<ITrainingCategoriesService, TrainingCategoriesService>()
                            .AddHostedService<TrainingCategoryIndexes>()
                            .AddScoped<IDocumentFolderService, DocumentFolderService>()
