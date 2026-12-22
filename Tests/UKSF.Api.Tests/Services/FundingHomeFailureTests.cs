@@ -8,6 +8,7 @@ using Moq;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Services;
 using Xunit;
@@ -47,7 +48,7 @@ public sealed class FundingHomeFailureTests : IDisposable
     }
 
     [Fact]
-    public void MonthReadFailure_ReturnsTheConfiguredMonthWithoutTheConnectionString()
+    public void MonthReadFailure_FailsWithoutTheConnectionString()
     {
         var context = new Mock<IFundingTransactionContext>();
         context.Setup(x => x.GetForMonth(It.IsAny<string>())).Throws(new InvalidOperationException(ConnectionSecret));
@@ -61,18 +62,32 @@ public sealed class FundingHomeFailureTests : IDisposable
             logger.Object
         );
 
-        var month = service.CurrentMonth();
+        var failure = service.Invoking(x => x.CurrentMonth()).Should().Throw<UksfException>().Which;
 
-        month.RaisedPence.Should().Be(0);
-        month.TargetPence.Should().Be(10000);
-        month.Percentage.Should().Be(0);
-        month.PayerCount.Should().Be(0);
-        month.DaysLeft.Should().Be(19);
-        month.MonthName.Should().Be("December");
-        month.DonateUrl.Should().Be(FundingTestHost.DonateUrl);
+        failure.StatusCode.Should().Be(503);
+        failure.ToString().Should().NotContain(ConnectionSecret);
         logger.Verify(x => x.LogError("Funding month could not be read"), Times.Once);
         logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains(ConnectionSecret))), Times.Never);
         logger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void MissingReceiver_ReportsNoFundingInsteadOfAZeroMonth(string receiver)
+    {
+        _host.Settings.Funding.Receiver = receiver;
+
+        _host.Invoking(x => x.Month()).Should().Throw<NotFoundException>().Which.StatusCode.Should().Be(404);
+    }
+
+    [Fact]
+    public void MissingFundingSection_ReportsNoFundingInsteadOfAZeroMonth()
+    {
+        _host.Settings.Funding = null;
+
+        _host.Invoking(x => x.Month()).Should().Throw<NotFoundException>().Which.StatusCode.Should().Be(404);
     }
 
     [Fact]

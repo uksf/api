@@ -4,6 +4,7 @@ using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Models.Response;
@@ -161,6 +162,11 @@ public class FundingService(
     public FundingMonthResponse CurrentMonth()
     {
         var funding = Funding();
+        if (!funding.HasReceiver())
+        {
+            throw new NotFoundException("Funding is not configured");
+        }
+
         var london = clock.UkNow();
         var month = london.ToString("yyyy-MM", CultureInfo.InvariantCulture);
         List<DomainFundingTransaction> counted;
@@ -171,7 +177,7 @@ public class FundingService(
         catch (Exception)
         {
             logger.LogError("Funding month could not be read");
-            counted = [];
+            throw new UksfException("Funding month could not be read", StatusCodes.Status503ServiceUnavailable);
         }
 
         var raisedPence = ToPence(counted.Sum(x => x.Gross - x.Fee));

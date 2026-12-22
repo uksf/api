@@ -19,7 +19,7 @@ public sealed class FundingIpnEdgeTests : IDisposable
     }
 
     [Fact]
-    public async Task NoConfig_StoresNothingAndReturnsTheDefaultTarget()
+    public async Task NoConfig_StoresNothing()
     {
         _host.Settings.Funding = null;
 
@@ -30,10 +30,6 @@ public sealed class FundingIpnEdgeTests : IDisposable
         ((OkResult)result).StatusCode.Should().Be(200);
         _host.Handler.Calls.Should().Be(0);
         _host.Stored().Should().BeEmpty();
-        var month = _host.Month();
-        month.RaisedPence.Should().Be(0);
-        month.TargetPence.Should().Be(10000);
-        month.DonateUrl.Should().Be("");
     }
 
     [Fact]
