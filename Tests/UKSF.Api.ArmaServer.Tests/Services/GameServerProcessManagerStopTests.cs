@@ -73,15 +73,21 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
     }
 
     [Fact]
-    public async Task StopServerAsync_WhenNotRunning_KillsInstead()
+    public async Task StopServerAsync_WhenLaunchingWithoutIdentityAndWithEmptyMission_ClearsTheRow()
     {
+        var hostReads = HostSightings.SpyReportingEveryPidLive();
         var server = new DomainGameServer
         {
             Id = "s1",
             Name = "Test",
             ProcessId = 1234,
             HeadlessClients = [],
-            Status = new GameServerStatus { Running = false, Launching = true }
+            Status = new GameServerStatus
+            {
+                Running = false,
+                Launching = true,
+                Mission = ""
+            }
         };
         _servers.Add(server);
         _mockProcessUtilities.Setup(x => x.FindProcessById(1234)).Returns((Process)null);
@@ -91,5 +97,6 @@ public class GameServerProcessManagerStopTests : GameServerProcessManagerTestBas
         server.ProcessId.Should().BeNull();
         server.Status.Running.Should().BeFalse();
         server.Status.Launching.Should().BeFalse();
+        hostReads.Should().BeEmpty();
     }
 }

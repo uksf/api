@@ -22,7 +22,7 @@ public sealed class TelemetryLaunch
 
     public string SpoolRoot { get; }
 
-    public static TelemetryLaunch Without(string serverId, string executable) => new(null, serverId, null);
+    public static TelemetryLaunch Without(string serverId) => new(null, serverId, null);
 
     public LaunchedProcess Start(
         IProcessUtilities processes,
@@ -43,7 +43,7 @@ public sealed class TelemetryLaunch
             return new LaunchedProcess(unitProcessId, OwnedProcesses.Track(unitProcessId));
         }
 
-        var processId = unit is null
+        var processId = unit is null || processes.Units is null
             ? processes.LaunchManagedProcess(executable, decorated, priority, environment)
             : processes.Units.Launch(unit, executable, decorated, priority, DateTime.Now, environment);
         var tracked = OwnedProcesses.Track(processId);
@@ -59,12 +59,22 @@ public sealed class TelemetryLaunch
         {
             start();
         }
-        catch (Exception exception) when (exception is not TimeoutException)
+        catch (TimeoutException)
+        {
+            EndHandOff(record);
+            throw;
+        }
+        catch (Exception)
         {
             _service.Launches.Remove(record);
             throw;
         }
 
+        EndHandOff(record);
+    }
+
+    private void EndHandOff(TelemetryLaunchRecord record)
+    {
         record.State = TelemetryLaunchState.Started;
         _service.Launches.Save(record);
     }

@@ -10,9 +10,9 @@ namespace UKSF.Api.ArmaServer.Tests;
 
 internal static class TestProcess
 {
-    public static DateTime? StartedAt(Process process) => OwnedProcesses.Track(process.Id)?.StartedAt;
+    public static DateTime? StartedAt(Process process) => Of(process)?.StartedAt;
 
-    public static TrackedProcess Of(Process process) => OwnedProcesses.Track(process.Id);
+    public static TrackedProcess Of(Process process) => OwnedProcesses.Track(HostSightings.Allow(process));
 
     public static LaunchedProcess Launched(int processId) => new(processId, new TrackedProcess(processId, DateTime.UnixEpoch, "test-boot", -1));
 

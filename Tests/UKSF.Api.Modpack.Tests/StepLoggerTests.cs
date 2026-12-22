@@ -103,7 +103,6 @@ public class StepLoggerTests
         _buildStep.Logs[0].Text.Should().Be("error[SPE2]: SQF Syntax could not be parsed");
         _buildStep.Logs[0].Colour.Should().Be("red");
 
-        // Must NOT contain Error/Failed wrapper lines
         _buildStep.Logs.Should().NotContain(log => log.Text == "Error");
         _buildStep.Logs.Should().NotContain(log => log.Text.Contains("Failed:"));
     }
@@ -129,7 +128,6 @@ public class StepLoggerTests
         _buildStep.Logs.Should().HaveCount(6);
         _buildStep.Logs.Should().OnlyContain(log => log.Colour == "red");
 
-        // Must NOT contain any Error/Failed wrapper lines
         _buildStep.Logs.Should().NotContain(log => log.Text == "Error");
         _buildStep.Logs.Should().NotContain(log => log.Text.Contains("Failed:"));
     }
@@ -197,35 +195,24 @@ public class StepLoggerTests
     [Fact]
     public async Task ConcurrentLogAndEnumerate_Should_NotThrow()
     {
-        // Reproduces the production bug: "Collection was modified; enumeration operation may not execute"
-        // when SignalR/MongoDB serializes the Logs list while StepLogger is writing to it.
-        //
-        // StepLogger's _logLock protects writers from each other, but readers (serializers)
-        // enumerate Logs without the lock, so AddRange during enumeration throws.
-        //
-        // To reliably reproduce: use a ManualResetEvent to guarantee that a write happens
-        // while an enumerator is held open — the exact condition that triggers the bug.
         var enumeratorOpened = new ManualResetEventSlim(false);
         var writeCompleted = new ManualResetEventSlim(false);
 
-        // Seed some logs so the enumerator has items to iterate
         for (var i = 0; i < 100; i++)
         {
             _stepLogger.Log($"seed line {i}");
         }
 
-        // Thread 1: open an enumerator (simulating what serializers do), then signal for write
         var readerTask = Task.Run(() =>
             {
                 using var enumerator = _buildStep.Logs.GetEnumerator();
-                enumerator.MoveNext(); // position on first element
-                enumeratorOpened.Set(); // signal that enumerator is open
-                writeCompleted.Wait(TimeSpan.FromSeconds(5)); // wait for write to happen
-                enumerator.MoveNext(); // this should throw if list was modified
+                enumerator.MoveNext();
+                enumeratorOpened.Set();
+                writeCompleted.Wait(TimeSpan.FromSeconds(5));
+                enumerator.MoveNext();
             }
         );
 
-        // Thread 2: wait for enumerator to be open, then write a log
         var writerTask = Task.Run(() =>
             {
                 enumeratorOpened.Wait(TimeSpan.FromSeconds(5));

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -6,23 +7,34 @@ using UKSF.Api.Core.Commands;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models.Domain;
+using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.Controllers;
 
 public record AccountTrainings(string Id, List<string> Trainings);
 
 [Route("accounts")]
-[Permissions(Permissions.Command)]
-public class AccountsTrainingController(IUpdateAccountTrainingCommandHandler accountTrainingCommandHandler, IAccountContext accountContext) : ControllerBase
+[Authorize]
+public class AccountsTrainingController(
+    IUpdateAccountTrainingCommandHandler accountTrainingCommandHandler,
+    IAccountContext accountContext,
+    IHttpContextService httpContextService
+) : ControllerBase
 {
     public const int MaxTrainingLookupIds = 200;
 
     private static readonly ProjectionDefinition<DomainAccount> TrainingFields = Builders<DomainAccount>.Projection.Include(x => x.Trainings);
 
     [HttpGet("training")]
+    [Permissions(Permissions.Member, Permissions.Command)]
     public IEnumerable<AccountTrainings> GetAccountTrainings([FromQuery] List<string> ids)
     {
         var wanted = ValidateIds(ids);
+        if (!httpContextService.UserHasPermission(Permissions.Command) && wanted.Any(id => id != httpContextService.GetUserId()))
+        {
+            throw new AccessDeniedException();
+        }
+
         if (wanted.Count == 0)
         {
             return [];
@@ -32,12 +44,14 @@ public class AccountsTrainingController(IUpdateAccountTrainingCommandHandler acc
     }
 
     [HttpPut("{accountId}/training")]
+    [Permissions(Permissions.Command)]
     public Task UpdateAccountTraining([FromRoute] string accountId, [FromBody] List<string> trainingIds)
     {
         return accountTrainingCommandHandler.ExecuteAsync(new UpdateAccountTrainingCommand(accountId, trainingIds));
     }
 
     [HttpPatch("training")]
+    [Permissions(Permissions.Command)]
     public Task BulkUpdateAccountTraining([FromBody] BulkUpdateAccountTrainingCommand command)
     {
         return accountTrainingCommandHandler.ExecuteAsync(command);

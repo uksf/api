@@ -3,6 +3,7 @@ using System.Linq;
 using System.Linq.Expressions;
 using System.Threading.Tasks;
 using FluentAssertions;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
@@ -61,19 +62,17 @@ public sealed class SyntheticHostAdmissionTests : SyntheticHostFixture
         _systemctl.Set(ProdHeadlessClient, FakeUnitState.Active);
         _systemctl.Set(RegularServer, FakeUnitState.Active);
         _systemctl.StopsTakeEffect = false;
-        _devRuns.Setup(x => x.Get(It.IsAny<Func<DomainDevRun, bool>>())).Returns([new DomainDevRun { Id = "interrupted", Status = DevRunStatus.Running }]);
-
         var prod = await RestartAsync("Production");
 
         await WaitUntilAsync(() => _systemctl.Stops.Contains(ProdMain) && _systemctl.Stops.Contains(ProdHeadlessClient));
         prod.DevRun().Should().Be(DevRunTriggerOutcome.Unavailable);
         Instance("Development").Export().Should().Be(TriggerOutcome.AlreadyRunning);
-        _devRuns.Verify(x => x.Update("interrupted", It.IsAny<Expression<Func<DomainDevRun, DevRunStatus>>>(), DevRunStatus.FailedLaunch), Times.Never);
+        _devRuns.Verify(x => x.UpdateAllMatched(It.IsAny<Expression<Func<DomainDevRun, bool>>>(), It.IsAny<UpdateDefinition<DomainDevRun>>()), Times.Never);
 
         _systemctl.Set(ProdMain, FakeUnitState.Inactive);
         _systemctl.Set(ProdHeadlessClient, FakeUnitState.Failed);
         await WaitUntilAsync(() => prod.DevRun() == DevRunTriggerOutcome.Started);
-        _devRuns.Verify(x => x.Update("interrupted", It.IsAny<Expression<Func<DomainDevRun, DevRunStatus>>>(), DevRunStatus.FailedLaunch), Times.Once);
+        _devRuns.Verify(x => x.UpdateAllMatched(It.IsAny<Expression<Func<DomainDevRun, bool>>>(), It.IsAny<UpdateDefinition<DomainDevRun>>()), Times.Once);
         _systemctl.Stops.Should().NotContain(RegularServer).And.OnlyContain(unit => unit.StartsWith("uksf-arma@synthetic-production-"));
     }
 

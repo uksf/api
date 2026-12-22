@@ -33,8 +33,6 @@ public partial class NpcBrokerServiceTests
     private readonly CapturingTraceRecorder _trace = new();
     private readonly NpcBrokerService _sut;
 
-    // Mirrors the filler set; asserting against it keeps the tests honest when the set
-    // grows without pinning them to a count.
     private static readonly IReadOnlyList<string> FillerIds = ["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "l0", "l1", "l2", "l3", "l4"];
 
     private static byte[] MakeWav()

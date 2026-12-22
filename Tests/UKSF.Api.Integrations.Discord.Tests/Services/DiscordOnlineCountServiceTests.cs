@@ -6,6 +6,7 @@ using Discord.WebSocket;
 using FluentAssertions;
 using Moq;
 using UKSF.Api.Integrations.Discord.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.Integrations.Discord.Tests.Services;
@@ -140,21 +141,6 @@ public class DiscordOnlineCountServiceTests
         {
             presences = null;
             return false;
-        }
-    }
-
-    private sealed class ManualTimeProvider : TimeProvider
-    {
-        private DateTimeOffset _now = DateTimeOffset.UnixEpoch;
-
-        public override DateTimeOffset GetUtcNow()
-        {
-            return _now;
-        }
-
-        public void Advance(TimeSpan by)
-        {
-            _now += by;
         }
     }
 }

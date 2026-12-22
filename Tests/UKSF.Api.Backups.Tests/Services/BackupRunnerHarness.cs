@@ -15,7 +15,6 @@ using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.Backups.Tests.Services;
 
-/// <summary>Shared wiring for the runner tests: every dependency mocked, nothing touches disk, Mongo, Drive or Discord.</summary>
 public class BackupRunnerHarness
 {
     public static readonly DateTime Now = new(2026, 8, 2, 3, 0, 0, DateTimeKind.Utc);

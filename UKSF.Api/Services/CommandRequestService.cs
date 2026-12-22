@@ -2,6 +2,7 @@ using AvsAnLib;
 using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
@@ -15,6 +16,8 @@ public interface ICommandRequestService
     Task ArchiveRequest(string id);
     Task SetRequestReviewState(DomainCommandRequest request, string reviewerId, ReviewState newState);
     Task SetRequestOverride(DomainCommandRequest request, ReviewState newState, string actorId);
+    Task<bool> CommitOverride(DomainCommandRequest request, ReviewState newState, string actorId);
+    Task<bool> CommitReview(DomainCommandRequest request, string reviewerId, ReviewState newState);
     Task ClearRequestOverride(DomainCommandRequest request);
     ReviewState GetReviewState(string id, string reviewer);
     bool IsRequestApproved(string id);
@@ -78,6 +81,10 @@ public class CommandRequestService(
             );
         }
 
+        request.Reviews = new Dictionary<string, ReviewState>();
+        request.OverriddenState = null;
+        request.OverriddenBy = null;
+        request.DateCreated = DateTime.UtcNow;
         var accounts = ids.Select(accountContext.GetSingle)
                           .OrderBy(x => x.Rank, new RankComparer(ranksService))
                           .ThenBy(x => x.Lastname)
@@ -89,8 +96,9 @@ public class CommandRequestService(
         }
 
         await commandRequestContext.Add(request);
+        var because = ReasonVisibility.IsRestricted(request.Type) ? "" : $" because '{request.Reason}'";
         logger.LogAudit(
-            $"{request.Type} request created for {request.DisplayRecipient} from {FormatIfDate(request.DisplayFrom)} to {FormatIfDate(request.DisplayValue)} because '{request.Reason}'"
+            $"{request.Type} request created for {request.DisplayRecipient} from {FormatIfDate(request.DisplayFrom)} to {FormatIfDate(request.DisplayValue)}{because}"
         );
 
         var selfRequest = request.DisplayRequester == request.DisplayRecipient;
@@ -123,7 +131,8 @@ public class CommandRequestService(
 
     public async Task SetRequestReviewState(DomainCommandRequest request, string reviewerId, ReviewState newState)
     {
-        await commandRequestContext.Update(request.Id, Builders<DomainCommandRequest>.Update.Set($"reviews.{reviewerId}", newState));
+        var rollback = Builders<DomainCommandRequest>.Update.Set($"reviews.{reviewerId}", newState).Unset(x => x.Outcome);
+        await commandRequestContext.Update(request.Id, rollback);
     }
 
     public async Task SetRequestOverride(DomainCommandRequest request, ReviewState newState, string actorId)
@@ -134,9 +143,31 @@ public class CommandRequestService(
         );
     }
 
+    public Task<bool> CommitOverride(DomainCommandRequest request, ReviewState newState, string actorId)
+    {
+        return Commit(request.Id, CommandRequestCommit.Override(newState, actorId));
+    }
+
+    public Task<bool> CommitReview(DomainCommandRequest request, string reviewerId, ReviewState newState)
+    {
+        return Commit(request.Id, CommandRequestCommit.Review(reviewerId, newState));
+    }
+
+    private async Task<bool> Commit(string id, PipelineDefinition<DomainCommandRequest, DomainCommandRequest> pipeline)
+    {
+        var updated = await commandRequestContext.UpdateIfOpen(id, pipeline);
+        if (updated is null)
+        {
+            throw new BadRequestException("This request has already been resolved");
+        }
+
+        return updated.Outcome is not null;
+    }
+
     public async Task ClearRequestOverride(DomainCommandRequest request)
     {
-        await commandRequestContext.Update(request.Id, Builders<DomainCommandRequest>.Update.Unset(x => x.OverriddenState).Unset(x => x.OverriddenBy));
+        var rollback = Builders<DomainCommandRequest>.Update.Unset(x => x.OverriddenState).Unset(x => x.OverriddenBy).Unset(x => x.Outcome);
+        await commandRequestContext.Update(request.Id, rollback);
     }
 
     public ReviewState GetReviewState(string id, string reviewer)

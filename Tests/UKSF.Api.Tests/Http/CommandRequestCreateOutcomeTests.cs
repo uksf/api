@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -125,5 +126,42 @@ public sealed class CommandRequestCreateOutcomeTests : IAsyncLifetime
                                 .Find(FilterDefinition<DomainCommandRequest>.Empty)
                                 .SingleAsync();
         stored.Outcome.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("rank")]
+    [InlineData("discharge")]
+    [InlineData("role")]
+    [InlineData("chainofcommandposition")]
+    [InlineData("unitremoval")]
+    [InlineData("transfer")]
+    [InlineData("reinstate")]
+    public async Task A_create_body_cannot_set_reviews_override_or_created_date(string route)
+    {
+        var forgedReviewer = ObjectId.GenerateNewId().ToString();
+        var forgedBy = ObjectId.GenerateNewId().ToString();
+        var body = new Dictionary<string, object>
+        {
+            ["recipient"] = _recipient,
+            ["value"] = "Corporal",
+            ["secondaryValue"] = "2iC",
+            ["reason"] = "reason",
+            ["reviews"] = new Dictionary<string, int> { [forgedReviewer] = (int)ReviewState.Approved },
+            ["overriddenState"] = (int)ReviewState.Approved,
+            ["overriddenBy"] = forgedBy,
+            ["dateCreated"] = new DateTime(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc)
+        };
+
+        var response = await _client.PostAsJsonAsync($"/commandrequests/Create/{route}", body);
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var stored = await _host.Database.GetCollection<DomainCommandRequest>("commandRequests")
+                                .Find(FilterDefinition<DomainCommandRequest>.Empty)
+                                .SingleAsync();
+        stored.Reviews.Keys.Should().NotContain(forgedReviewer);
+        stored.Reviews.Should().ContainKey(_caller).WhoseValue.Should().Be(ReviewState.Pending);
+        stored.OverriddenState.Should().BeNull();
+        stored.OverriddenBy.Should().BeNull();
+        stored.DateCreated.Should().BeCloseTo(DateTime.UtcNow, TimeSpan.FromMinutes(1));
     }
 }

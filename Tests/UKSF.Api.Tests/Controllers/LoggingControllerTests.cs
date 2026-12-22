@@ -18,7 +18,6 @@ public class LoggingControllerTests
     private readonly Mock<ILogContext> _mockLogContext;
     private readonly Mock<IAuditLogContext> _mockAuditLogContext;
     private readonly Mock<IErrorLogContext> _mockErrorLogContext;
-    private readonly Mock<ILauncherLogContext> _mockLauncherLogContext;
     private readonly Mock<IDiscordLogContext> _mockDiscordLogContext;
     private readonly LoggingController _controller;
 
@@ -27,16 +26,9 @@ public class LoggingControllerTests
         _mockLogContext = new Mock<ILogContext>();
         _mockAuditLogContext = new Mock<IAuditLogContext>();
         _mockErrorLogContext = new Mock<IErrorLogContext>();
-        _mockLauncherLogContext = new Mock<ILauncherLogContext>();
         _mockDiscordLogContext = new Mock<IDiscordLogContext>();
 
-        _controller = new LoggingController(
-            _mockLogContext.Object,
-            _mockAuditLogContext.Object,
-            _mockErrorLogContext.Object,
-            _mockLauncherLogContext.Object,
-            _mockDiscordLogContext.Object
-        );
+        _controller = new LoggingController(_mockLogContext.Object, _mockAuditLogContext.Object, _mockErrorLogContext.Object, _mockDiscordLogContext.Object);
     }
 
     [Fact]

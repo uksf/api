@@ -1,0 +1,35 @@
+H	d998ea8f-765d-419c-b74f-33159451f170	1	server	1	1797610517103	1	2
+R	14	2:214	O_Soldier_F	EAST	Alpha 1-1	Abdullah Habibzai			0	1	
+R	25	O_Soldier_F	CfgVehicles	Rifleman	EdSubcat_Personnel	
+R	14	2:226	O_Soldier_F	EAST	Alpha 1-3	Abdul-Aziz Muhtaram			0	1	
+R	14	2:231	C_man_1	CIV	Alpha 1-1	Achilleas Oikonomopulu			0	1	
+R	25	C_man_1	CfgVehicles	Civilian	EdSubcat_Personnel	
+R	14	2:239	O_Truck_02_transport_F	EAST	Alpha 1-5				0	0	
+R	25	O_Truck_02_transport_F	CfgVehicles	KamAZ Transport	EdSubcat_Cars	181.5
+R	14	2:246	O_Soldier_F	EAST	Alpha 1-5	Faisal Habibi			0	1	
+R	5	2:214	2:29	2:29	B_65x39_Caseless	Body	0.7439	#structural	0.3166	RightArm	0.0225	Head	0.0219
+R	5	2:214	2:29	2:29	B_65x39_Caseless	Body	0.1079	#structural	0.0459
+R	5	2:214	2:29	2:29	B_65x39_Caseless	Body	0.6363	#structural	0.2708	RightArm	0.0196	Head	0.0223
+R	4	2:214	2:29	2:29
+R	4	2:239	2:239	
+R	5	2:246	2:239		vehiclehit	#structural	1
+R	4	2:246	2:239	
+R	5	2:226	2:29	2:29	B_65x39_Caseless	Body	0.745	#structural	0.317	RightArm	0.0372	Head	0.038	LeftArm	0.0239
+R	4	2:226	2:29	2:29
+R	5	2:231	2:29	2:29	B_65x39_Caseless	Body	4.5254	#structural	0.7656	RightArm	0.0974	Head	0.1544	LeftArm	0.0304
+R	4	2:231	2:29	2:29
+H	d998ea8f-765d-419c-b74f-33159451f170	3	client	1	1797610519055	1	2
+R	14	2:29	B_Soldier_F	WEST	Alpha 1-1	uksflifecycle	76561198041153310	Lifecycle player 1	0	1	MAIN
+R	1	2:29	1	arifle_MX_ACO_pointer_F		Single	30Rnd_65x39_caseless_mag	B_65x39_Caseless	2990.2346	2995.6587	6.3947	0.6835	752.4982	1.438	
+R	25	arifle_MX_ACO_pointer_F	CfgWeapons	MX		AssaultRifle
+R	25	B_65x39_Caseless	CfgAmmo			shotBullet
+R	2	1	2:214	2989.9946	3012.8867	6.3698	["spine3","hit_spine3"]
+R	1	2:29	2	arifle_MX_ACO_pointer_F		Single	30Rnd_65x39_caseless_mag	B_65x39_Caseless	2990.2227	2995.6335	6.3996	-0.9481	752.4869	4.3302	
+R	2	2	2:214	2989.9927	3012.8872	6.37	["spine3","hit_spine3"]
+R	2	2	2:214	2989.9924	3012.9033	6.37	["spine3","hit_spine3"]
+H	d998ea8f-765d-419c-b74f-33159451f170	3	client	5	1797610563101	1	2
+R	1	2:29	3	arifle_MX_ACO_pointer_F		Single	30Rnd_65x39_caseless_mag	B_65x39_Caseless	3032.105	3125.6875	5.2676	-44.067	751.1774	6.8416	
+R	2	3	2:226	3006.0193	3013.1174	6.3673	["spine3","hit_spine3"]
+H	d998ea8f-765d-419c-b74f-33159451f170	3	client	6	1797610573861	1	2
+R	1	2:29	4	arifle_MX_ACO_pointer_F		Single	30Rnd_65x39_caseless_mag	B_65x39_Caseless	3032.1096	3125.6777	5.2702	-43.3435	751.2013	8.6111	
+R	2	4	2:231	2978.0449	3013.1116	6.3677	["spine3","hit_spine3"]

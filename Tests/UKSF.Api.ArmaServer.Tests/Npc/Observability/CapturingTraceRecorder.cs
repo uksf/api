@@ -9,7 +9,6 @@ namespace UKSF.Api.ArmaServer.Tests.Npc.Observability;
 
 public sealed record CapturedTrace(string Type, string Session, string Npc, string Turn, string Utt, BsonDocument Data);
 
-/// Keeps recorded events in memory, converted the same way the real recorder converts them.
 public sealed class CapturingTraceRecorder : INpcTraceRecorder
 {
     public List<CapturedTrace> Events { get; } = [];

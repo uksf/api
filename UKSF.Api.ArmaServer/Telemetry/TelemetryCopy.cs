@@ -4,8 +4,11 @@ namespace UKSF.Api.ArmaServer.Telemetry;
 
 internal static class TelemetryCopy
 {
+    private const int CheckpointBatch = 64;
+
     public static async Task<bool> IngestLaunch(
         TelemetryService service,
+        TelemetryLaunchRecord record,
         string spool,
         string launchFolder,
         Action<string> report,
@@ -29,7 +32,7 @@ internal static class TelemetryCopy
                 cancellationToken.ThrowIfCancellationRequested();
                 var producer = Admitted(spool, producerDir, report);
                 if (producer is null) return false;
-                if (!producer.Value || !await IngestProducer(service, producerDir, report, cancellationToken)) complete = false;
+                if (!producer.Value || !await IngestProducer(service, record, launchFolder, producerDir, report, cancellationToken)) complete = false;
             }
         }
 
@@ -49,39 +52,65 @@ internal static class TelemetryCopy
         return false;
     }
 
-    private static async Task<bool> IngestProducer(TelemetryService service, string folder, Action<string> report, CancellationToken cancellationToken)
+    private static async Task<bool> IngestProducer(
+        TelemetryService service,
+        TelemetryLaunchRecord record,
+        string launchFolder,
+        string folder,
+        Action<string> report,
+        CancellationToken cancellationToken
+    )
     {
         var files = Files(folder, cancellationToken).ToList();
         var sealedByStem = files.Where(Sealed).ToDictionary(Stem, StringComparer.Ordinal);
         var complete = true;
-        foreach (var path in files)
+        var uncheckpointed = 0;
+        try
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            try
+            foreach (var path in files)
             {
-                if ((File.GetAttributes(path) & FileAttributes.Directory) != 0 || (!Sealed(path) && !Open(path)))
+                cancellationToken.ThrowIfCancellationRequested();
+                var progressKey = Path.GetRelativePath(launchFolder, path);
+                if (record.Committed.Contains(progressKey)) continue;
+                try
                 {
-                    report("unrecognized " + path);
-                    complete = false;
-                }
-                else if (!Sealed(path) && sealedByStem.TryGetValue(Stem(path), out var sealedPath))
-                {
-                    if (!await Redundant(path, sealedPath, cancellationToken))
+                    if ((File.GetAttributes(path) & FileAttributes.Directory) != 0 || (!Sealed(path) && !Open(path)))
                     {
-                        report($"open {path} holds rows its sealed segment {sealedPath} does not");
+                        report("unrecognized " + path);
+                        complete = false;
+                    }
+                    else if (!Sealed(path) && sealedByStem.TryGetValue(Stem(path), out var sealedPath))
+                    {
+                        if (!await Redundant(path, sealedPath, cancellationToken))
+                        {
+                            report($"open {path} holds rows its sealed segment {sealedPath} does not");
+                            complete = false;
+                        }
+                    }
+                    else if (await Ingest(service, path, report, cancellationToken))
+                    {
+                        record.Committed.Add(progressKey);
+                        if (++uncheckpointed == CheckpointBatch)
+                        {
+                            service.Launches.Save(record);
+                            uncheckpointed = 0;
+                        }
+                    }
+                    else
+                    {
                         complete = false;
                     }
                 }
-                else if (!await Ingest(service, path, report, cancellationToken))
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
+                    report("read-error " + path);
                     complete = false;
                 }
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
-            {
-                report("read-error " + path);
-                complete = false;
-            }
+        }
+        finally
+        {
+            if (uncheckpointed > 0) service.Launches.Save(record);
         }
 
         return complete;
@@ -105,8 +134,10 @@ internal static class TelemetryCopy
         await ReadBounded(openPath, cancellationToken) is { } open &&
         TelemetrySegment.Validate(sealedPath, cancellationToken, TelemetrySegment.CompleteLines(open)) is not null;
 
+    internal static Func<string, CancellationToken, Task<byte[]>> ReadFile = File.ReadAllBytesAsync;
+
     private static async Task<byte[]> ReadBounded(string path, CancellationToken cancellationToken) =>
-        new FileInfo(path).Length > TelemetrySegment.DecodedLimit ? null : await File.ReadAllBytesAsync(path, cancellationToken);
+        new FileInfo(path).Length > TelemetrySegment.DecodedLimit ? null : await ReadFile(path, cancellationToken);
 
     private static string Stem(string path) => Path.GetFileName(path)[..^(Sealed(path) ? 7 : 5)];
 
@@ -122,7 +153,7 @@ internal static class TelemetryCopy
         SegmentIdentity? identity;
         if (Sealed(path))
         {
-            identity = TelemetrySegment.Validate(path, cancellationToken);
+            identity = TelemetrySegment.Validate(bytes, cancellationToken);
         }
         else
         {
@@ -144,8 +175,7 @@ internal static class TelemetryCopy
         }
 
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
-        await using var body = new MemoryStream(bytes, false);
-        var result = await service.Store(segment.Run, segment.Producer, segment.SegNo, hash, body, cancellationToken);
+        var result = await service.StoreValidated(segment, hash, bytes, cancellationToken);
         if (result.Status is "committed" or "duplicate") return true;
         report(result.Status + " " + path);
         return false;

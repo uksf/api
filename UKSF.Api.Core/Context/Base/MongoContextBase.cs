@@ -155,6 +155,21 @@ public abstract class MongoContextBase<T>(IMongoCollectionFactory mongoCollectio
         return _mongoCollection.FindAndUpdateAsync(Builders<T>.Filter.Where(filterExpression), update);
     }
 
+    protected Task<T> FindAndUpdate(FilterDefinition<T> filter, UpdateDefinition<T> update)
+    {
+        return _mongoCollection.FindAndUpdateAsync(filter, update);
+    }
+
+    protected Task<T> FindOneAndUpdate(FilterDefinition<T> filter, PipelineDefinition<T, T> pipeline, FindOneAndUpdateOptions<T> options)
+    {
+        return _mongoCollection.FindOneAndUpdateAsync(filter, pipeline, options);
+    }
+
+    protected Task<T> FindOneAndDelete(FilterDefinition<T> filter)
+    {
+        return _mongoCollection.FindOneAndDeleteAsync(filter);
+    }
+
     protected PagedResult<T> GetSortedPage(FilterDefinition<T> filter, SortDefinition<T> sort, int page, int pageSize, TimeSpan maxTime)
     {
         return _mongoCollection.GetSortedPage(filter, sort, page, pageSize, maxTime);

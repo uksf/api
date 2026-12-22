@@ -5,6 +5,7 @@ using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Signalr.Clients;
+using UKSF.Api.Core.Services;
 using UKSF.Api.Core.Signalr.Hubs;
 
 namespace UKSF.Api.EventHandlers;
@@ -16,12 +17,19 @@ public class NotificationsEventHandler : INotificationsEventHandler
     private readonly IEventBus _eventBus;
     private readonly IHubContext<NotificationHub, INotificationsClient> _hub;
     private readonly IUksfLogger _logger;
+    private readonly INotificationPrivacy _privacy;
 
-    public NotificationsEventHandler(IEventBus eventBus, IHubContext<NotificationHub, INotificationsClient> hub, IUksfLogger logger)
+    public NotificationsEventHandler(
+        IEventBus eventBus,
+        IHubContext<NotificationHub, INotificationsClient> hub,
+        IUksfLogger logger,
+        INotificationPrivacy privacy
+    )
     {
         _eventBus = eventBus;
         _hub = hub;
         _logger = logger;
+        _privacy = privacy;
     }
 
     public void EarlyInit() { }
@@ -41,6 +49,12 @@ public class NotificationsEventHandler : INotificationsEventHandler
 
     private async Task AddedEvent(DomainNotification notification)
     {
-        await _hub.Clients.Group(notification.Owner).ReceiveNotification(notification);
+        var released = _privacy.Release(notification);
+        if (notification is not null && released is null)
+        {
+            return;
+        }
+
+        await _hub.Clients.Group(released.Owner).ReceiveNotification(released);
     }
 }

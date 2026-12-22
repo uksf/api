@@ -75,10 +75,31 @@ public partial class CommandRequestsController(
             throw new NotFoundException($"Request with id {id} not found");
         }
 
-        var state = updateCommandReviewRequest.ReviewState;
+        if (updateCommandReviewRequest.ReviewState is not (ReviewState.Approved or ReviewState.Rejected or ReviewState.Pending))
+        {
+            throw new BadRequestException("Review state is not valid");
+        }
+
+        var state = updateCommandReviewRequest.ReviewState.Value;
         if (updateCommandReviewRequest.Overriden)
         {
-            await commandRequestService.SetRequestOverride(request, state, sessionDomainAccount.Id);
+            var personnel = variablesContext.GetSingle("UNIT_ID_PERSONNEL");
+            var personnelUnit = personnel is null ? null : unitsContext.GetSingle(personnel.AsString());
+            var personnelMember = personnelUnit?.Members.Any(x => x == sessionDomainAccount.Id) == true;
+            var isReviewer = request.Reviews.ContainsKey(sessionDomainAccount.Id);
+            if (!CommandRequestOverride.MayOverride(
+                    request,
+                    sessionDomainAccount.Id,
+                    personnelMember,
+                    httpContextService.UserHasPermission(Permissions.Superadmin),
+                    isReviewer,
+                    DateTime.UtcNow
+                ))
+            {
+                throw new AccessDeniedException("You cannot override this request");
+            }
+
+            var ownsOverride = await commandRequestService.CommitOverride(request, state, sessionDomainAccount.Id);
             request.OverriddenState = state;
             request.OverriddenBy = sessionDomainAccount.Id;
 
@@ -99,53 +120,61 @@ public partial class CommandRequestsController(
                     }
                 );
             }
+
+            await FinishReview(request, sessionDomainAccount.Id, ownsOverride, overridden: true);
+            return;
         }
-        else
+
+        var currentState = commandRequestService.GetReviewState(request.Id, sessionDomainAccount.Id);
+        if (currentState == ReviewState.Error)
         {
-            var currentState = commandRequestService.GetReviewState(request.Id, sessionDomainAccount.Id);
-            if (currentState == ReviewState.Error)
-            {
-                throw new BadRequestException(
-                    $"Getting review state for {sessionDomainAccount} from {request.Id} failed. Reviews: \n{request.Reviews.Select(x => $"{x.Key}: {x.Value}").Aggregate((x, y) => $"{x}\n{y}")}"
-                );
-            }
-
-            if (currentState == state)
-            {
-                return;
-            }
-
-            await commandRequestService.SetRequestReviewState(request, sessionDomainAccount.Id, state);
-            request.Reviews[sessionDomainAccount.Id] = state;
+            throw new BadRequestException(
+                $"Getting review state for {sessionDomainAccount} from {request.Id} failed. Reviews: \n{request.Reviews.Select(x => $"{x.Key}: {x.Value}").Aggregate((x, y) => $"{x}\n{y}")}"
+            );
         }
 
-        var willResolve = commandRequestService.IsRequestApproved(request) || commandRequestService.IsRequestRejected(request);
+        if (currentState == state)
+        {
+            return;
+        }
 
-        if (!willResolve && !updateCommandReviewRequest.Overriden)
+        var ownsVote = await commandRequestService.CommitReview(request, sessionDomainAccount.Id, state);
+        request.Reviews[sessionDomainAccount.Id] = state;
+        if (!ownsVote)
         {
             logger.LogAudit(
                 $"Review state of {displayNameService.GetDisplayName(sessionDomainAccount)} for {request.Type.ToLower()} request for {request.DisplayRecipient} updated to {state}"
             );
         }
 
-        try
-        {
-            await commandRequestCompletionService.Resolve(request.Id);
-        }
-        catch (Exception exception)
-        {
-            if (updateCommandReviewRequest.Overriden)
-            {
-                await commandRequestService.ClearRequestOverride(request);
-            }
-            else
-            {
-                await commandRequestService.SetRequestReviewState(request, sessionDomainAccount.Id, ReviewState.Pending);
-            }
+        await FinishReview(request, sessionDomainAccount.Id, ownsVote, overridden: false);
+    }
 
-            logger.LogError("Command request resolution failed", exception);
-            throw new BadRequestException(exception.Message);
+    private async Task FinishReview(DomainCommandRequest request, string reviewerId, bool ownsResolution, bool overridden)
+    {
+        if (ownsResolution)
+        {
+            try
+            {
+                await commandRequestCompletionService.ApplyCommitted(request.Id);
+            }
+            catch (Exception exception)
+            {
+                if (overridden)
+                {
+                    await commandRequestService.ClearRequestOverride(request);
+                }
+                else
+                {
+                    await commandRequestService.SetRequestReviewState(request, reviewerId, ReviewState.Pending);
+                }
+
+                logger.LogError("Command request resolution failed", exception);
+                throw new BadRequestException(exception.Message);
+            }
         }
+
+        await commandRequestCompletionService.NotifyUpdated();
     }
 
     [HttpPost("exists")]
@@ -164,27 +193,27 @@ public partial class CommandRequestsController(
         DateTime now
     )
     {
-        return requests.Select(x => new CommandRequestDataset
+        var hidden = ReasonVisibility.HiddenRequestReasonTypes(httpContextService);
+        return requests.Select(x =>
             {
-                Data = x,
-                DisplayReason = string.IsNullOrEmpty(x.Reason) ? "None given" : x.Reason,
-                DisplayType = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(x.Type.ToLower()),
-                IconKey = ResolveIcon(x.Type),
-                ColorKey = ResolveColorKey(x.Type),
-                CanOverride = superAdmin ||
-                              (canOverride &&
-                               (isOther
-                                   ? x.DateCreated.AddDays(1) < now
-                                   : x.Reviews.Count > 1 &&
-                                     x.DateCreated.AddDays(1) < now &&
-                                     x.Reviews.Any(y => y.Value == ReviewState.Pending && y.Key != contextId))),
-                Reviews = x.Reviews.Select(y => new CommandRequestReviewDataset
-                    {
-                        Id = y.Key,
-                        Name = displayNameService.GetDisplayName(y.Key),
-                        State = y.Value
-                    }
-                )
+                var hideReason = hidden.Contains(x.Type);
+                return new CommandRequestDataset
+                {
+                    Data = hideReason ? ReasonVisibility.WithoutReason(x) : x,
+                    DisplayReason = ReasonVisibility.DisplayReason(x, hideReason),
+                    ReasonHidden = hideReason,
+                    DisplayType = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(x.Type.ToLower()),
+                    IconKey = ResolveIcon(x.Type),
+                    ColorKey = ResolveColorKey(x.Type),
+                    CanOverride = CommandRequestOverride.MayOverride(x, contextId, canOverride, superAdmin, !isOther, now),
+                    Reviews = x.Reviews.Select(y => new CommandRequestReviewDataset
+                        {
+                            Id = y.Key,
+                            Name = displayNameService.GetDisplayName(y.Key),
+                            State = y.Value
+                        }
+                    )
+                };
             }
         );
     }

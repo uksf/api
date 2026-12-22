@@ -23,6 +23,12 @@ public partial class GameServerProcessManager
             eventName,
             async gameServer =>
             {
+                if (gameServer.ProcessId is null && !gameServer.Status.Launching)
+                {
+                    logger.LogWarning($"Ignoring {eventName} for '{gameServer.Name}': no process is tracked");
+                    return;
+                }
+
                 if (PredatesProcess(gameServer, enqueuedAt))
                 {
                     logger.LogWarning($"Ignoring {eventName} for '{gameServer.Name}': it was sent before the current process started");
@@ -46,8 +52,10 @@ public partial class GameServerProcessManager
             }
         );
 
-    public Task HandleServerStatusAsync(int apiPort, Dictionary<string, object> data, DateTime? enqueuedAt = null) =>
-        WithCurrentServerAsync(
+    public async Task HandleServerStatusAsync(int apiPort, Dictionary<string, object> data, DateTime? enqueuedAt = null)
+    {
+        DomainGameServer observedRow = null;
+        await WithCurrentServerAsync(
             apiPort,
             "server_status",
             async gameServer =>
@@ -73,12 +81,16 @@ public partial class GameServerProcessManager
 
                 status.Running = true;
                 status.Launching = false;
-                status.MaxPlayers = gameServerHelpers.GetMaxPlayerCountFromConfig(gameServer);
                 status.LastEventReceived = DateTime.UtcNow;
                 await gameServersContext.Update(gameServer.Id, GameServerUpdates.Observed(status, observed));
-                await PushServerUpdateAsync(gameServersContext.GetSingle(gameServer.Id) ?? gameServer);
+                observedRow = gameServersContext.GetSingle(gameServer.Id);
             }
         );
+        if (observedRow is not null)
+        {
+            await PublishWithKnownCountAsync(observedRow);
+        }
+    }
 
     private HashSet<string> ApplyStatusFields(GameServerStatus status, IReadOnlyDictionary<string, object> data)
     {

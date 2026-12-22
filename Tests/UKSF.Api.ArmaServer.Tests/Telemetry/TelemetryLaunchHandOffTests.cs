@@ -101,6 +101,16 @@ public sealed class TelemetryLaunchHandOffTests : IDisposable
         _spool.Service.Launches.Read().Items.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task StartTimesOutWhileSystemdStartsTheUnit_CopiesAfterTheUnitExitsWithoutAnApiRestart()
+    {
+        _systemctl.StartTimesOutAs = FakeUnitState.Active;
+
+        FluentActions.Invoking(() => Start("dedi", SyntheticMain)).Should().Throw<TimeoutException>();
+
+        await RunToExitAndExpectCopied(SyntheticMain);
+    }
+
     private TelemetryLaunchRecord IntentOf(TelemetryService writer)
     {
         var record = new TelemetryLaunchRecord

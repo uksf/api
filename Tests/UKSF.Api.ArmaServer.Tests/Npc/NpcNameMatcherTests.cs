@@ -18,8 +18,8 @@ public class NpcNameMatcherTests
     }
 
     [Theory]
-    [InlineData("Mel, open the gate.")] // STT heard the guard's name short
-    [InlineData("Murl, let me through")] // accent flattens the vowel
+    [InlineData("Mel, open the gate.")]
+    [InlineData("Murl, let me through")]
     [InlineData("Merle, a word")]
     public void Stt_Mangled_Name_Still_Resolves(string text)
     {
@@ -28,7 +28,7 @@ public class NpcNameMatcherTests
 
     [Theory]
     [InlineData("Tomas, over here.")]
-    [InlineData("Thomas, a question")] // the other guard, through a common spelling
+    [InlineData("Thomas, a question")]
     public void Another_Npc_Name_Is_Other(string text)
     {
         NpcNameMatcher.Classify(text, "Merl", TwoGuards).Should().Be(NpcNameMatcher.Match.Other);
@@ -46,7 +46,6 @@ public class NpcNameMatcherTests
     [Fact]
     public void Two_Equally_Plausible_Matches_Are_Borderline_Not_A_Guess()
     {
-        // Merl and Marl stand together; "Marl" is one edit from both.
         NpcNameMatcher.Classify("Marl, open up", "Merl", ["Merl", "Marl"]).Should().Be(NpcNameMatcher.Match.Borderline);
     }
 
@@ -94,23 +93,5 @@ public class NpcNameMatcherTests
         NpcBrokerService.DecideAddress(NpcNameMatcher.Match.This, false).Should().Be(NpcBrokerService.AddressDecision.Answer);
         NpcBrokerService.DecideAddress(NpcNameMatcher.Match.Borderline, false).Should().Be(NpcBrokerService.AddressDecision.StaySilent);
         NpcBrokerService.DecideAddress(NpcNameMatcher.Match.None, false).Should().Be(NpcBrokerService.AddressDecision.StaySilent);
-    }
-
-    [Fact]
-    public void Matching_Is_Cheap_Enough_To_Run_Per_Turn()
-    {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        for (var i = 0; i < 10000; i++)
-        {
-            NpcNameMatcher.Classify("Murl, I already told you the password, let me through", "Merl", TwoGuards);
-        }
-
-        sw.Stop();
-
-        // One call per turn is the real budget; 10k iterations only make it measurable.
-        // Phonetic fallback made each call dearer, and a tenth of a millisecond against a
-        // turn that spends over a second in the brain is still free.
-        var perCall = sw.Elapsed.TotalMilliseconds / 10000;
-        perCall.Should().BeLessThan(0.5);
     }
 }

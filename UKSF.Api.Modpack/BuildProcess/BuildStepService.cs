@@ -92,6 +92,7 @@ public class BuildStepService : IBuildStepService
             new ModpackBuildStep(BuildStepPatchDependencies.Name),
             new ModpackBuildStep(BuildStepSignDependencies.Name),
             new ModpackBuildStep(BuildStepDeploy.Name),
+            new ModpackBuildStep(BuildStepRcSmoke.Name),
             new ModpackBuildStep(BuildStepKeys.Name),
             new ModpackBuildStep(BuildStepCbaSettings.Name),
             new ModpackBuildStep(BuildStepBuildRepo.Name)

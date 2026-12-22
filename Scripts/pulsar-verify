@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+fail() { echo "pulsar-verify: $*" >&2; exit 1; }
+
+[[ -n ${1:-} && -d $1 ]] || { echo "usage: $0 <candidate tree>" >&2; exit 2; }
+main=$(cd "$(dirname "$0")/.." && pwd)
+head=$(cd "$1" && pwd)
+
+tests() { (cd "$1" && find Tests -type f \( -name '*.cs' -o -name '*.csproj' \) -not -path '*/bin/*' -not -path '*/obj/*' | sort); }
+missing=$(tests "$main" | while read -r f; do [[ -f $head/$f && ! -L $head/$f ]] || echo "$f"; done)
+[[ -z $missing ]] || fail "candidate deletes test files that main has; only a direct change to main may delete them:
+$missing"
+
+[[ -f $head/UKSF.Api.sln && ! -L $head/UKSF.Api.sln ]] && cmp -s "$main/UKSF.Api.sln" "$head/UKSF.Api.sln" ||
+  fail "candidate changes UKSF.Api.sln, which decides the projects dotnet test runs; only a direct change to main may change it"
+
+tools=$(mktemp -d)
+trap 'rm -rf "$tools"' EXIT
+export DOTNET_ROOT=$tools/dotnet DOTNET_CLI_HOME=$tools NUGET_PACKAGES=$tools/nuget DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
+curl -fsSL --retry 3 -o "$tools/dotnet-install.sh" https://dot.net/v1/dotnet-install.sh || fail "could not download dotnet-install.sh"
+bash "$tools/dotnet-install.sh" --channel 11.0 --install-dir "$DOTNET_ROOT" >/dev/null || fail "could not install the .NET 11 SDK"
+export PATH="$DOTNET_ROOT:$PATH"
+echo "pulsar-verify: dotnet $(dotnet --version)"
+
+cd "$head"
+echo "pulsar-verify: dotnet test UKSF.Api.sln -c Release"
+dotnet test UKSF.Api.sln -c Release || fail "dotnet test failed"
+echo "pulsar-verify: dotnet publish UKSF.Api/UKSF.Api.csproj -c Release -r linux-x64 --self-contained"
+dotnet publish UKSF.Api/UKSF.Api.csproj -c Release -r linux-x64 --self-contained -o "$tools/out" || fail "dotnet publish failed"
+echo "pulsar-verify: pass"

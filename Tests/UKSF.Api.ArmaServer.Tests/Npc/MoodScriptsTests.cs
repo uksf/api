@@ -12,8 +12,6 @@ public class MoodScriptsTests
     {
         MoodScripts.All.Should().BeEquivalentTo(["neutral", "angry", "afraid", "sad", "happy"]);
 
-        // neutral is rendered by the same engine as the moods, from the same seed, so a
-        // player never hears one engine for neutral and another the moment a mood turns.
         MoodScripts.Generated.Should().Contain(MoodScripts.Neutral);
     }
 

@@ -8,6 +8,7 @@ using MongoDB.Driver;
 using Moq;
 using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
+using UKSF.Api.Core.Tests.Common;
 using UKSF.Api.Tests.Common;
 using Xunit;
 

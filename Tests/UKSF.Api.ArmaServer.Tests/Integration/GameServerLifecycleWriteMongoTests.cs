@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -74,7 +75,12 @@ public sealed class GameServerLifecycleWriteMongoTests : GameServerMongoHarness
     public async Task StopPhaseEvent_KeepsARenameWrittenAfterItsRead()
     {
         var (context, server) = await Seed(
-            new DomainGameServer { ApiPort = 2502, Status = new GameServerStatus { Running = true, StopPhase = StopPhase.Ending } }
+            new DomainGameServer
+            {
+                ApiPort = 2502,
+                ProcessId = 2502,
+                Status = new GameServerStatus { Running = true, StopPhase = StopPhase.Ending }
+            }
         );
         var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
 
@@ -145,6 +151,51 @@ public sealed class GameServerLifecycleWriteMongoTests : GameServerMongoHarness
         stored.Name.Should().Be("Renamed");
         stored.Status.CurrentMissionSessionId.Should().Be("session-edited");
         stored.Status.Map.Should().Be("Altis");
+    }
+
+    [Fact]
+    public async Task Heartbeat_PublishesARenameWrittenAfterItsReadWithTheNewStatus()
+    {
+        var published = await PublishHeartbeatAfterCompetingEdit(2506, Builders<DomainGameServer>.Update.Set(x => x.Name, "Renamed"));
+
+        published.Name.Should().Be("Renamed");
+        published.Status.Map.Should().Be("Altis");
+        published.Status.Players.Should().Equal("Ada", "Bea");
+    }
+
+    [Fact]
+    public async Task Heartbeat_PublishesAConfigEditWrittenAfterItsReadWithTheNewStatus()
+    {
+        var published = await PublishHeartbeatAfterCompetingEdit(
+            2507,
+            Builders<DomainGameServer>.Update.Set(x => x.Port, 2399).Set(x => x.NumberHeadlessClients, 3).Set(x => x.Password, "edited")
+        );
+
+        published.Port.Should().Be(2399);
+        published.NumberHeadlessClients.Should().Be(3);
+        published.Password.Should().BeNull();
+        published.Status.Map.Should().Be("Altis");
+        published.Status.Players.Should().Equal("Ada", "Bea");
+    }
+
+    private async Task<DomainGameServer> PublishHeartbeatAfterCompetingEdit(int apiPort, UpdateDefinition<DomainGameServer> edit)
+    {
+        var (context, _) = await Seed(
+            new DomainGameServer
+            {
+                ApiPort = apiPort,
+                Port = 2302,
+                ProcessId = 1,
+                Status = new GameServerStatus { Running = true, Players = ["Ada"] }
+            }
+        );
+        context.Competing = edit;
+        var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
+
+        await manager.HandleServerStatusAsync(apiPort, new Dictionary<string, object> { ["map"] = "Altis", ["players"] = new List<object> { "Ada", "Bea" } });
+
+        Published.Should().ContainSingle();
+        return Published[0].Server;
     }
 
     private sealed class RenameAfterRead(IMongoDatabase database, MongoDB.Driver.IMongoCollection<DomainGameServer> stored)

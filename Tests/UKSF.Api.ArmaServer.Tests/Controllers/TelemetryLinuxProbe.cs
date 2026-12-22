@@ -53,11 +53,3 @@ internal static class TelemetryLinuxProbe
         return script;
     }
 }
-
-internal sealed class LinuxFactAttribute : FactAttribute
-{
-    public LinuxFactAttribute()
-    {
-        if (!OperatingSystem.IsLinux()) Skip = "Linux child probe";
-    }
-}

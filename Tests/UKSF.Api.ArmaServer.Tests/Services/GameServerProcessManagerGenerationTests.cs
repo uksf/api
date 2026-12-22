@@ -9,6 +9,7 @@ using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Processes;
 using Xunit;
 using UKSF.Api.ArmaServer.Tests;
@@ -38,6 +39,32 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
             Status = status ?? new GameServerStatus { Running = true }
         };
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task SingleServerCommand_RejectsAReplacementProcess(bool kill, bool headless)
+    {
+        var requested = Server();
+        var current = Server();
+        if (headless)
+        {
+            current.HeadlessClients = [new TrackedProcess(123, _processStart)];
+        }
+        else
+        {
+            requested.ProcessStartedAt = _processStart.AddMinutes(-1);
+        }
+
+        _servers.Add(current);
+        var command = () => kill ? _sut.KillServerAsync(requested, true) : _sut.StopServerAsync(requested);
+
+        await command.Should().ThrowAsync<BadRequestException>().WithMessage("*process*changed*");
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
+        _mockHttpClientFactory.Verify(x => x.CreateClient(It.IsAny<string>()), Times.Never);
+        _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
+    }
+
     [Fact]
     public async Task Monitor_WhenTheRecordMovedToANewProcessAfterTheSnapshot_LeavesTheNewProcessAlone()
     {
@@ -45,13 +72,20 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
         stale.ProcessId = 1;
         var current = Server();
         _servers.Add(current);
-        var calls = 0;
-        _mockContext.Setup(x => x.Get()).Returns(() => ++calls == 1 ? [stale] : new List<DomainGameServer>());
+        var probed = new List<int>();
+        OwnedProcesses.SightingReader.Value = processId =>
+        {
+            probed.Add(processId);
+            return processId == current.ProcessId
+                ? new ProcessSighting(ProcessSight.Present, current.ProcessStartedAt, current.ProcessBootId, current.ProcessStartTicks)
+                : new ProcessSighting(ProcessSight.Absent);
+        };
 
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(1000);
+        await _sut.CheckServer(stale);
 
         current.ProcessId.Should().Be(_process.Id);
+        probed.Should().Contain(_process.Id);
+        probed.Should().NotContain(1);
         _mockContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
     }
 
@@ -71,14 +105,64 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
     }
 
     [Fact]
-    public async Task KillAll_SkipsAListedProcessThatAnotherApiOwns()
+    public async Task KillAll_WhenTheForeignPidIsLiveWithAnotherStartIdentity_SignalsOnlyTheOwnedProcess()
     {
-        _mockContext.Setup(x => x.Get()).Returns(new List<DomainGameServer>());
+        await KillAllLeavesTheForeignServer(new ProcessSighting(ProcessSight.Present, _processStart.AddMinutes(3), "boot-now", 999));
+    }
 
-        var killed = await _sut.KillAllAsync(_sut.KillAllTargets());
+    [Fact]
+    public async Task KillAll_WhenTheForeignPidIsMissing_SignalsOnlyTheOwnedProcess()
+    {
+        await KillAllLeavesTheForeignServer(new ProcessSighting(ProcessSight.Absent));
+    }
 
-        killed.Should().Be(0);
-        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
+    private async Task KillAllLeavesTheForeignServer(ProcessSighting foreignSighting)
+    {
+        var owned = Server();
+        var foreign = Server();
+        foreign.Id = "foreign";
+        foreign.Name = "Other";
+        foreign.ProcessId = _process.Id + 1000;
+        foreign.ProcessStartedAt = _processStart.AddMinutes(-5);
+        foreign.ProcessBootId = "other-boot";
+        foreign.ProcessStartTicks = 100;
+        _servers.Add(owned);
+        _servers.Add(foreign);
+        var ownedId = owned.ProcessId!.Value;
+        var foreignId = foreign.ProcessId!.Value;
+        _mockContext.Setup(x => x.Get()).Returns(() => _servers);
+        var exited = TestProcess.Exited();
+        var foreignProcess = TestProcess.Exited();
+        var probed = new List<int>();
+        var killed = false;
+        OwnedProcesses.SightingReader.Value = processId =>
+        {
+            probed.Add(processId);
+            if (processId == foreignId)
+            {
+                return foreignSighting;
+            }
+
+            return !killed && processId == ownedId
+                ? new ProcessSighting(ProcessSight.Present, owned.ProcessStartedAt, owned.ProcessBootId, owned.ProcessStartTicks)
+                : new ProcessSighting(ProcessSight.Absent);
+        };
+        _mockProcessUtilities.Setup(x => x.FindProcessById(ownedId)).Returns(exited);
+        _mockProcessUtilities.Setup(x => x.FindProcessById(foreignId)).Returns(foreignProcess);
+        _mockProcessUtilities.Setup(x => x.KillProcess(exited)).Callback(() => killed = true);
+
+        var signalled = await _sut.KillAllAsync(_sut.KillAllTargets());
+
+        signalled.Should().Be(1);
+        probed.Should().Contain(ownedId);
+        probed.Should().Contain(foreignId);
+        _mockProcessUtilities.Verify(x => x.KillProcess(exited), Times.Once);
+        _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Once);
+        _mockProcessUtilities.Verify(x => x.FindProcessById(foreignId), Times.Never);
+        owned.ProcessId.Should().BeNull();
+        foreign.ProcessId.Should().Be(foreignId);
+        exited.Dispose();
+        foreignProcess.Dispose();
     }
 
     [Fact]
@@ -133,7 +217,7 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
     }
 
     [Fact]
-    public async Task Monitor_WhenShutdownIsUnacknowledged_SendsItAgain()
+    public async Task Monitor_WhenShutdownIntentIsUnknown_DoesNotRetry()
     {
         var server = Server(
             new GameServerStatus
@@ -144,15 +228,12 @@ public class GameServerProcessManagerGenerationTests : GameServerProcessManagerT
             }
         );
         _servers.Add(server);
-        _mockContext.Setup(x => x.Get()).Returns([server]);
         var handler = new MockHttpMessageHandler(HttpStatusCode.OK);
         _mockHttpClientFactory.Setup(x => x.CreateClient(It.IsAny<string>())).Returns(() => new HttpClient(handler));
 
-        _sut.EnsureMonitorRunning();
-        await Task.Delay(1500);
+        await _sut.CheckServer(server);
 
-        handler.RequestCount.Should().BeGreaterThanOrEqualTo(1);
-        handler.LastRequestUri.Should().Be("http://127.0.0.1:2303/command");
+        handler.RequestCount.Should().Be(0);
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 

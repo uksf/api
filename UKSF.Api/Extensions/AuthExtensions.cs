@@ -1,9 +1,11 @@
 using System.Text;
 using AspNet.Security.OpenId;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using UKSF.Api.Core.Configuration;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Extensions;
 
@@ -48,6 +50,7 @@ public static class AuthExtensions
                             options.SaveToken = true;
                             options.Events = new JwtBearerEvents
                             {
+                                OnTokenValidated = CurrentPermissionsTransformation.Validate,
                                 OnAuthenticationFailed = context =>
                                 {
                                     context.HttpContext.Items.Add("exception", context.Exception);
@@ -78,14 +81,30 @@ public static class AuthExtensions
                                     context.Response.StatusCode = 401;
                                     return Task.CompletedTask;
                                 },
-                                OnTicketReceived = context =>
+                                OnTicketReceived = async context =>
                                 {
-                                    var idParts = context.Principal?.Claims
-                                                         .First(claim => claim.Type == "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier")
-                                                         .Value.Split('/');
-                                    var id = idParts?[^1];
-                                    context.ReturnUri = $"{context.ReturnUri}?id={id}";
-                                    return Task.CompletedTask;
+                                    var id = context.Principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value.Split('/')[^1];
+                                    if (id == null ||
+                                        id.Length != 17 ||
+                                        id.Any(x => x < '0' || x > '9') ||
+                                        !SteamLinkService.TryReadReturn(context.ReturnUri, out var token))
+                                    {
+                                        context.Fail("Steam identity is invalid");
+                                        return;
+                                    }
+
+                                    var links = context.HttpContext.RequestServices.GetRequiredService<ISteamLinkService>();
+                                    var secret = SteamLinkService.ReadBrowserSecret(context.Request, token);
+                                    if (!await links.Verify(token, id, secret))
+                                    {
+                                        context.Fail("Steam link transaction is invalid");
+                                        return;
+                                    }
+
+                                    context.ReturnUri = Microsoft.AspNetCore.WebUtilities.QueryHelpers.AddQueryString(
+                                        context.ReturnUri,
+                                        new Dictionary<string, string> { ["validation"] = token, ["steamid"] = id }
+                                    );
                                 }
                             };
                         }

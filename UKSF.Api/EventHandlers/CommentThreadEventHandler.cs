@@ -5,8 +5,7 @@ using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Services;
-using UKSF.Api.Signalr.Clients;
-using UKSF.Api.Signalr.Hubs;
+using UKSF.Api.Signalr;
 
 namespace UKSF.Api.EventHandlers;
 
@@ -16,18 +15,13 @@ public class CommentThreadEventHandler : ICommentThreadEventHandler
 {
     private readonly ICommentThreadService _commentThreadService;
     private readonly IEventBus _eventBus;
-    private readonly IHubContext<CommentThreadHub, ICommentThreadClient> _hub;
+    private readonly LiveDelivery _delivery;
     private readonly IUksfLogger _logger;
 
-    public CommentThreadEventHandler(
-        IEventBus eventBus,
-        IHubContext<CommentThreadHub, ICommentThreadClient> hub,
-        ICommentThreadService commentThreadService,
-        IUksfLogger logger
-    )
+    public CommentThreadEventHandler(IEventBus eventBus, LiveDelivery delivery, ICommentThreadService commentThreadService, IUksfLogger logger)
     {
         _eventBus = eventBus;
-        _hub = hub;
+        _delivery = delivery;
         _commentThreadService = commentThreadService;
         _logger = logger;
     }
@@ -43,23 +37,19 @@ public class CommentThreadEventHandler : ICommentThreadEventHandler
     {
         switch (eventModel.EventType)
         {
-            case EventType.Add:
-                await AddedEvent(commentThreadEventData.CommentThreadId, commentThreadEventData.Comment);
-                break;
-            case EventType.Delete:
-                await DeletedEvent(commentThreadEventData.CommentThreadId, commentThreadEventData.Comment);
-                break;
+            case EventType.Add:    await AddedEvent(commentThreadEventData.CommentThreadId, commentThreadEventData.Comment); break;
+            case EventType.Delete: await DeletedEvent(commentThreadEventData.CommentThreadId, commentThreadEventData.Comment); break;
             case EventType.Update: break;
         }
     }
 
     private Task AddedEvent(string id, DomainComment comment)
     {
-        return _hub.Clients.Group(id).ReceiveComment(_commentThreadService.FormatComment(comment));
+        return _delivery.SendComment(id, client => client.ReceiveComment(_commentThreadService.FormatComment(comment)));
     }
 
     private Task DeletedEvent(string id, MongoObject comment)
     {
-        return _hub.Clients.Group(id).DeleteComment(comment.Id);
+        return _delivery.SendComment(id, client => client.DeleteComment(comment.Id));
     }
 }

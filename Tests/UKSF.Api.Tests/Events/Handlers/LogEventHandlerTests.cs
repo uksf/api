@@ -17,7 +17,6 @@ public class LogEventHandlerTests
     private readonly Mock<IAuditLogContext> _mockAuditLogDataService;
     private readonly Mock<IDiscordLogContext> _mockDiscordLogDataService;
     private readonly Mock<IErrorLogContext> _mockErrorLogDataService;
-    private readonly Mock<ILauncherLogContext> _mockLauncherLogDataService;
     private readonly Mock<ILogContext> _mockLogDataService;
     private readonly Mock<IObjectIdConversionService> _mockObjectIdConversionService;
 
@@ -26,7 +25,6 @@ public class LogEventHandlerTests
         _mockLogDataService = new Mock<ILogContext>();
         _mockAuditLogDataService = new Mock<IAuditLogContext>();
         _mockErrorLogDataService = new Mock<IErrorLogContext>();
-        _mockLauncherLogDataService = new Mock<ILauncherLogContext>();
         _mockDiscordLogDataService = new Mock<IDiscordLogContext>();
         _mockObjectIdConversionService = new Mock<IObjectIdConversionService>();
         Mock<IUksfLogger> mockLogger = new();
@@ -39,7 +37,6 @@ public class LogEventHandlerTests
             _mockLogDataService.Object,
             _mockAuditLogDataService.Object,
             _mockErrorLogDataService.Object,
-            _mockLauncherLogDataService.Object,
             _mockDiscordLogDataService.Object,
             mockLogger.Object,
             _mockObjectIdConversionService.Object,
@@ -67,17 +64,6 @@ public class LogEventHandlerTests
         _eventBus.Send(new LoggerEventData(discordLog), "");
 
         _mockDiscordLogDataService.Verify(x => x.Add(discordLog), Times.Once);
-    }
-
-    [Fact]
-    public void When_handling_a_launcher_log()
-    {
-        LauncherLog launcherLog = new("1.0.0", "test");
-
-        _eventBus.Send(new LoggerEventData(launcherLog), "");
-
-        _mockObjectIdConversionService.Verify(x => x.ConvertObjectIds("test"), Times.Once);
-        _mockLauncherLogDataService.Verify(x => x.Add(launcherLog), Times.Once);
     }
 
     [Fact]

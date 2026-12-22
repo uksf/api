@@ -75,7 +75,6 @@ public class AppSettings
 
         public class GithubConfig
         {
-            public string Token { get; set; }
             public string WebhookSecret { get; set; }
             public string AppPrivateKey { get; set; }
             public string AppPrivateKeyFile { get; set; }

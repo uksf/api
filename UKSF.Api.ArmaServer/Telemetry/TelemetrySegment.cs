@@ -16,9 +16,20 @@ internal static class TelemetrySegment
 
     public static SegmentIdentity? Validate(string path, CancellationToken cancellationToken, byte[] prefix = null)
     {
+        using var file = File.OpenRead(path);
+        return Validate(file, cancellationToken, prefix);
+    }
+
+    public static SegmentIdentity? Validate(byte[] member, CancellationToken cancellationToken)
+    {
+        using var file = new MemoryStream(member, false);
+        return Validate(file, cancellationToken, null);
+    }
+
+    private static SegmentIdentity? Validate(Stream file, CancellationToken cancellationToken, byte[] prefix)
+    {
         try
         {
-            using var file = File.OpenRead(path);
             if (!SkipMemberHeader(file) || file.Length - file.Position < TrailerLength) return null;
             var head = new MemoryStream();
             var crc = 0xFFFFFFFFu;

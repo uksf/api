@@ -48,6 +48,12 @@ public static class ChangeUtilities
                 continue;
             }
 
+            if (propertyInfo.IsDefined(typeof(SecretAttribute)))
+            {
+                changes.Add(new Change { Type = ChangeType.Secret, Name = name });
+                continue;
+            }
+
             // Check if this property is a collection type (but not string)
             if (IsCollectionType(propertyInfo.PropertyType))
             {
@@ -185,6 +191,7 @@ public static class ChangeUtilities
                                                    ChangeType.Removal  => $"as '{change.Original}' removed",
                                                    ChangeType.Class    => $"changed:{FormatChanges(change.InnerChanges, indentation + "\t")}",
                                                    ChangeType.List     => $"changed:{FormatListChanges(change.InnerChanges, indentation + "\t")}",
+                                                   ChangeType.Secret   => "changed",
                                                    _                   => $"changed from '{change.Original}' to '{change.Updated}'"
                                                }
                       );
@@ -224,5 +231,9 @@ public enum ChangeType
     Change,
     List,
     Removal,
-    Class
+    Class,
+    Secret
 }
+
+[AttributeUsage(AttributeTargets.Property)]
+public sealed class SecretAttribute : Attribute;

@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Json;
 using System.Text.Json;
 using System.Threading.Tasks;
 using FluentAssertions;
@@ -121,10 +122,55 @@ public sealed class AccountsTrainingLookupTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_member_without_command_is_forbidden()
+    public async Task A_member_without_command_is_forbidden_from_another_members_training()
     {
         var response = await _host.As(ObjectId.GenerateNewId().ToString(), Permissions.Member).GetAsync($"/accounts/training?ids={_held}");
 
         response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task A_member_without_command_asking_for_a_missing_account_is_forbidden_without_reading()
+    {
+        _host.ClearCommands();
+
+        var response = await _host.As(_held, Permissions.Member).GetAsync($"/accounts/training?ids={ObjectId.GenerateNewId()}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        _host.IdBatchReads("accounts").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_member_reads_their_own_training()
+    {
+        var response = await _host.As(_held, Permissions.Member).GetAsync($"/accounts/training?ids={_held}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        var rows = JsonDocument.Parse(await response.Content.ReadAsStringAsync()).RootElement.EnumerateArray().ToList();
+        rows.Select(x => x.GetProperty("id").GetString()).Should().Equal(_held);
+        rows[0].GetProperty("trainings").EnumerateArray().Select(x => x.GetString()).Should().BeEquivalentTo(_trainingA, _trainingB);
+    }
+
+    [Fact]
+    public async Task A_member_asking_for_their_own_and_another_members_training_is_forbidden_without_reading()
+    {
+        _host.ClearCommands();
+
+        var response = await _host.As(_held, Permissions.Member).GetAsync($"/accounts/training?ids={_held}&ids={_unselected}");
+
+        response.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        _host.IdBatchReads("accounts").Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_member_without_command_cannot_update_training()
+    {
+        var client = _host.As(_held, Permissions.Member);
+
+        var put = await client.PutAsync($"/accounts/{_held}/training", JsonContent.Create(new[] { _trainingA }));
+        var patch = await client.PatchAsync("/accounts/training", JsonContent.Create(new { }));
+
+        put.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        patch.StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

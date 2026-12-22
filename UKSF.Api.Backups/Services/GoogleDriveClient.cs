@@ -18,19 +18,19 @@ public interface IGoogleDriveClient
     Task<BackupCloudQuota> GetQuota(CancellationToken cancellationToken = default);
 }
 
-/// <summary>
-///     Thin adapter over the Drive SDK. All policy - what to keep, what to delete, whether there is room - lives in
-///     <see cref="BackupRetentionService" /> so it can be tested without a Google account.
-/// </summary>
-public class GoogleDriveClient(IVariablesService variablesService, IFileSystemProvider fileSystemProvider) : IGoogleDriveClient
+public class GoogleDriveClient(IVariablesService variablesService, IFileSystemProvider fileSystemProvider) : IGoogleDriveClient, IDisposable
 {
     private const string ApplicationName = "UKSF Backups";
     private const string FileFields = "id, name, size, createdTime";
     private const string MimeType = "application/octet-stream";
 
+    private readonly Lock _serviceLock = new();
+    private DriveService _service;
+    private (string ClientId, string ClientSecret, string RefreshToken)? _serviceKey;
+
     public async Task<BackupCloudFile> Upload(string localPath, string fileName, CancellationToken cancellationToken = default)
     {
-        using var service = CreateService();
+        var service = GetService();
 
         var metadata = new Google.Apis.Drive.v3.Data.File { Name = fileName, Parents = [FolderId()] };
 
@@ -50,7 +50,7 @@ public class GoogleDriveClient(IVariablesService variablesService, IFileSystemPr
 
     public async Task<List<BackupCloudFile>> List(CancellationToken cancellationToken = default)
     {
-        using var service = CreateService();
+        var service = GetService();
 
         var request = service.Files.List();
         request.Q = $"'{FolderId()}' in parents and trashed = false";
@@ -63,19 +63,29 @@ public class GoogleDriveClient(IVariablesService variablesService, IFileSystemPr
 
     public async Task Delete(string fileId, CancellationToken cancellationToken = default)
     {
-        using var service = CreateService();
+        var service = GetService();
         await service.Files.Delete(fileId).ExecuteAsync(cancellationToken);
     }
 
     public async Task<BackupCloudQuota> GetQuota(CancellationToken cancellationToken = default)
     {
-        using var service = CreateService();
+        var service = GetService();
 
         var request = service.About.Get();
         request.Fields = "storageQuota";
         var about = await request.ExecuteAsync(cancellationToken);
 
         return new BackupCloudQuota { LimitBytes = about.StorageQuota.Limit ?? long.MaxValue, UsedBytes = about.StorageQuota.Usage ?? 0 };
+    }
+
+    public void Dispose()
+    {
+        lock (_serviceLock)
+        {
+            _service?.Dispose();
+            _service = null;
+            _serviceKey = null;
+        }
     }
 
     private static BackupCloudFile ToCloudFile(Google.Apis.Drive.v3.Data.File file)
@@ -94,19 +104,31 @@ public class GoogleDriveClient(IVariablesService variablesService, IFileSystemPr
         return Required("BACKUP_DRIVE_FOLDER_ID");
     }
 
-    private DriveService CreateService()
+    private DriveService GetService()
     {
-        var flow = new GoogleAuthorizationCodeFlow(
-            new GoogleAuthorizationCodeFlow.Initializer
+        var key = (Required("BACKUP_DRIVE_CLIENT_ID"), Required("BACKUP_DRIVE_CLIENT_SECRET"), Required("BACKUP_DRIVE_REFRESH_TOKEN"));
+
+        lock (_serviceLock)
+        {
+            if (_service is not null && _serviceKey == key)
             {
-                ClientSecrets = new ClientSecrets { ClientId = Required("BACKUP_DRIVE_CLIENT_ID"), ClientSecret = Required("BACKUP_DRIVE_CLIENT_SECRET") },
-                Scopes = [DriveService.ScopeConstants.DriveFile]
+                return _service;
             }
-        );
 
-        var credential = new UserCredential(flow, ApplicationName, new TokenResponse { RefreshToken = Required("BACKUP_DRIVE_REFRESH_TOKEN") });
+            _service?.Dispose();
 
-        return new DriveService(new BaseClientService.Initializer { HttpClientInitializer = credential, ApplicationName = ApplicationName });
+            var flow = new GoogleAuthorizationCodeFlow(
+                new GoogleAuthorizationCodeFlow.Initializer
+                {
+                    ClientSecrets = new ClientSecrets { ClientId = key.Item1, ClientSecret = key.Item2 }, Scopes = [DriveService.ScopeConstants.DriveFile]
+                }
+            );
+
+            var credential = new UserCredential(flow, ApplicationName, new TokenResponse { RefreshToken = key.Item3 });
+            _service = new DriveService(new BaseClientService.Initializer { HttpClientInitializer = credential, ApplicationName = ApplicationName });
+            _serviceKey = key;
+            return _service;
+        }
     }
 
     private string Required(string key)

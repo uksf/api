@@ -30,6 +30,7 @@ using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Extensions;
 using UKSF.Api.Filters;
+using UKSF.Api.Services;
 using UKSF.Api.Middleware;
 using UKSF.Api.Tests.Common;
 
@@ -50,6 +51,8 @@ public sealed class ApiHost : IAsyncDisposable
     }
 
     public IMongoDatabase Database { get; }
+
+    public IServiceProvider Services => _app.Services;
 
     public static async Task<ApiHost> Start(Action<IServiceCollection> configure = null, bool memoryCache = false)
     {
@@ -80,6 +83,7 @@ public sealed class ApiHost : IAsyncDisposable
         builder.Services.AddSingleton(new Mock<IEventBus>().Object);
         builder.Services.AddSingleton(new Mock<IUksfLogger>().Object);
         builder.Services.AddSingleton<IClock, Clock>();
+        builder.Services.AddSingleton<ISteamLinkService, SteamLinkService>();
         builder.Services.AddSingleton<IAccountContext, AccountContext>();
         builder.Services.AddSingleton<IRanksContext, RanksContext>();
         builder.Services.AddSingleton<IDisplayNameService, DisplayNameService>();
@@ -87,6 +91,10 @@ public sealed class ApiHost : IAsyncDisposable
         builder.Services.AddSingleton<IExceptionHandler, ExceptionHandler>();
         builder.Services.AddTransient<ExceptionMiddleware>();
         configure?.Invoke(builder.Services);
+        if (!builder.Services.Any(service => service.ServiceType == typeof(UKSF.Api.Services.IPermissionsService)))
+        {
+            builder.Services.UseSignedFixtureRoles();
+        }
 
         builder.Services.AddControllers(options => options.Filters.Add<ValidateModelStateFilter>())
                .AddApplicationPart(typeof(CommandRequestsHistoryController).Assembly)

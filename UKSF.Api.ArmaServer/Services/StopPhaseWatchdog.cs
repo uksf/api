@@ -30,10 +30,14 @@ public static class StopPhaseWatchdog
             _                    => throw new ArgumentOutOfRangeException(nameof(phase), phase, null)
         };
 
+    public static bool ShutdownUnacknowledged(GameServerStatus status) => status.StopPhase == StopPhase.Ending && status.StopPhaseEnteredAt is null;
+
+    public static bool ShutdownAcknowledged(GameServerStatus status) => status.StopPhase != StopPhase.None && !ShutdownUnacknowledged(status);
+
     public static bool MissionLoaded(GameServerStatus status) => !string.IsNullOrEmpty(status.CurrentMissionSessionId);
 
     public static bool SaveNotYetStored(GameServerStatus status) =>
-        status.StopPhase is StopPhase.Ending or StopPhase.Saving or StopPhase.Delivering && MissionLoaded(status);
+        status.StopPhase is StopPhase.Saving or StopPhase.Delivering || status.StopPhase == StopPhase.Ending && MissionLoaded(status);
 
     public static bool WaitingForAMissionThatNeverLoaded(GameServerStatus status) => status.StopPhase == StopPhase.Ending && !MissionLoaded(status);
 

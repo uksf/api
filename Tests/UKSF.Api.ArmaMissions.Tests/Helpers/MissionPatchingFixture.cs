@@ -95,9 +95,9 @@ public sealed class MissionPatchingFixture : IDisposable
                     }
                 );
 
-        PboTools.Setup(x => x.MakePbo(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+        PboTools.Setup(x => x.MakePbo(It.IsAny<string>(), It.IsAny<string>()))
                 .Returns(Task.CompletedTask)
-                .Callback<string, string, string>((folder, _, _) => CaptureFolder(folder));
+                .Callback<string, string>((folder, _) => CaptureFolder(folder));
 
         return folderPath;
     }

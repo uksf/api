@@ -25,14 +25,15 @@ public sealed class ArmaSyntheticLaunchGateTests : IDisposable
         _temp.Dispose();
     }
 
-    private ArmaSyntheticLaunchGate Gate(LaunchUnits units, bool open = true)
+    private ArmaSyntheticLaunchGate Gate(LaunchUnits units, bool open = true, TimeSpan? acceptanceWait = null)
     {
         var gate = new ArmaSyntheticLaunchGate(
             units,
             "Production",
             _temp.Combine("synthetic.lock"),
             TimeSpan.FromMilliseconds(100),
-            new Mock<IUksfLogger>().Object
+            new Mock<IUksfLogger>().Object,
+            acceptanceWait
         );
         if (open) gate.Open();
         return gate;
@@ -202,6 +203,31 @@ public sealed class ArmaSyntheticLaunchGateTests : IDisposable
         shows.Should().Be(3);
         lockFreeWhileUnknown.Should().BeFalse();
         HostLockFree().Should().BeTrue();
+    }
+
+    [Fact]
+    public void StartThatTimesOut_StopsWaitingAndReleasesHostLockWhenUnitStaysUnknown()
+    {
+        var logger = new Mock<IUksfLogger>();
+        var gate = new ArmaSyntheticLaunchGate(
+            _systemctl.Units,
+            "Production",
+            _temp.Combine("synthetic.lock"),
+            TimeSpan.FromMilliseconds(100),
+            logger.Object,
+            TimeSpan.FromMilliseconds(150)
+        );
+        gate.Open();
+        Action start = () =>
+        {
+            _systemctl.Set(OwnMain, FakeUnitState.QueryError);
+            throw new TimeoutException();
+        };
+
+        FluentActions.Invoking(() => gate.TryAcquire("run-A", start)).Should().Throw<TimeoutException>();
+
+        HostLockFree().Should().BeTrue();
+        logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains(OwnMain) && message.Contains("unknown"))), Times.Once);
     }
 
     private bool HostLockFree()

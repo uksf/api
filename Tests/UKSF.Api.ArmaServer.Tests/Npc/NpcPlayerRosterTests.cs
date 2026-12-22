@@ -13,7 +13,7 @@ public class NpcPlayerRosterTests
 
         NpcPlayerRoster.DisplayName(session, "uid-a").Should().Be("Soldier 1");
         NpcPlayerRoster.DisplayName(session, "uid-b").Should().Be("Soldier 2");
-        NpcPlayerRoster.DisplayName(session, "uid-a").Should().Be("Soldier 1"); // stable
+        NpcPlayerRoster.DisplayName(session, "uid-a").Should().Be("Soldier 1");
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public class NpcPlayerRosterTests
     }
 
     [Theory]
-    [InlineData("I'm looking for the soldiers")] // not an introduction
+    [InlineData("I'm looking for the soldiers")]
     [InlineData("I'm not sure about that")]
     [InlineData("where did they go?")]
     public void Ordinary_Speech_Is_Not_An_Introduction(string text)

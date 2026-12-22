@@ -46,7 +46,7 @@ public class ConnectTeamspeakIdToAccountCommandTests
     [Fact]
     public async Task When_connecting_teamspeak_id()
     {
-        _mockConfirmationCodeService.Setup(x => x.GetConfirmationCodeValue(_confirmationCode)).ReturnsAsync(TeamspeakId);
+        _mockConfirmationCodeService.Setup(x => x.TryConsume(_confirmationCode, TeamspeakId)).ReturnsAsync(true);
 
         var expectedUpdate = Builders<DomainAccount>.Update.Set(x => x.TeamspeakIdentities, [2]).RenderUpdate();
         BsonValue createdUpdate = null;
@@ -85,17 +85,14 @@ public class ConnectTeamspeakIdToAccountCommandTests
     [Fact]
     public async Task When_connecting_teamspeak_id_and_code_is_null()
     {
-        _mockAccountContext.Setup(x => x.GetSingle(_accountId)).Returns(new DomainAccount());
-        _mockConfirmationCodeService.Setup(x => x.GetConfirmationCodeValue(_confirmationCode)).ReturnsAsync((string)null);
+        _mockConfirmationCodeService.Setup(x => x.TryConsume(_confirmationCode, TeamspeakId)).ReturnsAsync(false);
 
         Func<Task> act = async () => await _subject.ExecuteAsync(_accountId, TeamspeakId, _confirmationCode);
 
         await act.Should()
                  .ThrowAsync<InvalidConfirmationCodeException>()
                  .WithMessageAndStatusCode("Confirmation code was invalid or expired. Please try again", 400);
-        _mockConfirmationCodeService.Verify(
-            x => x.ClearConfirmationCodes(It.Is<Func<DomainConfirmationCode, bool>>(m => m(new DomainConfirmationCode { Value = TeamspeakId }))),
-            Times.Once
-        );
+        _mockConfirmationCodeService.Verify(x => x.ClearConfirmationCodes(It.IsAny<Func<DomainConfirmationCode, bool>>()), Times.Never);
+        _mockAccountContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainAccount>>()), Times.Never);
     }
 }

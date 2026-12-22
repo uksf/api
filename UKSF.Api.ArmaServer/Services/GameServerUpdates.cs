@@ -32,7 +32,6 @@ internal static class GameServerUpdates
         {
             Update.Set(x => x.Status.Running, status.Running),
             Update.Set(x => x.Status.Launching, status.Launching),
-            Update.Set(x => x.Status.MaxPlayers, status.MaxPlayers),
             Update.Set(x => x.Status.LastEventReceived, status.LastEventReceived)
         };
         if (observed.Contains("map")) updates.Add(Update.Set(x => x.Status.Map, status.Map));

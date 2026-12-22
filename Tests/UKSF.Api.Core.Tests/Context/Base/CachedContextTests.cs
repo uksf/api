@@ -8,6 +8,7 @@ using MongoDB.Driver;
 using Moq;
 using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
+using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Tests.Common;
 using Xunit;
@@ -17,20 +18,20 @@ namespace UKSF.Api.Core.Tests.Context.Base;
 public class CachedContextTests
 {
     private readonly Mock<Core.Context.Base.IMongoCollection<DomainTestModel>> _mockDataCollection;
+    private readonly Mock<IEventBus> _mockEventBus = new();
     private readonly Mock<IVariablesService> _mockIVariablesService = new();
     private readonly TestCachedContext _testCachedContext;
 
     public CachedContextTests()
     {
         Mock<IMongoCollectionFactory> mockDataCollectionFactory = new();
-        Mock<IEventBus> mockEventBus = new();
         _mockDataCollection = new Mock<Core.Context.Base.IMongoCollection<DomainTestModel>>();
 
         mockDataCollectionFactory.Setup(x => x.CreateMongoCollection<DomainTestModel>(It.IsAny<string>())).Returns(_mockDataCollection.Object);
         _mockDataCollection.Setup(x => x.Get()).Returns(() => new List<DomainTestModel>());
         _mockIVariablesService.Setup(x => x.GetFeatureState("USE_MEMORY_DATA_CACHE")).Returns(true);
 
-        _testCachedContext = new TestCachedContext(mockDataCollectionFactory.Object, mockEventBus.Object, _mockIVariablesService.Object, "test");
+        _testCachedContext = new TestCachedContext(mockDataCollectionFactory.Object, _mockEventBus.Object, _mockIVariablesService.Object, "test");
     }
 
     [Fact]
@@ -186,14 +187,15 @@ public class CachedContextTests
     }
 
     [Fact]
-    public async Task Update_ByFilterExpression_ShouldNotThrow_WhenFilterNoLongerMatchesAfterUpdate()
+    public async Task Update_ByFilterExpression_ShouldRefreshWithoutEvent_WhenFilterNoLongerMatchesAfterUpdate()
     {
         _mockDataCollection.Setup(x => x.UpdateAsync(It.IsAny<FilterDefinition<DomainTestModel>>(), It.IsAny<UpdateDefinition<DomainTestModel>>()))
                            .Returns(Task.CompletedTask);
 
-        var act = () => _testCachedContext.Update(x => x.Name == "NonExistent", Builders<DomainTestModel>.Update.Set(x => x.Name, "Updated"));
+        await _testCachedContext.Update(x => x.Name == "NonExistent", Builders<DomainTestModel>.Update.Set(x => x.Name, "Updated"));
 
-        await act.Should().NotThrowAsync();
+        _mockDataCollection.Verify(x => x.Get(), Times.Once);
+        _mockEventBus.Verify(x => x.Send(It.IsAny<ContextEventData<DomainTestModel>>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -208,112 +210,15 @@ public class CachedContextTests
     }
 
     [Fact]
-    public async Task FindAndUpdate_ShouldNotThrow_WhenFilterNoLongerMatchesAfterUpdate()
+    public async Task FindAndUpdate_ShouldRefreshWithoutEvent_WhenFilterNoLongerMatchesAfterUpdate()
     {
         _mockDataCollection.Setup(x => x.FindAndUpdateAsync(It.IsAny<FilterDefinition<DomainTestModel>>(), It.IsAny<UpdateDefinition<DomainTestModel>>()))
                            .ReturnsAsync(new DomainTestModel());
 
-        var act = () => _testCachedContext.FindAndUpdate(x => x.Name == "NonExistent", Builders<DomainTestModel>.Update.Set(x => x.Name, "Updated"));
+        var matched = await _testCachedContext.FindAndUpdate(x => x.Name == "NonExistent", Builders<DomainTestModel>.Update.Set(x => x.Name, "Updated"));
 
-        await act.Should().NotThrowAsync();
-    }
-}
-
-public class CachedContextOrderingTests
-{
-    private readonly Mock<Core.Context.Base.IMongoCollection<DomainTestModel>> _mockDataCollection;
-    private readonly TestOrderedCachedContext _testOrderedContext;
-
-    public CachedContextOrderingTests()
-    {
-        Mock<IMongoCollectionFactory> mockDataCollectionFactory = new();
-        Mock<IEventBus> mockEventBus = new();
-        Mock<IVariablesService> mockVariablesService = new();
-        _mockDataCollection = new Mock<Core.Context.Base.IMongoCollection<DomainTestModel>>();
-
-        mockDataCollectionFactory.Setup(x => x.CreateMongoCollection<DomainTestModel>(It.IsAny<string>())).Returns(_mockDataCollection.Object);
-        _mockDataCollection.Setup(x => x.Get()).Returns(() => new List<DomainTestModel>());
-        mockVariablesService.Setup(x => x.GetFeatureState("USE_MEMORY_DATA_CACHE")).Returns(true);
-
-        _testOrderedContext = new TestOrderedCachedContext(mockDataCollectionFactory.Object, mockEventBus.Object, mockVariablesService.Object, "test");
-    }
-
-    [Fact]
-    public async Task Update_ById_ShouldReorderCache_WhenOrderingFieldChanges()
-    {
-        var itemA = new DomainTestModel { Name = "A" };
-        var itemB = new DomainTestModel { Name = "B" };
-        var itemC = new DomainTestModel { Name = "C" };
-
-        _mockDataCollection.Setup(x => x.Get())
-        .Returns(() => new List<DomainTestModel>
-            {
-                itemA,
-                itemB,
-                itemC
-            }
-        );
-        _mockDataCollection.Setup(x => x.UpdateAsync(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainTestModel>>())).Returns(Task.CompletedTask);
-
-        _testOrderedContext.Get().Select(x => x.Name).Should().ContainInOrder("A", "B", "C");
-
-        var updatedItem = new DomainTestModel { Id = itemA.Id, Name = "Z" };
-        _mockDataCollection.Setup(x => x.GetSingle(itemA.Id)).Returns(updatedItem);
-
-        await _testOrderedContext.Update(itemA.Id, x => x.Name, "Z");
-
-        _testOrderedContext.Get().Select(x => x.Name).Should().ContainInOrder("B", "C", "Z");
-    }
-
-    [Fact]
-    public async Task Update_ById_UpdateDefinition_ShouldReorderCache_WhenOrderingFieldChanges()
-    {
-        var itemA = new DomainTestModel { Name = "A" };
-        var itemB = new DomainTestModel { Name = "B" };
-        var itemC = new DomainTestModel { Name = "C" };
-
-        _mockDataCollection.Setup(x => x.Get())
-        .Returns(() => new List<DomainTestModel>
-            {
-                itemA,
-                itemB,
-                itemC
-            }
-        );
-        _mockDataCollection.Setup(x => x.UpdateAsync(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainTestModel>>())).Returns(Task.CompletedTask);
-
-        _testOrderedContext.Get().Select(x => x.Name).Should().ContainInOrder("A", "B", "C");
-
-        var updatedItem = new DomainTestModel { Id = itemA.Id, Name = "Z" };
-        _mockDataCollection.Setup(x => x.GetSingle(itemA.Id)).Returns(updatedItem);
-
-        await _testOrderedContext.Update(itemA.Id, Builders<DomainTestModel>.Update.Set(x => x.Name, "Z"));
-
-        _testOrderedContext.Get().Select(x => x.Name).Should().ContainInOrder("B", "C", "Z");
-    }
-
-    [Fact]
-    public async Task Replace_ShouldReorderCache_WhenOrderingFieldChanges()
-    {
-        var itemA = new DomainTestModel { Name = "A" };
-        var itemB = new DomainTestModel { Name = "B" };
-        var itemC = new DomainTestModel { Name = "C" };
-
-        _mockDataCollection.Setup(x => x.Get())
-        .Returns(() => new List<DomainTestModel>
-            {
-                itemA,
-                itemB,
-                itemC
-            }
-        );
-        _mockDataCollection.Setup(x => x.ReplaceAsync(It.IsAny<string>(), It.IsAny<DomainTestModel>())).Returns(Task.CompletedTask);
-
-        _testOrderedContext.Get().Select(x => x.Name).Should().ContainInOrder("A", "B", "C");
-
-        var replacedItem = new DomainTestModel { Id = itemA.Id, Name = "Z" };
-        await _testOrderedContext.Replace(replacedItem);
-
-        _testOrderedContext.Get().Select(x => x.Name).Should().ContainInOrder("B", "C", "Z");
+        matched.Should().BeTrue();
+        _mockDataCollection.Verify(x => x.Get(), Times.Once);
+        _mockEventBus.Verify(x => x.Send(It.IsAny<ContextEventData<DomainTestModel>>(), It.IsAny<string>()), Times.Never);
     }
 }

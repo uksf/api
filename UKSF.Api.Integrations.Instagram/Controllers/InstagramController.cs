@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Mvc;
-using UKSF.Api.Core;
 using UKSF.Api.Integrations.Instagram.Models;
 using UKSF.Api.Integrations.Instagram.Services;
 
@@ -12,12 +11,5 @@ public class InstagramController(IInstagramService instagramService) : Controlle
     public Task<List<InstagramImage>> GetImages()
     {
         return instagramService.GetImagesFromLocalCache();
-    }
-
-    [HttpGet("cache")]
-    [Permissions(Permissions.Admin)]
-    public async Task Cache()
-    {
-        await instagramService.CacheInstagramImages();
     }
 }

@@ -117,8 +117,7 @@ public class CommandRequestsHistoryController(
                 DisplayFrom = request.DisplayFrom,
                 DisplayValue = request.DisplayValue
             },
-            DisplayReason = reasonHidden             ? null :
-                string.IsNullOrEmpty(request.Reason) ? "None given" : request.Reason,
+            DisplayReason = ReasonVisibility.DisplayReason(request, reasonHidden),
             ReasonHidden = reasonHidden,
             DisplayType = CultureInfo.CurrentCulture.TextInfo.ToTitleCase(request.Type.ToLower()),
             ColorKey = CommandRequestsController.ResolveColorKey(request.Type),

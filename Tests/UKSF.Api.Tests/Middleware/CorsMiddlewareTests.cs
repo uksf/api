@@ -233,4 +233,29 @@ public class CorsMiddlewareTests
         nextCalled.Should().BeTrue();
         context.Response.Headers.ContainsKey("Access-Control-Allow-Methods").Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("/github")]
+    [InlineData("/github/branches")]
+    [InlineData("/discord/commands/newGithubIssue")]
+    public async Task InvokeAsync_PathContainingHubSubstring_ShouldNotBeTreatedAsHub(string path)
+    {
+        var middleware = CreateMiddleware();
+        var context = CreateContext(path, "http://localhost:4200");
+        context.Request.Method = "OPTIONS";
+        var nextCalled = false;
+
+        await middleware.InvokeAsync(
+            context,
+            _ =>
+            {
+                nextCalled = true;
+                return Task.CompletedTask;
+            }
+        );
+
+        nextCalled.Should().BeTrue();
+        context.Response.Headers.ContainsKey("Access-Control-Allow-Origin").Should().BeFalse();
+        context.Response.Headers.ContainsKey("Access-Control-Allow-Methods").Should().BeFalse();
+    }
 }

@@ -22,10 +22,12 @@ public class ProcessReader(HostRoots roots)
 
     private Dictionary<string, (IReadOnlyList<string> Argv, string Cgroup)> _identity = [];
     private DateTime? _bootTime;
+    private string _bootId;
 
     public Dictionary<int, RawProcess> ReadProcesses()
     {
         _bootTime ??= ReadBootTime();
+        _bootId ??= HostReader.TryRead(Path.Combine(roots.Proc, "sys/kernel/random/boot_id"))?.Trim();
         Dictionary<int, RawProcess> processes = [];
         Dictionary<string, (IReadOnlyList<string>, string)> identity = [];
         foreach (var directory in Directory.EnumerateDirectories(roots.Proc))
@@ -56,7 +58,9 @@ public class ProcessReader(HostRoots roots)
                 stat.RssPages * PageBytes,
                 known.Argv,
                 known.Cgroup,
-                ReadThreads(directory)
+                ReadThreads(directory),
+                _bootId,
+                stat.StartTicks
             );
         }
 

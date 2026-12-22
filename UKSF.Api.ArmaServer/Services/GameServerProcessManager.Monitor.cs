@@ -25,6 +25,8 @@ public partial class GameServerProcessManager
         }
     }
 
+    internal Task MonitorTask { get; private set; } = Task.CompletedTask;
+
     public void EnsureMonitorRunning()
     {
         lock (_monitorLock)
@@ -33,7 +35,7 @@ public partial class GameServerProcessManager
             _monitorRunning = true;
         }
 
-        _ = Task.Run(MonitorLoop);
+        MonitorTask = Task.Run(MonitorLoop);
     }
 
     private static readonly TimeSpan MonitorRestartDelay = TimeSpan.FromSeconds(2);
@@ -41,36 +43,18 @@ public partial class GameServerProcessManager
 
     private async Task MonitorLoop()
     {
-        var lastInstanceCount = -1;
         try
         {
             while (true)
             {
-                List<DomainGameServer> serversWithProcess;
-                try
+                var tracked = await MonitorTickAsync();
+                if (tracked is null)
                 {
-                    serversWithProcess = gameServersContext.Get().Where(Tracked).ToList();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError("Process monitor failed to read server state, will retry next tick", ex);
                     await Task.Delay(TimeSpan.FromSeconds(5));
                     continue;
                 }
 
-                foreach (var server in serversWithProcess)
-                {
-                    await CheckServer(server);
-                }
-
-                var instanceCount = GetInstanceCount();
-                if (instanceCount != lastInstanceCount)
-                {
-                    await serversHub.Clients.All.ReceiveInstanceCount(instanceCount);
-                    lastInstanceCount = instanceCount;
-                }
-
-                if (!MonitorNeeded())
+                if (tracked.Count == 0)
                 {
                     lock (_monitorLock)
                     {
@@ -84,7 +68,7 @@ public partial class GameServerProcessManager
                     continue;
                 }
 
-                await Task.Delay(serversWithProcess.Count == 0 ? TimeSpan.FromSeconds(30) : CalculateTickInterval(serversWithProcess));
+                await Task.Delay(CalculateTickInterval(tracked));
             }
         }
         catch (Exception ex)
@@ -98,6 +82,28 @@ public partial class GameServerProcessManager
 
             EnsureMonitorRunning();
         }
+    }
+
+    internal async Task<List<DomainGameServer>> MonitorTickAsync()
+    {
+        List<DomainGameServer> serversWithProcess;
+        try
+        {
+            serversWithProcess = gameServersContext.Get().Where(Tracked).ToList();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("Process monitor failed to read server state, will retry next tick", ex);
+            return null;
+        }
+
+        foreach (var server in serversWithProcess)
+        {
+            await CheckServer(server);
+        }
+
+        var snapshot = await PublishTickInstanceCountAsync();
+        return snapshot.Where(Tracked).ToList();
     }
 
     internal async Task CheckServer(DomainGameServer snapshot)
@@ -117,7 +123,7 @@ public partial class GameServerProcessManager
         await PruneExitedHeadlessClients(server);
         if (server.ProcessId is null)
         {
-            WarnIfHeadlessClientsOrphaned(server);
+            await StopOrphanedHeadlessClientsAsync(server);
             return;
         }
 
@@ -125,7 +131,7 @@ public partial class GameServerProcessManager
         {
             case OwnedProcessState.Gone:
                 await HandleProcessGone(server);
-                WarnIfHeadlessClientsOrphaned(server);
+                await StopOrphanedHeadlessClientsAsync(server);
                 return;
             case OwnedProcessState.Unknown: return;
         }
@@ -136,15 +142,24 @@ public partial class GameServerProcessManager
             logger.LogWarning($"'{server.Name}' has not finished stopping (phase {server.Status.StopPhase}). Kill it from the servers page if it is stuck");
         }
 
-        if (ShutdownUnacknowledged(server.Status) && now - _shutdownSentAt.GetValueOrDefault(server.Id) > ShutdownResendInterval)
+        if (StopPhaseWatchdog.ShutdownUnacknowledged(server.Status) &&
+            _shutdownRequests.TryGetValue(server.Id, out var request) &&
+            request.Process == server.ServerProcess &&
+            now - request.SentAt > ShutdownResendInterval)
         {
             logger.LogWarning($"'{server.Name}' has not acknowledged shutdown, sending it again");
-            await SendShutdownCommandAsync(server);
+            await SendOperatorStopAsync(server);
         }
     }
 
-    private void WarnIfHeadlessClientsOrphaned(DomainGameServer server)
+    private async Task StopOrphanedHeadlessClientsAsync(DomainGameServer server)
     {
+        if (server.HeadlessClients.Count > 0)
+        {
+            await KillAndWaitAsync(server.HeadlessClients);
+            await PruneExitedHeadlessClients(server);
+        }
+
         if (server.HeadlessClients.Count == 0)
         {
             _orphanWarned.TryRemove(server.Id, out _);
@@ -154,9 +169,7 @@ public partial class GameServerProcessManager
         if (_orphanWarned.TryAdd(server.Id, true))
         {
             var pids = string.Join(", ", server.HeadlessClients.Select(headlessClient => headlessClient.ProcessId));
-            logger.LogWarning(
-                $"'{server.Name}' has no dedicated server, but its headless clients are still running (PIDs {pids}). Use Kill on this server if they are not needed"
-            );
+            logger.LogWarning($"'{server.Name}' has no dedicated server, but its headless clients PIDs {pids} could not be stopped. Stop them on the host");
         }
     }
 
@@ -168,11 +181,14 @@ public partial class GameServerProcessManager
             return;
         }
 
+        var removed = gameServer.HeadlessClients.Count - alive.Count;
         gameServer.HeadlessClients = alive;
         await gameServersContext.Update(gameServer.Id, GameServerUpdates.HeadlessClients(alive));
+        NoteInstancesRemoved(removed);
+        await PublishWithKnownCountAsync(gameServer);
     }
 
-    private async Task ResetServerToDeadAsync(DomainGameServer server, bool push)
+    private async Task ResetServerToDeadAsync(DomainGameServer server)
     {
         var activeSessionId = server.Status.CurrentMissionSessionId;
         if (!string.IsNullOrEmpty(activeSessionId))
@@ -184,21 +200,19 @@ public partial class GameServerProcessManager
         SetServerProcess(server, null);
         server.LaunchedBy = null;
         server.Status = new GameServerStatus();
-        _shutdownSentAt.TryRemove(server.Id, out _);
+        _shutdownRequests.TryRemove(server.Id, out _);
         _watchdogWarned.TryRemove(server.Id, out _);
         _orphanWarned.TryRemove(server.Id, out _);
 
         await gameServersContext.Update(server.Id, GameServerUpdates.ProcessState(server));
-
-        if (push)
-        {
-            await PushServerUpdateAsync(server);
-        }
     }
 
     private async Task HandleProcessGone(DomainGameServer server)
     {
-        await ResetServerToDeadAsync(server, push: true);
+        var removed = server.ProcessId is null ? 0 : 1;
+        await ResetServerToDeadAsync(server);
+        NoteInstancesRemoved(removed);
+        await PublishWithKnownCountAsync(server);
         logger.LogInfo($"Process monitor detected server '{server.Name}' is offline");
     }
 

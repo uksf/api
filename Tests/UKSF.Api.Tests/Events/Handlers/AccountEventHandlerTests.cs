@@ -2,7 +2,6 @@ using System;
 using Microsoft.AspNetCore.SignalR;
 using Moq;
 using UKSF.Api.Core;
-using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
@@ -22,15 +21,11 @@ public class AccountEventHandlerTests
 
     public AccountEventHandlerTests()
     {
-        Mock<IMongoCollectionFactory> mockDataCollectionFactory = new();
         Mock<IHubContext<AccountGroupedHub, IAccountGroupedClient>> mockGroupedHub = new();
         Mock<IHubContext<AllHub, IAllClient>> mockAllHub = new();
         Mock<IHubContext<AccountHub, IAccountClient>> mockAccountHub = new();
         Mock<IHubClients<IAccountClient>> mockHubClients = new();
         _eventBus = new EventBus();
-
-        mockDataCollectionFactory.Setup(x => x.CreateMongoCollection<DomainAccount>(It.IsAny<string>()));
-        mockDataCollectionFactory.Setup(x => x.CreateMongoCollection<DomainUnit>(It.IsAny<string>()));
 
         mockAccountHub.Setup(x => x.Clients).Returns(mockHubClients.Object);
         mockHubClients.Setup(x => x.Group(It.IsAny<string>())).Returns(_mockAccountClient.Object);

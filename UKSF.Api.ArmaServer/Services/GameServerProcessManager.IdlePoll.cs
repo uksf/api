@@ -20,7 +20,7 @@ public partial class GameServerProcessManager
         client.Timeout = TimeSpan.FromSeconds(5);
         try
         {
-            var response = await client.GetAsync($"http://127.0.0.1:{server.ApiPort}/server");
+            using var response = await client.GetAsync($"http://127.0.0.1:{server.ApiPort}/server");
             if (!response.IsSuccessStatusCode)
             {
                 return new IdleRoster(null, $"status poll returned {(int)response.StatusCode}");
@@ -70,6 +70,12 @@ public partial class GameServerProcessManager
         if (roster.Any(entry => entry is not string name || string.IsNullOrWhiteSpace(name)))
         {
             return new IdleRoster(null, "status poll roster had an invalid player");
+        }
+
+        var idleChecks = pairs.Cast<List<object>>().Where(pair => (string)pair[0] == "checksIdleShutdown").Select(pair => pair[1]);
+        if (roster.Count == 0 && !idleChecks.SequenceEqual([true]))
+        {
+            return new IdleRoster(null, "the server has not confirmed that it checks for players before shutdown");
         }
 
         return new IdleRoster(roster.Cast<string>().ToList(), null);

@@ -29,7 +29,7 @@ public class GameDataExportService : IGameDataExportService
 
     private CurrentRun _current;
 
-    private record CurrentRun(string RunId, int ProcessId, GameDataExportLaunchResult Launch, DateTime StartedAt, GameDataExportStatus Status);
+    private record CurrentRun(string RunId, DateTime StartedAt, GameDataExportStatus Status);
 
     public GameDataExportService(
         IGameDataExportProcessLauncher launcher,
@@ -65,9 +65,9 @@ public class GameDataExportService : IGameDataExportService
     {
         var runId = Guid.NewGuid().ToString();
         var run = new SyntheticRun(runId, _gate, _processUtilities, _logger, _pollMs, "Game data export");
+        GameDataExportLaunchResult launch = null;
         try
         {
-            GameDataExportLaunchResult launch = null;
             var admission = run.Begin(unit =>
                 {
                     launch = _launcher.Launch(runId, modpackVersion, unit);
@@ -80,23 +80,41 @@ public class GameDataExportService : IGameDataExportService
                 return new TriggerResult(outcome, _gate.CurrentRunId ?? "");
             }
 
-            var current = new CurrentRun(runId, launch.ProcessId, launch, DateTime.UtcNow, GameDataExportStatus.Running);
-            Volatile.Write(ref _current, current);
+            var startedAt = DateTime.UtcNow;
             var record = new DomainGameDataExport
             {
                 RunId = runId,
                 ModpackVersion = modpackVersion,
                 GameVersion = "unknown",
-                TriggeredAt = current.StartedAt,
+                TriggeredAt = startedAt,
                 Status = GameDataExportStatus.Running
             };
-            _context.Add(record).GetAwaiter().GetResult();
+            var current = new CurrentRun(runId, startedAt, GameDataExportStatus.Running);
+            try
+            {
+                _context.Add(record).GetAwaiter().GetResult();
+            }
+            catch
+            {
+                Volatile.Write(ref _current, current with { Status = GameDataExportStatus.FailedLaunch });
+                throw;
+            }
+
+            Volatile.Write(ref _current, current);
             _ = Task.Run(() => RunWatcherAsync(run, current, record, launch));
             return new TriggerResult(TriggerOutcome.Started, runId);
         }
-        catch
+        catch (Exception exception)
         {
-            _ = run.EndAsync();
+            if (launch is null && exception is not TimeoutException)
+            {
+                _gate.Release(runId);
+            }
+            else
+            {
+                _ = run.EndAsync();
+            }
+
             throw;
         }
     }
@@ -112,24 +130,35 @@ public class GameDataExportService : IGameDataExportService
     private async Task RunWatcherAsync(SyntheticRun run, CurrentRun current, DomainGameDataExport record, GameDataExportLaunchResult launch)
     {
         var (status, failureDetail) = await AwaitExitAsync(run);
-        await run.EndAsync(() => FinishAsync(current, record, launch, status, failureDetail));
+        await run.EndAsync(() => FinishOrFailAsync(current, record, launch, status, failureDetail));
+    }
+
+    private async Task FinishOrFailAsync(
+        CurrentRun current,
+        DomainGameDataExport record,
+        GameDataExportLaunchResult launch,
+        GameDataExportStatus provisionalStatus,
+        string failureDetail
+    )
+    {
+        try
+        {
+            await FinishAsync(current, record, launch, provisionalStatus, failureDetail);
+        }
+        catch
+        {
+            Interlocked.CompareExchange(ref _current, current with { Status = GameDataExportStatus.FailedLaunch }, current);
+            throw;
+        }
     }
 
     private async Task<(GameDataExportStatus Status, string FailureDetail)> AwaitExitAsync(SyntheticRun run)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(_timeoutSeconds);
         try
         {
-            while (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(_pollMs);
-                if (run.MainExited)
-                {
-                    return (GameDataExportStatus.Success, null);
-                }
-            }
-
-            return (GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.");
+            return await run.WatchAsync(_timeoutSeconds) == SyntheticRunEnd.TimedOut
+                ? (GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.")
+                : (GameDataExportStatus.Success, null);
         }
         catch (Exception ex)
         {
@@ -143,7 +172,7 @@ public class GameDataExportService : IGameDataExportService
         DomainGameDataExport record,
         GameDataExportLaunchResult launch,
         GameDataExportStatus provisionalStatus,
-        string failureDetail = null
+        string failureDetail
     )
     {
         var modpackVersion = record.ModpackVersion;
@@ -204,34 +233,40 @@ public class GameDataExportService : IGameDataExportService
 
         Directory.CreateDirectory(spec.DestRoot);
         var dest = Path.Combine(spec.DestRoot, spec.DestName);
-        File.Copy(src, dest, overwrite: true);
+        var staging = dest + ".new";
+        File.Copy(src, staging, overwrite: true);
 
-        if (spec.ValidateJson)
+        if ((spec.ValidateJson && !IsJson(staging)) || (spec.ValidateConfigEnd && !EndsWithTopLevelClose(staging)))
         {
-            try
-            {
-                using var stream = File.OpenRead(dest);
-                using var _ = System.Text.Json.JsonDocument.Parse(stream);
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                File.Delete(dest);
-                return new CopyResult(false, true, null);
-            }
-        }
-
-        // A complete dump ends with a top-level "};"; a killed run stops mid-class.
-        if (spec.ValidateConfigEnd && !EndsWithTopLevelClose(dest))
-        {
-            File.Delete(dest);
+            File.Delete(staging);
             return new CopyResult(false, true, null);
         }
 
-        var name = Path.GetFileNameWithoutExtension(src);
-        var parts = name.Split('_');
-        var gameVersion = parts.Length >= 2 ? parts[1] : null;
+        File.Move(staging, dest, overwrite: true);
+        return new CopyResult(true, false, GameVersionOf(src));
+    }
 
-        return new CopyResult(true, false, gameVersion);
+    private static string GameVersionOf(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var marker = name.IndexOf("_uksf-", StringComparison.Ordinal);
+        if (marker < 0) return null;
+        var prefix = name[..marker];
+        return prefix[(prefix.LastIndexOf('_') + 1)..];
+    }
+
+    private static bool IsJson(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var _ = System.Text.Json.JsonDocument.Parse(stream);
+            return true;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
     }
 
     private static bool EndsWithTopLevelClose(string path)

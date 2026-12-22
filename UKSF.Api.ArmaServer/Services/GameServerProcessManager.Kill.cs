@@ -11,8 +11,8 @@ public partial class GameServerProcessManager
 
     public async Task KillServerAsync(DomainGameServer requested, bool confirmDataLoss = false)
     {
-        await WithCurrentServerAsync(
-            requested.Id,
+        await WithRequestedProcessesAsync(
+            requested,
             async server =>
             {
                 if (StopPhaseWatchdog.SaveNotYetStored(server.Status) && !confirmDataLoss)
@@ -77,21 +77,17 @@ public partial class GameServerProcessManager
 
     private static bool Matches(TrackedProcess tracked) => OwnedProcesses.Probe(tracked) == OwnedProcessState.Matches;
 
-    private static bool Exited(DomainGameServer server) => server.ProcessId is null || Gone(server.ServerProcess);
+    private static bool Exited(DomainGameServer server) =>
+        server.ProcessId is not { } processId || Gone(server.ServerProcess ?? new TrackedProcess(processId, default));
 
     private async Task KillServerCoreAsync(DomainGameServer server)
     {
-        if (server.ProcessId is { } processId && server.ProcessStartedAt is null && server.ProcessBootId is null && server.ProcessStartTicks is null)
-        {
-            logger.LogWarning(
-                $"'{server.Name}' PID {processId} has no recorded identity, so it was not signalled and may still be running; its row is cleared"
-            );
-            server.HeadlessClients = WithoutGone(server.HeadlessClients);
-            await ResetServerToDeadAsync(server, push: false);
-            return;
-        }
-
         await KillAndWaitAsync([server.ServerProcess]);
+        await ReleaseIfExitedAsync(server);
+    }
+
+    private async Task ReleaseIfExitedAsync(DomainGameServer server)
+    {
         if (!Exited(server))
         {
             logger.LogWarning($"'{server.Name}' (PID {server.ProcessId}) is not proven to have exited, so its process state is kept");
@@ -100,7 +96,7 @@ public partial class GameServerProcessManager
 
         await KillAndWaitAsync(server.HeadlessClients);
         server.HeadlessClients = WithoutGone(server.HeadlessClients);
-        await ResetServerToDeadAsync(server, push: false);
+        await ResetServerToDeadAsync(server);
     }
 
     private async Task ReleaseSelectedAsync(DomainGameServer server, IReadOnlySet<TrackedProcess> selected)
@@ -114,7 +110,7 @@ public partial class GameServerProcessManager
         server.HeadlessClients = server.HeadlessClients.Where(headlessClient => !released.Contains(headlessClient)).ToList();
         if (server.ServerProcess is { } dedicated && released.Contains(dedicated))
         {
-            await ResetServerToDeadAsync(server, push: false);
+            await ResetServerToDeadAsync(server);
             return;
         }
 
@@ -135,7 +131,8 @@ public partial class GameServerProcessManager
     {
         try
         {
-            if (processUtilities.KillOwned(tracked) is not { } process)
+            using var process = processUtilities.KillOwned(tracked);
+            if (process is null)
             {
                 return false;
             }

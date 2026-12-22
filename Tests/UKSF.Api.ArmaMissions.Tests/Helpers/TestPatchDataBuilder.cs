@@ -11,9 +11,8 @@ using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.ArmaMissions.Tests.Helpers;
 
-public class TestPatchDataBuilder
+public partial class TestPatchDataBuilder
 {
-    // Rank definitions (in order)
     public DomainRank RankRecruit { get; }
     public DomainRank RankPrivate { get; }
     public DomainRank RankCorporal { get; }
@@ -21,13 +20,12 @@ public class TestPatchDataBuilder
     public DomainRank RankWo2 { get; }
     public DomainRank RankMajor { get; }
 
-    // Unit definitions
     public DomainUnit UnitUksf { get; }
     public DomainUnit UnitSfsg { get; }
-    public DomainUnit UnitGuardian11 { get; } // Kestrel
-    public DomainUnit UnitGuardian12 { get; } // Raider
-    public DomainUnit UnitGuardian13 { get; } // Claymore
-    public DomainUnit UnitGuardian1R { get; } // Reserves
+    public DomainUnit UnitGuardian11 { get; }
+    public DomainUnit UnitGuardian12 { get; }
+    public DomainUnit UnitGuardian13 { get; }
+    public DomainUnit UnitGuardian1R { get; }
     public DomainUnit UnitJsfaw { get; }
     public DomainUnit UnitCombatReady { get; }
     public DomainUnit UnitRafCranwell { get; }
@@ -35,7 +33,6 @@ public class TestPatchDataBuilder
     public DomainUnit UnitMedicalRegiment { get; }
     public DomainUnit UnitEmpty { get; }
 
-    // Account definitions
     public DomainAccount MajSmith { get; }
     public DomainAccount Wo2Jones { get; }
     public DomainAccount SgtAlpha { get; }
@@ -53,7 +50,6 @@ public class TestPatchDataBuilder
 
     public TestPatchDataBuilder()
     {
-        // Ranks (ordered by Order property)
         RankRecruit = new DomainRank
         {
             Id = ObjectId.GenerateNewId().ToString(),
@@ -98,7 +94,6 @@ public class TestPatchDataBuilder
         };
         _ranks = [RankRecruit, RankPrivate, RankCorporal, RankSergeant, RankWo2, RankMajor];
 
-        // Accounts (IDs generated, will be wired into units)
         MajSmith = CreateAccount("Smith", "John", "Major", "SFSG", qualifications: new Qualifications { Engineer = true });
         Wo2Jones = CreateAccount("Jones", "Dave", "WO2", "SFSG", qualifications: new Qualifications { Engineer = true });
         SgtAlpha = CreateAccount("Alpha", "Tom", "Sergeant", "Guardian 1-1");
@@ -111,7 +106,6 @@ public class TestPatchDataBuilder
         MedicHotel = CreateAccount("Hotel", "Ray", "Corporal", "3 Medical Regiment");
         _accounts = [MajSmith, Wo2Jones, SgtAlpha, CplBravo, PteCharlie, PilotDelta, PilotEcho, PilotFoxtrot, SniperGolf, MedicHotel];
 
-        // Units with MissionPatchSettings for data-driven behaviour
         UnitUksf = CreateUnit("5a42835b55d6109bf0b081bd", "UKSF", ObjectId.Empty.ToString(), "UKSF", order: 0);
         UnitSfsg = CreateUnit(
             ObjectId.GenerateNewId().ToString(),
@@ -237,114 +231,5 @@ public class TestPatchDataBuilder
             UnitUksf, UnitSfsg, UnitGuardian11, UnitGuardian12, UnitGuardian13, UnitGuardian1R,
             UnitJsfaw, UnitCombatReady, UnitRafCranwell, UnitSniperPlatoon, UnitMedicalRegiment, UnitEmpty
         ];
-    }
-
-    public PatchDataBuilder BuildPatchDataBuilder()
-    {
-        return new PatchDataBuilder(
-            BuildRanksContext().Object,
-            BuildAccountContext().Object,
-            BuildUnitsContext().Object,
-            BuildRanksService().Object,
-            BuildDisplayNameService().Object
-        );
-    }
-
-    private Mock<IRanksContext> BuildRanksContext()
-    {
-        var ranksContext = new Mock<IRanksContext>();
-        ranksContext.Setup(x => x.Get()).Returns(_ranks);
-        ranksContext.Setup(x => x.GetSingle(It.IsAny<string>()))
-                    .Returns<string>(nameOrId => _ranks.FirstOrDefault(r => r.Id == nameOrId || r.Name == nameOrId));
-        return ranksContext;
-    }
-
-    private Mock<IAccountContext> BuildAccountContext()
-    {
-        var accountContext = new Mock<IAccountContext>();
-        accountContext.Setup(x => x.Get()).Returns(_accounts);
-        return accountContext;
-    }
-
-    private Mock<IUnitsContext> BuildUnitsContext()
-    {
-        var unitsContext = new Mock<IUnitsContext>();
-        unitsContext.Setup(x => x.Get(It.IsAny<Func<DomainUnit, bool>>())).Returns<Func<DomainUnit, bool>>(predicate => _units.Where(predicate));
-        return unitsContext;
-    }
-
-    private Mock<IRanksService> BuildRanksService()
-    {
-        var ranksService = new Mock<IRanksService>();
-        ranksService.Setup(x => x.IsSuperiorOrEqual(It.IsAny<string>(), It.IsAny<string>()))
-                    .Returns<string, string>((a, b) =>
-                        {
-                            var rankA = _ranks.FirstOrDefault(r => r.Name == a);
-                            var rankB = _ranks.FirstOrDefault(r => r.Name == b);
-                            if (rankA == null || rankB == null) return false;
-                            return rankA.Order >= rankB.Order;
-                        }
-                    );
-        return ranksService;
-    }
-
-    private Mock<IDisplayNameService> BuildDisplayNameService()
-    {
-        var displayNameService = new Mock<IDisplayNameService>();
-        displayNameService.Setup(x => x.GetDisplayName(It.IsAny<DomainAccount>()))
-                          .Returns<DomainAccount>(a =>
-                              {
-                                  var rank = _ranks.FirstOrDefault(r => r.Name == a.Rank);
-                                  return $"{rank?.Abbreviation ?? a.Rank}. {a.Lastname}.{a.Firstname[0]}";
-                              }
-                          );
-        return displayNameService;
-    }
-
-    private static DomainAccount CreateAccount(
-        string lastname,
-        string firstname,
-        string rank,
-        string unitAssignment,
-        string roleAssignment = null,
-        Qualifications qualifications = null
-    )
-    {
-        return new DomainAccount
-        {
-            Id = ObjectId.GenerateNewId().ToString(),
-            Firstname = firstname,
-            Lastname = lastname,
-            Rank = rank,
-            UnitAssignment = unitAssignment,
-            RoleAssignment = roleAssignment,
-            Qualifications = qualifications ?? new Qualifications(),
-            MembershipState = MembershipState.Member
-        };
-    }
-
-    private static DomainUnit CreateUnit(
-        string id,
-        string name,
-        string parent,
-        string callsign,
-        int order = 0,
-        List<string> members = null,
-        ChainOfCommand chainOfCommand = null,
-        MissionPatchSettings missionPatchSettings = null
-    )
-    {
-        return new DomainUnit
-        {
-            Id = id,
-            Name = name,
-            Parent = parent,
-            Callsign = callsign,
-            Branch = UnitBranch.Combat,
-            Order = order,
-            Members = members ?? [],
-            ChainOfCommand = chainOfCommand ?? new ChainOfCommand(),
-            MissionPatchSettings = missionPatchSettings
-        };
     }
 }

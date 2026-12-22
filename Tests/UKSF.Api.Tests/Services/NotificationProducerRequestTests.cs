@@ -38,6 +38,8 @@ public class NotificationProducerRequestTests
         requests.Setup(x => x.GetSingle("req")).Returns(request);
         var accounts = new Mock<IAccountService>();
         accounts.Setup(x => x.GetUserAccount()).Returns(session);
+        var context = new Mock<IHttpContextService>();
+        context.Setup(x => x.UserHasPermission(Permissions.Superadmin)).Returns(true);
         var names = new Mock<IDisplayNameService>();
         names.Setup(x => x.GetDisplayName(session)).Returns("Maj.Ashworth.R");
         DomainNotification sent = null;
@@ -46,7 +48,7 @@ public class NotificationProducerRequestTests
         var subject = new CommandRequestsController(
             new Mock<ICommandRequestService>().Object,
             new Mock<ICommandRequestCompletionService>().Object,
-            new Mock<IHttpContextService>().Object,
+            context.Object,
             new Mock<IUnitsContext>().Object,
             requests.Object,
             names.Object,
@@ -91,6 +93,8 @@ public class NotificationProducerRequestTests
         DomainNotification sent = null;
         var notifications = new Mock<INotificationsService>();
         notifications.Setup(x => x.Add(It.IsAny<DomainNotification>())).Callback<DomainNotification>(n => sent = n);
+        var chain = new Mock<IChainOfCommandService>();
+        chain.Setup(x => x.InContextChainOfCommand("member")).Returns(true);
         var subject = new LoaController(
             loas.Object,
             accounts.Object,
@@ -99,7 +103,9 @@ public class NotificationProducerRequestTests
             notifications.Object,
             new Mock<IUksfLogger>().Object,
             new Mock<UKSF.Api.Queries.IGetPagedLoasQuery>().Object,
-            new Mock<UKSF.Api.Mappers.ILoaMapper>().Object
+            new Mock<UKSF.Api.Mappers.ILoaMapper>().Object,
+            chain.Object,
+            new Mock<IHttpContextService>().Object
         );
 
         await subject.DeleteLoa("loa");

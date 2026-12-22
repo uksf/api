@@ -23,9 +23,7 @@ public sealed class TelemetryController(TelemetryService service) : ControllerBa
 
     [HttpPut("runs/{runId}/producers/{producerId:int}/segments/{segNo:int}")]
     [RequestSizeLimit(16 * 1024 * 1024)]
-    public Task<IActionResult> PutSegment(string runId, int producerId, int segNo) => Upload(runId, producerId, segNo);
-
-    private async Task<IActionResult> Upload(string runId, int producerId, int segNo)
+    public async Task<IActionResult> PutSegment(string runId, int producerId, int segNo)
     {
         if (!TelemetryService.ValidIdentity(runId)) return BadRequest();
         if (!service.Enabled) return Unavailable();

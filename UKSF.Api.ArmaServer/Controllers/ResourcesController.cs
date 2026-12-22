@@ -5,7 +5,15 @@ using UKSF.Api.Core.Exceptions;
 
 namespace UKSF.Api.ArmaServer.Controllers;
 
-public record ResourcesLive(bool Supported, bool Storing, IReadOnlyList<ResourceSample> Samples, ResourceSample Latest, IReadOnlyList<RunningServer> Servers);
+public record ResourcesLive(
+    bool Supported,
+    bool Storing,
+    IReadOnlyList<ResourceSample> Samples,
+    ResourceSample Latest,
+    IReadOnlyList<RunningServer> Servers,
+    long ServersRevision,
+    DateTime? ServersSampleAt = null
+);
 
 [Route("resources")]
 [Permissions(Permissions.Admin)]
@@ -16,7 +24,14 @@ public class ResourcesController(IResourceMonitor monitor, IResourceStore store,
     public static readonly TimeSpan FastRangeLimit = TimeSpan.FromHours(6);
 
     [HttpGet("live")]
-    public ResourcesLive Live() => new(monitor.Supported, monitor.Storing, monitor.Recent(), monitor.Latest(), servers.Running());
+    public ResourcesLive Live()
+    {
+        var seen = monitor.Latest();
+        var reading = servers.Current();
+        var latest = monitor.Latest();
+        DateTime? sampleAt = seen is not null && latest?.At == seen.At ? seen.At : null;
+        return new(monitor.Supported, monitor.Storing, monitor.Recent(), latest, reading.Servers, reading.Revision, sampleAt);
+    }
 
     [HttpGet("runs")]
     public async Task<List<ResourceRun>> Runs([FromQuery] int limit = 200) => monitor.Storing ? await store.RunsAsync(Math.Clamp(limit, 1, 500)) : [];

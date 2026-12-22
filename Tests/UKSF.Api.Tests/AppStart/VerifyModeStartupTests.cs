@@ -24,6 +24,7 @@ using UKSF.Api.Extensions;
 using UKSF.Api.Integrations.Discord.Services;
 using UKSF.Api.Integrations.Teamspeak.Services;
 using UKSF.Api.Modpack.Services;
+using UKSF.Api.Modpack.WorkshopModProcessing;
 using UKSF.Api.Services;
 using Xunit;
 
@@ -43,7 +44,9 @@ public class VerifyModeStartupTests
         typeof(NpcTraceMaintenance),
         typeof(NpcIndexes),
         typeof(MissionStatsIndexes),
-        typeof(CommandRequestHistoryIndexes)
+        typeof(CommandRequestHistoryIndexes),
+        typeof(TrainingCategoryIndexes),
+        typeof(WorkshopModSagaRecoveryStartup)
     ];
 
     private static readonly Type[] AllowedInVerifyMode = [typeof(NpcTraceWriter)];
@@ -69,6 +72,7 @@ public class VerifyModeStartupTests
                                       .AddSingleton(_discord.Object)
                                       .AddSingleton(_scheduler.Object)
                                       .AddSingleton(_builds.Object)
+                                      .AddSingleton(new Mock<IUksfLogger>().Object)
                                       .AddScoped(_ => _modpack.Object)
                                       .AddSingleton(new MigrationUtility(_migrations.Object, new Mock<IMongoDatabase>().Object, new Mock<IUksfLogger>().Object))
                                       .AddSingleton<IEnumerable<ISelfCreatingScheduledAction>>([_selfCreating.Object])
@@ -171,11 +175,21 @@ public class VerifyModeStartupTests
         var services = RealRegistrations();
         HostedImplementations(services).Should().Contain(ForbiddenInVerifyMode.Concat(AllowedInVerifyMode));
 
-        services.RemoveExternalHostedServices();
+        services.RemoveExternalHostedServices(new VerifyMode("1", null));
 
         var hostedAfter = HostedImplementations(services);
         hostedAfter.Should().NotContain(ForbiddenInVerifyMode);
         hostedAfter.Should().Contain(AllowedInVerifyMode);
+    }
+
+    [Fact]
+    public void RemoveExternalHostedServices_WithTheGameServerMonitorFlag_KeepsOnlyThatForbiddenService()
+    {
+        var services = RealRegistrations();
+
+        services.RemoveExternalHostedServices(new VerifyMode("1", null, "1"));
+
+        HostedImplementations(services).Intersect(ForbiddenInVerifyMode).Should().Equal(typeof(GameServerProcessManagerStartup));
     }
 
     private static IServiceCollection RealRegistrations()

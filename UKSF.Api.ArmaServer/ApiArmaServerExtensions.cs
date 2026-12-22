@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using UKSF.Api.ArmaServer.Commands;
 using UKSF.Api.ArmaServer.Telemetry;
+using UKSF.Api.ArmaServer.Telemetry.Statistics;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.ArmaServer.Queries;
@@ -13,6 +15,7 @@ using UKSF.Api.ArmaServer.Npc.Observability;
 using UKSF.Api.ArmaServer.Npc.Services;
 using UKSF.Api.ArmaServer.Services.StatsEventProcessors;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Services;
 
@@ -24,17 +27,18 @@ public static class ApiArmaServerExtensions
     {
         public IServiceCollection AddUksfArmaServer()
         {
-            BsonSerializer.RegisterSerializer(new JsonElementBsonSerializer());
-
+            JsonElementSerializerRegistration.Register(static serializer => BsonSerializer.TryRegisterSerializer(serializer));
             PersistenceBsonClassMaps.Register();
 
             return services.AddContexts()
                            .AddHostedService<TelemetryStartup>()
+                           .AddHostedService<TelemetryStatisticsWorker>()
                            .AddServices()
                            .AddCommands()
                            .AddQueries()
                            .AddActions()
                            .AddHostedService<MissionStatsIndexes>()
+                           .AddHostedService<DevRunIndexes>()
                            .AddHostedService<NpcIndexes>()
                            .AddHostedService<NpcVoiceReconciler>()
                            .AddHostedService<NpcMoodGenWorker>()
@@ -77,7 +81,17 @@ public static class ApiArmaServerExtensions
         {
             return services.AddSingleton<ITelemetryIndex, TelemetryIndex>()
                            .AddSingleton<TelemetryService>()
+                           .AddSingleton<TelemetryStatisticsMode>()
+                           .AddSingleton<TelemetryStatisticsStore>()
+                           .AddSingleton(provider => new TelemetryStatisticsPass(
+                                             provider.GetRequiredService<TelemetryStatisticsStore>(),
+                                             () => provider.GetRequiredService<TelemetryService>().Archive,
+                                             provider.GetRequiredService<IUksfLogger>()
+                                         )
+                           )
                            .AddSingleton<IGameServersService, GameServersService>()
+                           .AddSingleton<IGameServerLifecycleReader, GameServerLifecycleReader>()
+                           .AddSingleton<IGameServerLifecycleReports, GameServerLifecycleReports>()
                            .AddSingleton<IMissionsService, MissionsService>()
                            .AddSingleton<IPersistenceSessionsService, PersistenceSessionsService>()
                            .AddSingleton<ILogSubscriptionService, LogSubscriptionService>()

@@ -116,7 +116,4 @@ public class AuthControllerTests
 
         result.Token.Should().Be("token");
     }
-
-    // Null/empty credential validation is now handled by [Required] attributes on LoginCredentials,
-    // enforced by ASP.NET model validation before the action method is called.
 }

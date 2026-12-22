@@ -33,6 +33,8 @@ public abstract class GameServerMongoHarness : IDisposable
     private readonly IMongoRunner _runner = TestMongo.Start();
     protected readonly IMongoDatabase Database;
     protected readonly MongoDB.Driver.IMongoCollection<DomainGameServer> Stored;
+    protected readonly List<GameServerUpdate> Published = [];
+    protected readonly List<GameServersUpdate> PublishedAll = [];
 
     protected GameServerMongoHarness()
     {
@@ -66,14 +68,32 @@ public abstract class GameServerMongoHarness : IDisposable
     )
     {
         var client = new Mock<IServersClient>();
-        client.Setup(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>())).Returns(Task.CompletedTask);
+        client.Setup(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()))
+              .Callback<GameServerUpdate>(update =>
+                  {
+                      lock (Published)
+                      {
+                          Published.Add(update);
+                      }
+                  }
+              )
+              .Returns(Task.CompletedTask);
+        client.Setup(x => x.ReceiveServersUpdate(It.IsAny<GameServersUpdate>()))
+              .Callback<GameServersUpdate>(update =>
+                  {
+                      lock (PublishedAll)
+                      {
+                          PublishedAll.Add(update);
+                      }
+                  }
+              )
+              .Returns(Task.CompletedTask);
         client.Setup(x => x.ReceiveInstanceCount(It.IsAny<int>())).Returns(Task.CompletedTask);
         var clients = new Mock<IHubClients<IServersClient>>();
         clients.Setup(x => x.All).Returns(client.Object);
         var hub = new Mock<IHubContext<ServersHub, IServersClient>>();
         hub.Setup(x => x.Clients).Returns(clients.Object);
         var helpers = new Mock<IGameServerHelpers>();
-        helpers.Setup(x => x.GetMaxPlayerCountFromConfig(It.IsAny<DomainGameServer>())).Returns("40");
         helpers.Setup(x => x.StripMilliseconds(It.IsAny<TimeSpan>())).Returns<TimeSpan>(span => span);
         configureHelpers?.Invoke(helpers);
         var logs = new Mock<IRptLogService>();
