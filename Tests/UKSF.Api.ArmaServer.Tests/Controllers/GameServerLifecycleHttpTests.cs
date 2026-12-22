@@ -70,7 +70,8 @@ public sealed class GameServerLifecycleHttpTests : IAsyncLifetime
                            "capture",
                            At,
                            [new ReportedPhase("end", "capture", At)],
-                           [new ReportedProducer(1, "server", "done", false), new ReportedProducer(3, "hc", "", true)]
+                           [new ReportedProducer(1, "server", "done", false), new ReportedProducer(3, "hc", "", true)],
+                           [new ReportedParticipant("persistence", "capture", "working", "42%")]
                        )
                    ]
                );
@@ -123,6 +124,11 @@ public sealed class GameServerLifecycleHttpTests : IAsyncLifetime
               )
               .Should()
               .Equal("1:server:done:False", "3:hc::True");
+        var participant = server.GetProperty("participants").EnumerateArray().Single();
+        participant.GetProperty("name").GetString().Should().Be("persistence");
+        participant.GetProperty("phase").GetString().Should().Be("capture");
+        participant.GetProperty("result").GetString().Should().Be("working");
+        participant.GetProperty("detail").GetString().Should().Be("42%");
     }
 
     public async Task DisposeAsync()

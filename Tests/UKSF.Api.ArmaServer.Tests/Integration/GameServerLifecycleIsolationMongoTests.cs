@@ -27,6 +27,8 @@ public sealed class GameServerLifecycleIsolationMongoTests : GameServerLifecycle
             { "lifecycle_goal", "publication" },
             { "lifecycle_phase", "storage" },
             { "lifecycle_phase", "publication" },
+            { "lifecycle_participant", "storage" },
+            { "lifecycle_participant", "publication" },
             { "lifecycle_producer", "storage" },
             { "lifecycle_producer", "publication" }
         };
@@ -58,9 +60,10 @@ public sealed class GameServerLifecycleIsolationMongoTests : GameServerLifecycle
     private static GameServerEvent Report(string type) =>
         type switch
         {
-            "lifecycle_goal"  => Goal("run-a", 1, "2026-12-18T18:00:01.000Z", "shutdown"),
-            "lifecycle_phase" => Phase("run-a", 2, "2026-12-18T18:00:02.000Z", "shutdown", "admitStop"),
-            _                 => Producer("run-a", 3, "2026-12-18T18:00:03.000Z", 1, "role", "server")
+            "lifecycle_goal"        => Goal("run-a", 1, "2026-12-18T18:00:01.000Z", "shutdown"),
+            "lifecycle_phase"       => Phase("run-a", 2, "2026-12-18T18:00:02.000Z", "shutdown", "admitStop"),
+            "lifecycle_participant" => Participant("run-a", 3, "2026-12-18T18:00:03.000Z", "telemetry", "freeze", "done", ""),
+            _                       => Producer("run-a", 3, "2026-12-18T18:00:03.000Z", 1, "role", "server")
         };
 
     private IHubContext<ServersHub, IServersClient> StalledHub()

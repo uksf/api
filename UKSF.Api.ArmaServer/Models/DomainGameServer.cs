@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
 using UKSF.Api.Core.Extensions;
@@ -110,4 +111,7 @@ public class SaveReport
     public string Event { get; set; }
     public string Outcome { get; set; }
     public DateTime ReportedAt { get; set; }
+
+    [JsonIgnore]
+    public string Run { get; set; }
 }

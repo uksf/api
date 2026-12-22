@@ -28,7 +28,8 @@ public partial class GameServerEventHandler(
     IGameServerLifecycleReports lifecycleReports = null
 ) : IGameServerEventHandler
 {
-    public static bool IsAcknowledged(string type) => type is "persistence_save" or "mission_ended" || type.StartsWith("shutdown_");
+    public static bool IsAcknowledged(string type) =>
+        type is "persistence_save" or "mission_ended" || type.StartsWith("lifecycle_") || type.StartsWith("shutdown_");
 
     public async Task HandleEventAsync(GameServerEvent gameServerEvent)
     {
@@ -48,14 +49,9 @@ public partial class GameServerEventHandler(
                 case "shutdown_stopping": await HandleLegacyShutdownAsync(gameServerEvent, hasNoGameServerRow); break;
                 case "lifecycle_goal":
                 case "lifecycle_phase":
+                case "lifecycle_participant":
                 case "lifecycle_producer":
-                    if (!hasNoGameServerRow && lifecycleReports is not null)
-                        await lifecycleReports.RecordAsync(
-                            gameServerEvent.ApiPort,
-                            gameServerEvent.Type,
-                            gameServerEvent.Data,
-                            EnqueueTime(gameServerEvent.Data) ?? DateTime.UtcNow
-                        );
+                    if (!hasNoGameServerRow && lifecycleReports is not null) await HandleLifecycleReportAsync(gameServerEvent);
                     break;
                 case "mission_started": await HandleMissionLifecycleEvent(gameServerEvent.ApiPort, gameServerEvent.Data, true, hasNoGameServerRow); break;
                 case "mission_ended":

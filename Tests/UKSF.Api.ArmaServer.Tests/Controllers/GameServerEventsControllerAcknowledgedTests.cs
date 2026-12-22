@@ -40,6 +40,10 @@ public class GameServerEventsControllerAcknowledgedTests
     [InlineData("shutdown_saving")]
     [InlineData("shutdown_delivering")]
     [InlineData("shutdown_stopping")]
+    [InlineData("lifecycle_goal")]
+    [InlineData("lifecycle_phase")]
+    [InlineData("lifecycle_participant")]
+    [InlineData("lifecycle_producer")]
     public async Task AcknowledgedEvent_IsHandledBeforeTheResponse(string type)
     {
         SetRequest(type);
@@ -53,6 +57,7 @@ public class GameServerEventsControllerAcknowledgedTests
     [Theory]
     [InlineData("mission_ended")]
     [InlineData("shutdown_stopping")]
+    [InlineData("lifecycle_participant")]
     public async Task AcknowledgedEvent_WhenHandlingFails_ReturnsAServerErrorSoTheExtensionRetries(string type)
     {
         SetRequest(type);

@@ -16,6 +16,8 @@ public sealed record ReportedPhase(string Goal, string Phase, DateTime At);
 
 public sealed record ReportedProducer(int Id, string Role, string Seal, bool Departed);
 
+public sealed record ReportedParticipant(string Name, string Phase, string Result, string Detail);
+
 public sealed record GameServerLifecycle(
     string ServerId,
     string Name,
@@ -32,7 +34,8 @@ public sealed record GameServerLifecycle(
     string Phase = null,
     DateTime? PhaseAt = null,
     IReadOnlyList<ReportedPhase> Phases = null,
-    IReadOnlyList<ReportedProducer> ReportedProducers = null
+    IReadOnlyList<ReportedProducer> ReportedProducers = null,
+    IReadOnlyList<ReportedParticipant> Participants = null
 );
 
 public interface IGameServerLifecycleReader
@@ -143,7 +146,8 @@ public sealed partial class GameServerLifecycleReader(IGameServersContext gameSe
             report?.Phases.Select(phase => new ReportedPhase(phase.Goal, phase.Phase, phase.At)).ToList() ?? [],
             report?.Producers.Select(producer => new ReportedProducer(producer.Id, producer.Role, producer.Seal, producer.DepartedSequence is not null))
                   .ToList() ??
-            []
+            [],
+            report?.Participants.Select(item => new ReportedParticipant(item.Name, item.Phase, item.Result, item.Detail)).ToList() ?? []
         );
     }
 

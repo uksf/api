@@ -10,7 +10,7 @@ namespace UKSF.Api.ArmaServer.Services;
 public interface IGameServerLifecycleReports
 {
     Task StartRunAsync(int apiPort, string run, DateTime at);
-    Task RecordAsync(int apiPort, string type, IReadOnlyDictionary<string, object> data, DateTime at);
+    Task<ServerLifecycleReport> RecordAsync(int apiPort, string type, IReadOnlyDictionary<string, object> data, DateTime at);
 }
 
 public sealed class GameServerLifecycleReports(IMongoDatabase database, IHubContext<ServersHub, IServersClient> serversHub) : IGameServerLifecycleReports
@@ -23,35 +23,42 @@ public sealed class GameServerLifecycleReports(IMongoDatabase database, IHubCont
 
     public Task StartRunAsync(int apiPort, string run, DateTime at) => ApplyAsync(apiPort, run, at, _ => false);
 
-    public Task RecordAsync(int apiPort, string type, IReadOnlyDictionary<string, object> data, DateTime at)
+    public Task<ServerLifecycleReport> RecordAsync(int apiPort, string type, IReadOnlyDictionary<string, object> data, DateTime at)
     {
         var run = Text(data, "run");
         var sequence = Number(data.GetValueOrDefault("seq"));
         if (sequence <= 0)
         {
-            return Task.CompletedTask;
+            return Task.FromResult<ServerLifecycleReport>(null);
         }
 
         return type switch
         {
-            "lifecycle_goal"     => ApplyAsync(apiPort, run, at, report => RecordGoal(report, Text(data, "goal"), sequence)),
-            "lifecycle_phase"    => ApplyAsync(apiPort, run, at, report => RecordPhase(report, Text(data, "goal"), Text(data, "phase"), sequence, at)),
-            "lifecycle_producer" => ApplyAsync(apiPort, run, at, report => RecordProducer(report, data, sequence)),
-            _                    => Task.CompletedTask
+            "lifecycle_goal"        => ApplyAsync(apiPort, run, at, report => RecordGoal(report, Text(data, "goal"), sequence)),
+            "lifecycle_phase"       => ApplyAsync(apiPort, run, at, report => RecordPhase(report, Text(data, "goal"), Text(data, "phase"), sequence, at)),
+            "lifecycle_participant" => ApplyAsync(apiPort, run, at, report => RecordParticipant(report, data, sequence)),
+            "lifecycle_producer"    => ApplyAsync(apiPort, run, at, report => RecordProducer(report, data, sequence)),
+            _                       => Task.FromResult<ServerLifecycleReport>(null)
         };
     }
 
-    private async Task ApplyAsync(int apiPort, string run, DateTime at, Func<ServerLifecycleReport, bool> record)
+    private async Task<ServerLifecycleReport> ApplyAsync(int apiPort, string run, DateTime at, Func<ServerLifecycleReport, bool> record)
     {
-        if (string.IsNullOrEmpty(run) || !await StoreAsync(apiPort, run, at, record))
+        if (string.IsNullOrEmpty(run))
         {
-            return;
+            return null;
         }
 
-        await serversHub.Clients.All.ReceiveLifecycleChanged();
+        var (report, changed) = await StoreAsync(apiPort, run, at, record);
+        if (changed)
+        {
+            await serversHub.Clients.All.ReceiveLifecycleChanged();
+        }
+
+        return report;
     }
 
-    private async Task<bool> StoreAsync(int apiPort, string run, DateTime at, Func<ServerLifecycleReport, bool> record)
+    private async Task<(ServerLifecycleReport Report, bool Changed)> StoreAsync(int apiPort, string run, DateTime at, Func<ServerLifecycleReport, bool> record)
     {
         var gate = _gates.GetOrAdd(apiPort, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync();
@@ -60,7 +67,7 @@ public sealed class GameServerLifecycleReports(IMongoDatabase database, IHubCont
             var report = await _reports.Find(x => x.ApiPort == apiPort).FirstOrDefaultAsync();
             if (report is not null && report.Run != run && at <= report.RunAt)
             {
-                return false;
+                return (null, false);
             }
 
             var started = report is null || report.Run != run;
@@ -76,11 +83,11 @@ public sealed class GameServerLifecycleReports(IMongoDatabase database, IHubCont
 
             if (!record(report) && !started)
             {
-                return false;
+                return (report, false);
             }
 
             await _reports.ReplaceOneAsync(x => x.ApiPort == apiPort, report, new ReplaceOptions { IsUpsert = true });
-            return true;
+            return (report, true);
         }
         finally
         {
@@ -117,6 +124,32 @@ public sealed class GameServerLifecycleReports(IMongoDatabase database, IHubCont
             }
         );
         report.Phases.Sort((left, right) => left.Sequence.CompareTo(right.Sequence));
+        return true;
+    }
+
+    private static bool RecordParticipant(ServerLifecycleReport report, IReadOnlyDictionary<string, object> data, long sequence)
+    {
+        var participant = new ServerLifecycleParticipant
+        {
+            Sequence = sequence,
+            Name = Text(data, "name"),
+            Phase = Text(data, "phase"),
+            Result = Text(data, "result"),
+            Detail = Text(data, "detail")
+        };
+        if (participant.Name.Length == 0 || participant.Phase.Length == 0 || participant.Result.Length == 0)
+        {
+            return false;
+        }
+
+        var previous = report.Participants.FirstOrDefault(item => item.Name == participant.Name && item.Phase == participant.Phase);
+        if (previous is not null && sequence <= previous.Sequence)
+        {
+            return false;
+        }
+
+        report.Participants.Remove(previous);
+        report.Participants.Add(participant);
         return true;
     }
 

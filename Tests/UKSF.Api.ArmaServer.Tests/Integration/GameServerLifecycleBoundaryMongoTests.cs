@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Controllers;
 using UKSF.Api.ArmaServer.Models;
@@ -25,7 +26,8 @@ namespace UKSF.Api.ArmaServer.Tests.Integration;
 
 public sealed class GameServerLifecycleBoundaryMongoTests : GameServerLifecycleReportHarness
 {
-    private static readonly string[] LifecycleNames = ["run", "goal", "phase", "phaseAt", "phases", "reportedProducers", "producers", "seal", "departed"];
+    private static readonly string[] LifecycleNames =
+        ["run", "goal", "phase", "phaseAt", "phases", "reportedProducers", "producers", "seal", "departed", "participants"];
 
     [Fact]
     public async Task OrdinaryResponsesAndHubMessages_CarryNoLifecycleFields_WhileAdminReadsThem()
@@ -35,6 +37,8 @@ public sealed class GameServerLifecycleBoundaryMongoTests : GameServerLifecycleR
         await harness.Handler.HandleEventAsync(Phase("run-a", 2, "2026-12-18T18:00:02.000Z", "shutdown", "admitStop"));
         await harness.Handler.HandleEventAsync(Producer("run-a", 3, "2026-12-18T18:00:03.000Z", 1, "role", "server"));
         await harness.Handler.HandleEventAsync(Producer("run-a", 4, "2026-12-18T18:00:04.000Z", 1, "seal", "done"));
+        await harness.Handler.HandleEventAsync(Participant("run-a", 5, "2026-12-18T18:00:05.000Z", "persistence", "shutdown", "done", "delivered"));
+        (await Stored.Find(x => x.ApiPort == Port).SingleAsync()).LastSaveReport.Run.Should().Be("run-a");
         await harness.Manager.PushServerUpdateAsync(harness.Context.Get().Single());
         await harness.Manager.PushAllServersUpdateAsync();
         await using var app = await App(harness);
@@ -46,7 +50,7 @@ public sealed class GameServerLifecycleBoundaryMongoTests : GameServerLifecycleR
 
         Names(listed).Should().Contain("apiPort").And.NotContain(LifecycleNames);
         Names(checkedServer).Should().Contain("apiPort").And.NotContain(LifecycleNames);
-        Names(JsonSerializer.Serialize(Published.Single(), JsonSerializerOptions.Web)).Should().Contain("apiPort").And.NotContain(LifecycleNames);
+        Names(JsonSerializer.Serialize(Published[^1], JsonSerializerOptions.Web)).Should().Contain("apiPort").And.NotContain(LifecycleNames);
         Names(JsonSerializer.Serialize(PublishedAll.Single(), JsonSerializerOptions.Web)).Should().Contain("apiPort").And.NotContain(LifecycleNames);
         using var json = JsonDocument.Parse(admin);
         var server = json.RootElement.EnumerateArray().Single();
@@ -68,7 +72,7 @@ public sealed class GameServerLifecycleBoundaryMongoTests : GameServerLifecycleR
               )
               .Should()
               .Equal("1:server:done:False");
-        LifecycleSignals.Should().Be(4);
+        LifecycleSignals.Should().Be(5);
     }
 
     private static async Task<WebApplication> App(Harness harness)

@@ -20,6 +20,7 @@ public abstract class GameServerLifecycleReportHarness : GameServerMongoHarness
     protected const int Port = 2303;
     protected static readonly DateTime Started = new(2026, 12, 18, 17, 0, 0, DateTimeKind.Utc);
 
+    protected readonly Mock<IUksfLogger> Logger = new();
     protected int LifecycleSignals;
 
     protected sealed record Harness(
@@ -52,7 +53,7 @@ public abstract class GameServerLifecycleReportHarness : GameServerMongoHarness
             stats.Object,
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
-            Mock.Of<IUksfLogger>(),
+            Logger.Object,
             Mock.Of<INpcBrokerService>(),
             Mock.Of<IMissionSessionCaptureService>(),
             null,
@@ -93,6 +94,9 @@ public abstract class GameServerLifecycleReportHarness : GameServerMongoHarness
 
     protected static GameServerEvent Phase(string run, double sequence, string at, string goal, string phase) =>
         Event("lifecycle_phase", at, ("run", run), ("seq", sequence), ("goal", goal), ("phase", phase));
+
+    protected static GameServerEvent Participant(string run, double sequence, string at, string name, string phase, string result, string detail) =>
+        Event("lifecycle_participant", at, ("run", run), ("seq", sequence), ("name", name), ("phase", phase), ("result", result), ("detail", detail));
 
     protected static GameServerEvent Producer(string run, double sequence, string at, double id, string field, object value) =>
         Event("lifecycle_producer", at, ("run", run), ("seq", sequence), ("id", id), (field, value));

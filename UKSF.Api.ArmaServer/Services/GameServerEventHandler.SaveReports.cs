@@ -34,11 +34,21 @@ public partial class GameServerEventHandler
         var saved = data.GetValueOrDefault("saved");
         var outcome = IsTrue(saved) ? "saved" :
             IsFalse(saved)          ? "not saved" : null;
-        if (!await RecordSaveReportAsync(apiPort, "mission_ended", outcome))
+        if (data.GetValueOrDefault("sessionId")?.ToString() is { Length: > 0 } run && HasShutdownSaveReport(apiPort, run))
         {
             return;
         }
 
+        if (await RecordSaveReportAsync(apiPort, "mission_ended", outcome))
+        {
+            await PushSaveReportAsync(apiPort);
+        }
+    }
+
+    private bool HasShutdownSaveReport(int apiPort, string run) => gameServersContext.GetSingle(x => x.ApiPort == apiPort)?.LastSaveReport?.Run == run;
+
+    private async Task PushSaveReportAsync(int apiPort)
+    {
         var server = gameServersContext.GetSingle(x => x.ApiPort == apiPort);
         if (server is not null)
         {
@@ -46,7 +56,7 @@ public partial class GameServerEventHandler
         }
     }
 
-    private async Task<bool> RecordSaveReportAsync(int apiPort, string eventName, string outcome)
+    private async Task<bool> RecordSaveReportAsync(int apiPort, string eventName, string outcome, string run = null)
     {
         if (outcome is null || SyntheticApiPorts.IsSynthetic(apiPort))
         {
@@ -63,7 +73,8 @@ public partial class GameServerEventHandler
         {
             Event = eventName,
             Outcome = outcome == "" ? "none" : outcome,
-            ReportedAt = DateTime.UtcNow
+            ReportedAt = DateTime.UtcNow,
+            Run = run
         };
         await gameServersContext.Update(server.Id, Builders<DomainGameServer>.Update.Set(x => x.LastSaveReport, report));
         return true;
