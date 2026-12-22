@@ -91,14 +91,6 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
             File.WriteAllText(Path.Combine(functionsDir, name), body);
         }
 
-        if (spec.MissionFiles is not null)
-        {
-            foreach (var (name, body) in spec.MissionFiles)
-            {
-                File.WriteAllText(Path.Combine(missionPath, name), body);
-            }
-        }
-
         var serverDirectory = Path.GetDirectoryName(spec.ServerExecutablePath)!;
         var modList = string.Join(";", spec.Mods.Select(x => ArmaModLinks.LaunchPath(serverDirectory, x, OperatingSystem.IsWindows(), _warn)));
         var args = "-server -autoInit" +
@@ -112,23 +104,6 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         var serverId = string.IsNullOrWhiteSpace(spec.TelemetryServerId) ? spec.ProfileName : spec.TelemetryServerId;
         var telemetry = _begin(serverId, spec.ServerExecutablePath);
         var server = telemetry.Start(_processUtilities, spec.ServerExecutablePath, args, ProcessPriorityClass.Normal, "dedi", spec.Unit);
-        var headlessClients = Enumerable.Range(1, spec.HeadlessClients)
-                                        .Select(index => new ProcessLaunch(
-                                                    spec.ServerExecutablePath,
-                                                    HeadlessClientArguments(spec, profilePath, modList, index),
-                                                    $"hc-{index - 1}"
-                                                )
-                                        )
-                                        .ToList();
-        return new SyntheticLaunchResult(server, profilePath, missionPath, telemetry, headlessClients);
+        return new SyntheticLaunchResult(server, profilePath, missionPath, telemetry);
     }
-
-    private string HeadlessClientArguments(SyntheticLaunchSpec spec, string profilePath, string modList, int index) =>
-        $"-client -connect=127.0.0.1:{spec.GamePort} -localhost=127.0.0.1" +
-        $" -profiles=\"{profilePath}hc{index}\"" +
-        $" -name=hc{index}" +
-        $" -mod=\"{modList}\"" +
-        $" -apiport={spec.ApiPort + index}" +
-        $" -apiUrl=\"{_apiUrl()}\"" +
-        " -hugepages -limitFPS=200";
 }

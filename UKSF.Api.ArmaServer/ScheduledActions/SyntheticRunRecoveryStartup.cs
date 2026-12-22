@@ -7,13 +7,8 @@ using UKSF.Api.Core;
 
 namespace UKSF.Api.ArmaServer.ScheduledActions;
 
-public class SyntheticRunRecoveryStartup(
-    IArmaSyntheticLaunchGate gate,
-    IDevRunsContext devRuns,
-    IGameDataExportsContext exports,
-    IUksfLogger logger,
-    int pollMs = 2000
-) : BackgroundService
+public class SyntheticRunRecoveryStartup(IArmaSyntheticLaunchGate gate, IGameDataExportsContext exports, IUksfLogger logger, int pollMs = 2000)
+    : BackgroundService
 {
     private const string InterruptedDetail = "API restart while running.";
 
@@ -35,12 +30,6 @@ public class SyntheticRunRecoveryStartup(
         try
         {
             var now = DateTime.UtcNow;
-            await devRuns.UpdateAllMatched(
-                x => x.Status == DevRunStatus.Running,
-                Builders<DomainDevRun>.Update.Set(x => x.Status, DevRunStatus.FailedLaunch)
-                                      .Set(x => x.CompletedAt, now)
-                                      .Set(x => x.FailureDetail, InterruptedDetail)
-            );
             await exports.UpdateAllMatched(
                 x => x.Status == GameDataExportStatus.Running,
                 Builders<DomainGameDataExport>.Update.Set(x => x.Status, GameDataExportStatus.FailedLaunch)

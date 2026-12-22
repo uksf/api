@@ -12,8 +12,6 @@ public record SyntheticLaunchSpec(
     string MissionSqm,
     string DescriptionExt,
     IReadOnlyDictionary<string, string> FunctionFiles,
-    IReadOnlyDictionary<string, string>? MissionFiles = null,
-    int HeadlessClients = 0,
     string TelemetryServerId = null,
     string Unit = null
 );

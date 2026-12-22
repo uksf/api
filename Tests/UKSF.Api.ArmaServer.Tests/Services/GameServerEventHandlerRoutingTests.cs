@@ -42,9 +42,8 @@ public class GameServerEventHandlerRoutingTests
 
     [Theory]
     [InlineData("server_status", SyntheticApiPorts.GameDataExport, "HandleServerStatusAsync")]
-    [InlineData("server_status", SyntheticApiPorts.DevRun, "HandleServerStatusAsync")]
     [InlineData("shutdown_ending", SyntheticApiPorts.GameDataExport, "HandleStopEndingAsync")]
-    [InlineData("shutdown_saving", SyntheticApiPorts.DevRun, "HandleStopSavingAsync")]
+    [InlineData("shutdown_saving", SyntheticApiPorts.GameDataExport, "HandleStopSavingAsync")]
     [InlineData("shutdown_delivering", SyntheticApiPorts.GameDataExport, "HandleStopDeliveringAsync")]
     [InlineData("shutdown_stopping", SyntheticApiPorts.GameDataExport, "HandleStopStoppingAsync")]
     public async Task EventFromAnOrdinaryAndASyntheticApiPort_RoutesOnlyTheOrdinaryOne(string type, int syntheticPort, string handler)

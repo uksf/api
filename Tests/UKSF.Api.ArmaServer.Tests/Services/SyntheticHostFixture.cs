@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.ScheduledActions;
@@ -28,27 +30,8 @@ public abstract class SyntheticHostFixture : SyntheticSlotFixture
 
     protected SyntheticHostFixture()
     {
-        _devLauncher.Setup(x => x.Launch(
-                               It.IsAny<string>(),
-                               It.IsAny<string>(),
-                               It.IsAny<IReadOnlyList<string>>(),
-                               It.IsAny<string>(),
-                               It.IsAny<int>(),
-                               It.IsAny<string>()
-                           )
-                    )
-                    .Returns((string _, string _, IReadOnlyList<string> _, string _, int _, string unit) =>
-                        {
-                            var telemetry = TelemetryLaunch.Without("dev");
-                            return new SyntheticLaunchResult(
-                                StartUnit(unit),
-                                "profile",
-                                "mission",
-                                telemetry,
-                                [new ProcessLaunch(Executable, "-client", "hc-0")]
-                            );
-                        }
-                    );
+        _exports.Setup(x => x.UpdateAllMatched(It.IsAny<Expression<Func<DomainGameDataExport, bool>>>(), It.IsAny<UpdateDefinition<DomainGameDataExport>>()))
+                .Returns(Task.CompletedTask);
         _exportLauncher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
                        .Returns((string _, string _, string unit) =>
                            {
@@ -79,10 +62,8 @@ public abstract class SyntheticHostFixture : SyntheticSlotFixture
         return processes;
     }
 
-    protected sealed record Api(ArmaSyntheticLaunchGate Gate, Mock<IUksfLogger> Logger, DevRunService DevRuns, GameDataExportService Exports)
+    protected sealed record Api(ArmaSyntheticLaunchGate Gate, Mock<IUksfLogger> Logger, GameDataExportService Exports)
     {
-        public DevRunTriggerOutcome DevRun() => DevRuns.Trigger("diag_log 1;", [], null, null, 1).Outcome;
-
         public TriggerOutcome Export() => Exports.Trigger("5.0.0").Outcome;
     }
 
@@ -97,7 +78,6 @@ public abstract class SyntheticHostFixture : SyntheticSlotFixture
         return new Api(
             gate,
             logger,
-            new DevRunService(_devLauncher.Object, _devRuns.Object, processes, gate, variables.Object, logger.Object, 20, 30),
             new GameDataExportService(_exportLauncher.Object, _exports.Object, processes, variables.Object, logger.Object, gate, 20, 30)
         );
     }
@@ -105,7 +85,7 @@ public abstract class SyntheticHostFixture : SyntheticSlotFixture
     protected async Task<Api> RestartAsync(string environment)
     {
         var api = Instance(environment, false);
-        var recovery = new SyntheticRunRecoveryStartup(api.Gate, _devRuns.Object, _exports.Object, api.Logger.Object, 20);
+        var recovery = new SyntheticRunRecoveryStartup(api.Gate, _exports.Object, api.Logger.Object, 20);
         _recoveries.Add(recovery);
         await recovery.StartAsync(CancellationToken.None);
         return api;
