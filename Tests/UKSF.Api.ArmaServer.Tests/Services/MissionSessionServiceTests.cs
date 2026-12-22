@@ -17,17 +17,17 @@ using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public class MissionStatsServiceTests
+public class MissionSessionServiceTests
 {
     private readonly Mock<IMissionSessionsContext> _mockSessionsContext = new();
     private readonly Mock<IPerformanceService> _mockPerformanceService = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
 
-    private readonly MissionStatsService _subject;
+    private readonly MissionSessionService _subject;
 
-    public MissionStatsServiceTests()
+    public MissionSessionServiceTests()
     {
-        _subject = new MissionStatsService(_mockSessionsContext.Object, _mockPerformanceService.Object, _mockLogger.Object);
+        _subject = new MissionSessionService(_mockSessionsContext.Object, _mockPerformanceService.Object, _mockLogger.Object);
     }
 
     [Fact]
@@ -46,8 +46,8 @@ public class MissionStatsServiceTests
         added.Mission.Should().Be("co40_op_eagle");
         added.Map.Should().Be("Altis");
         added.Server.Should().Be("Main");
-        added.FirstBatchReceived.Should().Be(startedAt);
-        added.LastBatchReceived.Should().Be(startedAt);
+        added.FirstEventReceived.Should().Be(startedAt);
+        added.LastEventReceived.Should().Be(startedAt);
         added.MissionStarted.Should().Be(startedAt);
         _mockSessionsContext.Verify(x => x.Add(It.IsAny<MissionSession>()), Times.Once);
     }
@@ -129,7 +129,7 @@ public class MissionStatsServiceTests
         var sessionsContext = new MissionSessionsContext(new MongoCollectionFactory(database), Mock.Of<IEventBus>());
         var clock = new Mock<IClock>();
         var performanceService = new PerformanceService(sessionsContext, Mock.Of<IPlayerMissionStatsContext>(), clock.Object);
-        var service = new MissionStatsService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
+        var service = new MissionSessionService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
         var startedAt = new DateTime(2025, 6, 14, 20, 0, 0, DateTimeKind.Utc);
         var lastActivity = startedAt.AddMinutes(30);
 
@@ -157,7 +157,7 @@ public class MissionStatsServiceTests
             Mission = "co40_op_eagle",
             Map = "Altis",
             MissionStarted = new DateTime(2025, 6, 14, 20, 0, 0),
-            LastBatchReceived = lastBatch,
+            LastEventReceived = lastBatch,
             PlayerPresence =
             [
                 new PlayerPresence

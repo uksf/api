@@ -65,27 +65,25 @@ public sealed class TelemetryLaunchTests : IDisposable
 
         var result = launcher.Launch(
             new SyntheticLaunchSpec(
-                ProfileName: "DevRun_1",
-                ConfigFileName: "DevRun_1.cfg",
-                MissionName: "DevRun_1.VR",
+                ProfileName: "Synthetic_1",
+                ConfigFileName: "Synthetic_1.cfg",
+                MissionName: "Synthetic_1.VR",
                 ServerExecutablePath: Path.Combine(root, "arma3server_x64"),
-                GamePort: 3304,
-                ApiPort: 3305,
+                GamePort: 3302,
+                ApiPort: 3303,
                 Mods: [mod],
                 ServerConfig: "",
                 MissionSqm: "",
                 DescriptionExt: "",
-                FunctionFiles: new Dictionary<string, string>(),
-                HeadlessClients: 1
+                FunctionFiles: new Dictionary<string, string>()
             )
         );
 
         var record = _spool.Service.Launches.Read().Items.Should().ContainSingle().Subject;
-        record.ServerId.Should().Be("DevRun_1");
+        record.ServerId.Should().Be("Synthetic_1");
         record.Slot.Should().Be("dedi");
         record.Identity.Should().Be(result.Server.Tracked);
         result.Telemetry.SpoolRoot.Should().Be(record.SpoolRoot);
-        result.PendingHeadlessClients.Should().ContainSingle().Which.Slot.Should().Be("hc-0");
     }
 
     [Fact]

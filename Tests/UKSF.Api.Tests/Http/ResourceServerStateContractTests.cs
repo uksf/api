@@ -64,7 +64,7 @@ public sealed class ResourceServerStateContractTests : IAsyncLifetime
     {
         await _store.SaveRunAsync(Run(Start, Start.AddMinutes(30)), CancellationToken.None);
         var abandoned = Session("abandoned", "Abandoned", Start.AddDays(-1), null);
-        abandoned.LastBatchReceived = Start.AddDays(-1).AddHours(1);
+        abandoned.LastEventReceived = Start.AddDays(-1).AddHours(1);
         await InsertSessions(abandoned);
 
         var summaries = await Summaries();

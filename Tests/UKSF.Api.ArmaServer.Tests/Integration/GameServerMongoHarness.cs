@@ -108,7 +108,7 @@ public abstract class GameServerMongoHarness : IDisposable
             hub.Object,
             Mock.Of<IMissionsService>(),
             logs.Object,
-            Mock.Of<IMissionStatsService>(),
+            Mock.Of<IMissionSessionService>(),
             Mock.Of<IMissionSessionCaptureService>(),
             variables.Object,
             Mock.Of<IUksfLogger>(),

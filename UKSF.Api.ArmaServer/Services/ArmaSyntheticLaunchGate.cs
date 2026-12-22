@@ -78,18 +78,6 @@ public sealed class ArmaSyntheticLaunchGate : IArmaSyntheticLaunchGate
         }
     }
 
-    public bool TryStartHeadlessClient(string runId, string unit, Action start)
-    {
-        lock (_lock)
-        {
-            if (_held != runId) return false;
-            using var hostLock = TakeHostLock();
-            if (hostLock is null || !Units.MainActive || Units.LivePeers() is not { Count: 0 }) return false;
-            StartUntilAccepted(unit, start);
-            return true;
-        }
-    }
-
     public void Release(string runId)
     {
         lock (_lock)

@@ -13,7 +13,7 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public class GameServerEventHandlerMissionEndTests
 {
-    private readonly Mock<IMissionStatsService> _missionStats = new();
+    private readonly Mock<IMissionSessionService> _missionStats = new();
     private readonly Mock<IUksfLogger> _logger = new();
     private readonly Mock<IGameServerProcessManager> _processManager = new();
     private readonly Mock<IPersistenceSessionsService> _sessions = new();
@@ -112,23 +112,6 @@ public class GameServerEventHandlerMissionEndTests
         );
 
         _logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("s1"))), Times.Once);
-    }
-
-    [Fact]
-    public async Task PersistenceSave_MarkedPartial_LogsAWarning()
-    {
-        await Send(
-            new Dictionary<string, object>
-            {
-                { "key", "k" },
-                { "sessionId", "s1" },
-                { "partial", true },
-                { "data", new Dictionary<string, object>() }
-            },
-            "persistence_save"
-        );
-
-        _logger.Verify(x => x.LogWarning(It.Is<string>(message => message.Contains("k") && message.Contains("partial"))), Times.Once);
     }
 
     [Fact]

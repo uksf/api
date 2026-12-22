@@ -23,7 +23,7 @@ public class GameServerEventHandlerRoutingTests
         _sut = new GameServerEventHandler(
             _mockProcessManager.Object,
             Mock.Of<IGameServersContext>(),
-            Mock.Of<IMissionStatsService>(),
+            Mock.Of<IMissionSessionService>(),
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
             _mockLogger.Object,
@@ -42,7 +42,6 @@ public class GameServerEventHandlerRoutingTests
 
     [Theory]
     [InlineData("server_status", SyntheticApiPorts.GameDataExport, "HandleServerStatusAsync")]
-    [InlineData("server_status", SyntheticApiPorts.DevRun, "HandleServerStatusAsync")]
     public async Task EventFromAnOrdinaryAndASyntheticApiPort_RoutesOnlyTheOrdinaryOne(string type, int syntheticPort, string handler)
     {
         await _sut.HandleEventAsync(Event(type, syntheticPort));
@@ -54,7 +53,7 @@ public class GameServerEventHandlerRoutingTests
 
     [Theory]
     [InlineData("shutdown_ending", SyntheticApiPorts.GameDataExport, StopPhase.Ending)]
-    [InlineData("shutdown_saving", SyntheticApiPorts.DevRun, StopPhase.Saving)]
+    [InlineData("shutdown_saving", SyntheticApiPorts.GameDataExport, StopPhase.Saving)]
     [InlineData("shutdown_delivering", SyntheticApiPorts.GameDataExport, StopPhase.Delivering)]
     [InlineData("shutdown_stopping", SyntheticApiPorts.GameDataExport, StopPhase.Stopping)]
     public async Task ShutdownEvent_AdvancesOnlyTheOrdinaryServerToItsPhase(string type, int syntheticPort, StopPhase phase)

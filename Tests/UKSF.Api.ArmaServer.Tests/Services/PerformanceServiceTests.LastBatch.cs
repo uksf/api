@@ -14,7 +14,7 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public partial class PerformanceServiceTests
 {
     [Fact]
-    public async Task HandlePerformanceEvent_ShouldRefreshLastBatchReceived()
+    public async Task HandlePerformanceEvent_ShouldRefreshLastEventReceived()
     {
         var expectedTime = new DateTime(2026, 6, 14, 20, 45, 0, DateTimeKind.Utc);
         _mockClock.Setup(x => x.UtcNow()).Returns(expectedTime);

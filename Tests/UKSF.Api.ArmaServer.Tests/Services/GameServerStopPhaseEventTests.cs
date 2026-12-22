@@ -42,7 +42,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         server.ProcessId.Should().Be(1234);
         server.HeadlessClients.Select(x => x.ProcessId).Should().Contain(5001);
         server.Status.CurrentMissionSessionId.Should().Be("sess-1");
-        _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync(It.IsAny<string>()), Times.Never);
+        _mockMissionSessionService.Verify(x => x.FinaliseKilledSessionAsync(It.IsAny<string>()), Times.Never);
         _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Once);
     }
@@ -120,7 +120,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         server.ProcessId.Should().Be(1234);
         server.HeadlessClients.Select(x => x.ProcessId).Should().Contain(5001);
         server.Status.CurrentMissionSessionId.Should().Be("sess-1");
-        _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync(It.IsAny<string>()), Times.Never);
+        _mockMissionSessionService.Verify(x => x.FinaliseKilledSessionAsync(It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -149,7 +149,7 @@ public class GameServerStopPhaseEventTests : GameServerProcessManagerTestBase
         server.ProcessId.Should().Be(1234);
         server.HeadlessClients.Select(x => x.ProcessId).Should().Contain(5001);
         server.Status.CurrentMissionSessionId.Should().Be("sess-1");
-        _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync(It.IsAny<string>()), Times.Never);
+        _mockMissionSessionService.Verify(x => x.FinaliseKilledSessionAsync(It.IsAny<string>()), Times.Never);
         _mockOpSessionCaptureService.Verify(x => x.CaptureEndedAsync(It.IsAny<string>()), Times.Never);
     }
 

@@ -14,24 +14,6 @@ public sealed class SyntheticWatcherIdentityTests : SyntheticSlotFixture
     private static readonly TrackedProcess Replacement = new(0, DateTime.UnixEpoch, "test-boot", 99);
 
     [Fact]
-    public async Task DevRunWhoseDedicatedPidIsReused_ReportsExitWithoutSignallingTheReplacement()
-    {
-        var dedicated = TestProcess.Launched(10);
-        Sight(10, ProcessSight.Present, Replacement);
-        _processes.Setup(x => x.FindProcessById(10)).Returns(Process.GetCurrentProcess());
-        LaunchDevRun(new SyntheticLaunchResult(dedicated, "profile", "mission"));
-        var sut = DevRuns();
-
-        sut.Trigger("diag_log 1;", [], null).Outcome.Should().Be(DevRunTriggerOutcome.Started);
-        await WaitForRelease();
-
-        _gate.CurrentRunId.Should().BeNull();
-        DevRunStatusWrites(DevRunStatus.FailedNoOutput).Should().Be(1);
-        DevRunStatusWrites(DevRunStatus.FailedTimeout).Should().Be(0);
-        _processes.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
-    }
-
-    [Fact]
     public async Task GameDataExportWhosePidIsReused_EvaluatesItsOutputWithoutSignallingTheReplacement()
     {
         Sight(4242, ProcessSight.Present, Replacement);

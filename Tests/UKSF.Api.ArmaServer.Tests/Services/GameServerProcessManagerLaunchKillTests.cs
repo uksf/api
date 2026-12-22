@@ -91,7 +91,7 @@ public class GameServerProcessManagerLaunchKillTests : GameServerProcessManagerT
 
         await _sut.KillServerAsync(server);
 
-        _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync("session-1"), Times.Once);
+        _mockMissionSessionService.Verify(x => x.FinaliseKilledSessionAsync("session-1"), Times.Once);
         _mockOpSessionCaptureService.Verify(x => x.CaptureEndedAsync("session-1"), Times.Once);
     }
 

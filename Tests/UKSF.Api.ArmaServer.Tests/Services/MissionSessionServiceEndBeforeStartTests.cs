@@ -14,20 +14,20 @@ using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public class MissionStatsServiceEndBeforeStartTests
+public class MissionSessionServiceEndBeforeStartTests
 {
     private static readonly DateTime Ended = new(2026, 10, 14, 20, 0, 0, DateTimeKind.Utc);
 
     private readonly Mock<IMissionSessionsContext> _sessions = new();
     private readonly Mock<IPerformanceService> _performance = new();
-    private readonly MissionStatsService _subject;
+    private readonly MissionSessionService _subject;
     private MissionSession _stored;
 
-    public MissionStatsServiceEndBeforeStartTests()
+    public MissionSessionServiceEndBeforeStartTests()
     {
         _sessions.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
                  .Returns(() => _stored);
-        _subject = new MissionStatsService(_sessions.Object, _performance.Object, Mock.Of<IUksfLogger>());
+        _subject = new MissionSessionService(_sessions.Object, _performance.Object, Mock.Of<IUksfLogger>());
     }
 
     [Fact]

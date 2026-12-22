@@ -7,7 +7,6 @@ namespace UKSF.Api.ArmaServer.Services;
 
 public enum SyntheticRunEnd
 {
-    Closed,
     Exited,
     TimedOut
 }
@@ -22,9 +21,6 @@ public sealed class SyntheticRun
     private readonly Lock _lock = new();
     private readonly List<TrackedProcess> _processes = [];
     private Task _ended;
-    private int _spawning;
-    private int _spawned;
-    private bool _closed;
 
     public SyntheticRun(string runId, IArmaSyntheticLaunchGate gate, IProcessUtilities processUtilities, IUksfLogger logger, int pollMs, string owner)
     {
@@ -38,24 +34,7 @@ public sealed class SyntheticRun
 
     public string RunId { get; }
 
-    public SyntheticAdmission Begin(Func<string, LaunchedProcess> startMain) => _gate.TryAcquire(RunId, () => TrySpawn(startMain));
-
-    public bool IsClosed
-    {
-        get
-        {
-            lock (_lock) return _closed;
-        }
-    }
-
-    public void Close()
-    {
-        lock (_lock) _closed = true;
-    }
-
-    private volatile bool _teardownWaitingOnSpawn;
-
-    internal bool TeardownWaitingOnSpawn => _teardownWaitingOnSpawn;
+    public SyntheticAdmission Begin(Func<string, LaunchedProcess> startMain) => _gate.TryAcquire(RunId, () => StartMain(startMain));
 
     public IReadOnlyList<TrackedProcess> Processes
     {
@@ -74,76 +53,35 @@ public sealed class SyntheticRun
         while (DateTime.UtcNow < deadline)
         {
             await Task.Delay(_pollMs);
-            if (IsClosed) return SyntheticRunEnd.Closed;
             if (MainExited) return SyntheticRunEnd.Exited;
         }
 
         return SyntheticRunEnd.TimedOut;
     }
 
-    public bool TrySpawn(Func<string, LaunchedProcess> start)
-    {
-        int index;
-        lock (_lock)
-        {
-            if (_closed) return false;
-            _spawning++;
-            index = _spawned++;
-        }
-
-        try
-        {
-            var units = _gate.Units;
-            if (units is null)
-            {
-                if (OwnedProcesses.Held(start(null)) is { } held)
-                {
-                    lock (_lock) _processes.Add(held);
-                }
-
-                return true;
-            }
-
-            if (index == 0)
-            {
-                start(units.Main);
-                return true;
-            }
-
-            var unit = units.HeadlessClient(index - 1);
-            return _gate.TryStartHeadlessClient(RunId, unit, () => start(unit));
-        }
-        finally
-        {
-            lock (_lock) _spawning--;
-        }
-    }
-
     public Task EndAsync(Func<Task> afterExit = null)
     {
-        lock (_lock)
-        {
-            _closed = true;
-            return _ended ??= Task.Run(() => ReleaseWhenGoneAsync(afterExit));
-        }
+        lock (_lock) return _ended ??= Task.Run(() => ReleaseWhenGoneAsync(afterExit));
     }
 
-    private bool Spawning
+    private void StartMain(Func<string, LaunchedProcess> start)
     {
-        get
+        var units = _gate.Units;
+        if (units is null)
         {
-            lock (_lock) return _spawning > 0;
+            if (OwnedProcesses.Held(start(null)) is { } held)
+            {
+                lock (_lock) _processes.Add(held);
+            }
+
+            return;
         }
+
+        start(units.Main);
     }
 
     private async Task ReleaseWhenGoneAsync(Func<Task> afterExit)
     {
-        while (Spawning)
-        {
-            _teardownWaitingOnSpawn = true;
-            await Task.Delay(_pollMs);
-        }
-
         if (_gate.Units is { } units)
         {
             await units.StopOwnAsync(_pollMs, _logger, _owner);

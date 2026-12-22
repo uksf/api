@@ -31,7 +31,7 @@ public class DeploymentRecordBuilderTests
     [Fact]
     public void Missing_presence_makes_field_hours_unknown()
     {
-        var record = DeploymentRecordBuilder.Build("player", [], [new MissionSession { FirstBatchReceived = Utc(1, 1, 0) }]);
+        var record = DeploymentRecordBuilder.Build("player", [], [new MissionSession { FirstEventReceived = Utc(1, 1, 0) }]);
         ((object)record.FieldHours).Should().BeNull();
     }
 
@@ -101,7 +101,7 @@ public class DeploymentRecordBuilderTests
     {
         var session = new MissionSession
         {
-            FirstBatchReceived = Utc(1, 1, 10),
+            FirstEventReceived = Utc(1, 1, 10),
             PlayerPresence =
             [
                 new()
@@ -154,8 +154,8 @@ public class DeploymentRecordBuilderTests
     {
         var session = new MissionSession
         {
-            FirstBatchReceived = Utc(1, 1, 10),
-            LastBatchReceived = Utc(1, 1, 12),
+            FirstEventReceived = Utc(1, 1, 10),
+            LastEventReceived = Utc(1, 1, 12),
             MissionEnded = missionEnded ? Utc(1, 1, 13) : null,
             PlayerPresence = [new() { Uid = "player", Connected = Utc(1, 1, 11) }]
         };
@@ -174,9 +174,9 @@ public class DeploymentRecordBuilderTests
     {
         MissionSession[] sessions =
         [
-            new() { FirstBatchReceived = Utc(3, 29, 23, 30) },
-            new() { FirstBatchReceived = Utc(3, 30, 0, 30) },
-            new() { FirstBatchReceived = Utc(11, 1, 23, 30) }
+            new() { FirstEventReceived = Utc(3, 29, 23, 30) },
+            new() { FirstEventReceived = Utc(3, 30, 0, 30) },
+            new() { FirstEventReceived = Utc(11, 1, 23, 30) }
         ];
         var attendance = DeploymentRecordBuilder.Build("player", [], sessions).Attendance;
         attendance.Should().Equal(new AttendanceWeek("2026-03-30", 1), new AttendanceWeek("2026-10-26", 1));
@@ -190,7 +190,7 @@ public class DeploymentRecordBuilderTests
         var sessionsContext = new MissionSessionsContext(new MongoCollectionFactory(database), Mock.Of<IEventBus>());
         var clock = new Mock<IClock>();
         var performanceService = new PerformanceService(sessionsContext, Mock.Of<IPlayerMissionStatsContext>(), clock.Object);
-        var missionStatsService = new MissionStatsService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
+        var missionStatsService = new MissionSessionService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
         var startedAt = Utc(1, 1, 10);
 
         await missionStatsService.HandleMissionStartedAsync("session-1", "co40_op_eagle", "Altis", "Main", startedAt);

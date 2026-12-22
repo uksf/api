@@ -14,7 +14,6 @@ public sealed class ArmaSyntheticLaunchGateTests : IDisposable
 {
     private const string OtherMain = "uksf-arma@synthetic-development-main.service";
     private const string OwnMain = "uksf-arma@synthetic-production-main.service";
-    private const string OwnHeadlessClient = "uksf-arma@synthetic-production-hc0.service";
     private readonly FakeSystemctl _systemctl = new();
     private readonly TempDirectory _temp = new("uksf-synthetic-gate");
     private int _launches;
@@ -112,77 +111,18 @@ public sealed class ArmaSyntheticLaunchGateTests : IDisposable
         Acquire(gate, "run-B").Should().Be(SyntheticAdmission.Busy);
     }
 
-    private ArmaSyntheticLaunchGate GateHoldingARun(LaunchUnits units = null)
-    {
-        var gate = Gate(units ?? _systemctl.Units);
-        gate.TryAcquire("run-A", () => _systemctl.Set(OwnMain, FakeUnitState.Active)).Should().Be(SyntheticAdmission.Acquired);
-        return gate;
-    }
-
-    private bool StartHeadlessClient(ArmaSyntheticLaunchGate gate, string runId = "run-A") =>
-        gate.TryStartHeadlessClient(runId, OwnHeadlessClient, () => _systemctl.Set(OwnHeadlessClient, FakeUnitState.Active));
-
-    [Theory]
-    [InlineData(FakeUnitState.Active, FakeUnitState.Inactive, true)]
-    [InlineData(FakeUnitState.Active, FakeUnitState.Failed, true)]
-    [InlineData(FakeUnitState.Active, FakeUnitState.Active, false)]
-    [InlineData(FakeUnitState.Active, FakeUnitState.Activating, false)]
-    [InlineData(FakeUnitState.Active, FakeUnitState.Queued, false)]
-    [InlineData(FakeUnitState.Active, FakeUnitState.QueryError, false)]
-    [InlineData(FakeUnitState.Inactive, FakeUnitState.Inactive, false)]
-    [InlineData(FakeUnitState.Activating, FakeUnitState.Inactive, false)]
-    [InlineData(FakeUnitState.QueryError, FakeUnitState.Inactive, false)]
-    public void HeadlessClient_StartsOnlyWhileItsMainIsActiveAndNoOtherEnvironmentUnitIsLive(FakeUnitState main, FakeUnitState other, bool starts)
-    {
-        var gate = GateHoldingARun();
-        _systemctl.Set(OwnMain, main);
-        _systemctl.Set(OtherMain, other);
-
-        StartHeadlessClient(gate).Should().Be(starts);
-
-        _systemctl.StateOf(OwnHeadlessClient).Should().Be(starts ? FakeUnitState.Active : null);
-    }
-
     [Fact]
-    public void HeadlessClient_IsRefusedWhenTheUnitListCannotBeRead()
-    {
-        var gate = GateHoldingARun();
-        _systemctl.ListFails = true;
-
-        StartHeadlessClient(gate).Should().BeFalse();
-    }
-
-    [Fact]
-    public void HeadlessClient_OfARunTheGateDoesNotHold_IsRefused()
-    {
-        var gate = GateHoldingARun();
-
-        StartHeadlessClient(gate, "run-B").Should().BeFalse();
-    }
-
-    [Fact]
-    public void HeadlessClient_IsRefusedWhileAnotherHolderHasTheHostLock()
-    {
-        var gate = GateHoldingARun();
-        using var held = new FileStream(_temp.Combine("synthetic.lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-
-        StartHeadlessClient(gate).Should().BeFalse();
-    }
-
-    [Theory]
-    [InlineData(OwnMain)]
-    [InlineData(OwnHeadlessClient)]
-    public void StartThatTimesOut_KeepsTheHostLockUntilSystemdShowsTheUnit(string unit)
+    public void StartThatTimesOut_KeepsTheHostLockUntilSystemdShowsTheUnit()
     {
         var shows = 0;
         bool? lockFreeWhileUnknown = null;
         var units = new LaunchUnits(
             arguments =>
             {
-                if (arguments[0] == "show" && arguments[^1] == unit && _systemctl.StateOf(unit) == FakeUnitState.QueryError && ++shows == 3)
+                if (arguments[0] == "show" && arguments[^1] == OwnMain && _systemctl.StateOf(OwnMain) == FakeUnitState.QueryError && ++shows == 3)
                 {
                     lockFreeWhileUnknown = HostLockFree();
-                    _systemctl.Set(unit, FakeUnitState.Active);
+                    _systemctl.Set(OwnMain, FakeUnitState.Active);
                 }
 
                 return _systemctl.Run(arguments);
@@ -191,14 +131,11 @@ public sealed class ArmaSyntheticLaunchGateTests : IDisposable
         );
         Action start = () =>
         {
-            _systemctl.Set(unit, FakeUnitState.QueryError);
+            _systemctl.Set(OwnMain, FakeUnitState.QueryError);
             throw new TimeoutException();
         };
 
-        Action startUnit = unit == OwnMain
-            ? () => Gate(units).TryAcquire("run-A", start)
-            : () => GateHoldingARun(units).TryStartHeadlessClient("run-A", unit, start);
-        startUnit.Should().Throw<TimeoutException>();
+        FluentActions.Invoking(() => Gate(units).TryAcquire("run-A", start)).Should().Throw<TimeoutException>();
 
         shows.Should().Be(3);
         lockFreeWhileUnknown.Should().BeFalse();

@@ -55,7 +55,7 @@ public class PerformanceService(IMissionSessionsContext sessionsContext, IPlayer
     )
     {
         var update = Builders<MissionSession>.Update;
-        var updates = new List<UpdateDefinition<MissionSession>> { update.Set(x => x.LastBatchReceived, clock.UtcNow()) };
+        var updates = new List<UpdateDefinition<MissionSession>> { update.Set(x => x.LastEventReceived, clock.UtcNow()) };
         if (serverFps.Count > 0)
         {
             updates.Add(update.PushEach(x => x.ServerFps, serverFps));

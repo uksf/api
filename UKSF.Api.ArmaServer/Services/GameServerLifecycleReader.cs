@@ -78,7 +78,7 @@ public sealed partial class GameServerLifecycleReader(IGameServersContext gameSe
         string Server,
         string Mission,
         DateTime? MissionStarted,
-        DateTime FirstBatchReceived,
+        DateTime FirstEventReceived,
         DateTime? MissionEnded
     );
 

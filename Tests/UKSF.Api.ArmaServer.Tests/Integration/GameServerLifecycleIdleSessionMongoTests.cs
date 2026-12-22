@@ -113,7 +113,7 @@ public sealed class GameServerLifecycleIdleSessionMongoTests : GameServerLifecyc
                 Mission = $"{sessionId}.Altis",
                 Map = "Altis",
                 MissionStarted = started,
-                FirstBatchReceived = firstBatch
+                FirstEventReceived = firstBatch
             }
         );
 

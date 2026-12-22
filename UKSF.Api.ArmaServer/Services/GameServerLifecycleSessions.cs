@@ -26,15 +26,15 @@ public sealed partial class GameServerLifecycleReader
     private Task<List<SessionProjection>> LoadSessionsByIdAsync(IReadOnlyCollection<string> sessionIds) =>
         _sessions.Find(Builders<MissionSession>.Filter.In(x => x.SessionId, sessionIds))
                  .SortByDescending(x => x.MissionStarted)
-                 .ThenByDescending(x => x.FirstBatchReceived)
-                 .Project(x => new SessionProjection(x.SessionId, x.Server, x.Mission, x.MissionStarted, x.FirstBatchReceived, x.MissionEnded))
+                 .ThenByDescending(x => x.FirstEventReceived)
+                 .Project(x => new SessionProjection(x.SessionId, x.Server, x.Mission, x.MissionStarted, x.FirstEventReceived, x.MissionEnded))
                  .ToListAsync();
 
     private Task<List<SessionProjection>> LoadNewestSessionPerServerAsync(IReadOnlyCollection<string> serverNames) =>
         _sessions.Aggregate()
                  .Match(Builders<MissionSession>.Filter.In(x => x.Server, serverNames))
                  .SortByDescending(x => x.MissionStarted)
-                 .ThenByDescending(x => x.FirstBatchReceived)
+                 .ThenByDescending(x => x.FirstEventReceived)
                  .Group(
                      x => x.Server,
                      group => new SessionProjection(
@@ -42,7 +42,7 @@ public sealed partial class GameServerLifecycleReader
                          group.Key,
                          group.First().Mission,
                          group.First().MissionStarted,
-                         group.First().FirstBatchReceived,
+                         group.First().FirstEventReceived,
                          group.First().MissionEnded
                      )
                  )

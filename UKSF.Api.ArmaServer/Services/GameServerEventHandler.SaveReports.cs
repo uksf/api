@@ -21,14 +21,6 @@ public partial class GameServerEventHandler
         }
     }
 
-    private void ReportPartialSave(Dictionary<string, object> data)
-    {
-        if (IsTrue(data.GetValueOrDefault("partial")))
-        {
-            logger.LogWarning($"Persistence save for key {data.GetValueOrDefault("key")} is partial: the server hit its capture cap");
-        }
-    }
-
     private async Task RecordMissionEndSaveAsync(int apiPort, Dictionary<string, object> data)
     {
         var saved = data.GetValueOrDefault("saved");

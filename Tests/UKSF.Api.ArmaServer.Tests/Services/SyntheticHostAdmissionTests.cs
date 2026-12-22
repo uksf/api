@@ -6,7 +6,6 @@ using FluentAssertions;
 using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.Models;
-using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.ArmaServer.Tests.Controllers;
 using UKSF.Api.Tests.Common;
 using Xunit;
@@ -16,22 +15,19 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public sealed class SyntheticHostAdmissionTests : SyntheticHostFixture
 {
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task OneInstanceHoldsARunWhileTheOtherAsksForTheOtherKind_ExactlyOneIsAdmittedUntilTheRunEnds(bool prodHoldsTheDevRun)
+    [InlineData("Production", "Development", ProdMain)]
+    [InlineData("Development", "Production", DevMain)]
+    public async Task OneInstanceHoldsARunWhileTheOtherAsks_ExactlyOneIsAdmittedUntilTheRunEnds(string holder, string asker, string holderUnit)
     {
-        var prod = Instance("Production");
-        var dev = Instance("Development");
-        var (holderUnit, held, asked) = prodHoldsTheDevRun
-            ? (ProdMain, (Func<bool>)(() => prod.DevRun() == DevRunTriggerOutcome.Started), (Func<bool>)(() => dev.Export() == TriggerOutcome.Started))
-            : (DevMain, () => dev.Export() == TriggerOutcome.Started, () => prod.DevRun() == DevRunTriggerOutcome.Started);
+        var holding = Instance(holder);
+        var asking = Instance(asker);
 
-        held().Should().BeTrue();
-        asked().Should().BeFalse();
+        holding.Export().Should().Be(TriggerOutcome.Started);
+        asking.Export().Should().Be(TriggerOutcome.AlreadyRunning);
 
         _systemctl.Started.Should().Equal(holderUnit);
         _systemctl.Set(holderUnit, FakeUnitState.Inactive);
-        await WaitUntilAsync(asked);
+        await WaitUntilAsync(() => asking.Export() == TriggerOutcome.Started);
         _systemctl.Started.Should().HaveCount(2);
     }
 
@@ -47,7 +43,6 @@ public sealed class SyntheticHostAdmissionTests : SyntheticHostFixture
 
         await WaitUntilAsync(() => restarted.Export() != TriggerOutcome.Unavailable);
         restarted.Export().Should().Be(TriggerOutcome.AlreadyRunning);
-        restarted.DevRun().Should().Be(DevRunTriggerOutcome.AlreadyRunning);
         _systemctl.Stops.Should().BeEmpty();
         _systemctl.Started.Should().Equal(peerUnit);
 
@@ -65,14 +60,20 @@ public sealed class SyntheticHostAdmissionTests : SyntheticHostFixture
         var prod = await RestartAsync("Production");
 
         await WaitUntilAsync(() => _systemctl.Stops.Contains(ProdMain) && _systemctl.Stops.Contains(ProdHeadlessClient));
-        prod.DevRun().Should().Be(DevRunTriggerOutcome.Unavailable);
+        prod.Export().Should().Be(TriggerOutcome.Unavailable);
         Instance("Development").Export().Should().Be(TriggerOutcome.AlreadyRunning);
-        _devRuns.Verify(x => x.UpdateAllMatched(It.IsAny<Expression<Func<DomainDevRun, bool>>>(), It.IsAny<UpdateDefinition<DomainDevRun>>()), Times.Never);
+        _exports.Verify(
+            x => x.UpdateAllMatched(It.IsAny<Expression<Func<DomainGameDataExport, bool>>>(), It.IsAny<UpdateDefinition<DomainGameDataExport>>()),
+            Times.Never
+        );
 
         _systemctl.Set(ProdMain, FakeUnitState.Inactive);
         _systemctl.Set(ProdHeadlessClient, FakeUnitState.Failed);
-        await WaitUntilAsync(() => prod.DevRun() == DevRunTriggerOutcome.Started);
-        _devRuns.Verify(x => x.UpdateAllMatched(It.IsAny<Expression<Func<DomainDevRun, bool>>>(), It.IsAny<UpdateDefinition<DomainDevRun>>()), Times.Once);
+        await WaitUntilAsync(() => prod.Export() == TriggerOutcome.Started);
+        _exports.Verify(
+            x => x.UpdateAllMatched(It.IsAny<Expression<Func<DomainGameDataExport, bool>>>(), It.IsAny<UpdateDefinition<DomainGameDataExport>>()),
+            Times.Once
+        );
         _systemctl.Stops.Should().NotContain(RegularServer).And.OnlyContain(unit => unit.StartsWith("uksf-arma@synthetic-production-"));
     }
 
@@ -82,12 +83,12 @@ public sealed class SyntheticHostAdmissionTests : SyntheticHostFixture
         _systemctl.Set(RegularServer, FakeUnitState.Active);
         var prod = Instance("Production");
 
-        prod.DevRun().Should().Be(DevRunTriggerOutcome.Started);
-        await prod.DevRuns.FinishAsync(prod.Gate.CurrentRunId);
+        prod.Export().Should().Be(TriggerOutcome.Started);
+        _systemctl.Set(ProdMain, FakeUnitState.Inactive);
         await WaitUntilAsync(() => prod.Gate.CurrentRunId is null);
         await RestartAsync("Production");
 
-        _systemctl.Stops.Should().Equal(ProdMain);
+        _systemctl.Stops.Should().NotContain(RegularServer);
         _systemctl.StateOf(RegularServer).Should().Be(FakeUnitState.Active);
         prod.Export().Should().Be(TriggerOutcome.Started);
     }
@@ -102,33 +103,17 @@ public sealed class SyntheticHostAdmissionTests : SyntheticHostFixture
         _systemctl.StartTimesOutAs = accepted;
         _systemctl.StopsTakeEffect = false;
 
-        FluentActions.Invoking(() => prod.DevRun()).Should().Throw<TimeoutException>();
+        FluentActions.Invoking(() => prod.Export()).Should().Throw<TimeoutException>();
         _systemctl.StartTimesOutAs = null;
 
         await WaitUntilAsync(() => _systemctl.Stops.Contains(ProdMain));
-        prod.DevRun().Should().Be(DevRunTriggerOutcome.AlreadyRunning);
+        prod.Export().Should().Be(TriggerOutcome.AlreadyRunning);
         dev.Export().Should().Be(TriggerOutcome.AlreadyRunning);
         _systemctl.Started.Should().Equal(ProdMain);
 
         _systemctl.Set(ProdMain, FakeUnitState.Inactive);
         await WaitUntilAsync(() => prod.Gate.CurrentRunId is null);
         dev.Export().Should().Be(TriggerOutcome.Started);
-    }
-
-    [Theory]
-    [InlineData(FakeUnitState.Active, true)]
-    [InlineData(FakeUnitState.Activating, false)]
-    [InlineData(FakeUnitState.Failed, false)]
-    public async Task HeadlessClient_StartsUnderItsFixedNameOnlyWhileTheMainUnitIsActive(FakeUnitState main, bool starts)
-    {
-        var prod = Instance("Production");
-        prod.DevRun().Should().Be(DevRunTriggerOutcome.Started);
-        var runId = prod.Gate.CurrentRunId;
-        _systemctl.Set(ProdMain, main);
-
-        await prod.DevRuns.AppendLogAsync(runId, DevRunLauncher.MissionRunningLogLine);
-
-        _systemctl.Started.Should().Equal(starts ? [ProdMain, ProdHeadlessClient] : [ProdMain]);
     }
 
     [LinuxFact]
@@ -138,7 +123,7 @@ public sealed class SyntheticHostAdmissionTests : SyntheticHostFixture
         var held = HostLockHolder.Hold(HostLock);
         try
         {
-            prod.DevRun().Should().Be(DevRunTriggerOutcome.Unavailable);
+            prod.Export().Should().Be(TriggerOutcome.Unavailable);
             _systemctl.Started.Should().BeEmpty();
         }
         finally
@@ -148,7 +133,7 @@ public sealed class SyntheticHostAdmissionTests : SyntheticHostFixture
 
         int? probeExit = null;
         _systemctl.OnStart = _ => probeExit = HostLockHolder.TryOnce(HostLock);
-        prod.DevRun().Should().Be(DevRunTriggerOutcome.Started);
+        prod.Export().Should().Be(TriggerOutcome.Started);
         probeExit.Should().Be(1);
         _systemctl.OnStart = null;
         _systemctl.Set(ProdMain, FakeUnitState.Inactive);

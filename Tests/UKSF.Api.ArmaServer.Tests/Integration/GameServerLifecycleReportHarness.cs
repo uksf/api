@@ -44,7 +44,7 @@ public abstract class GameServerLifecycleReportHarness : GameServerMongoHarness
         };
         await context.Add(server);
         var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<IHttpClientFactory>(), skipStatusPoll: true);
-        var stats = new Mock<IMissionStatsService>();
+        var stats = new Mock<IMissionSessionService>();
         stats.Setup(x => x.HandleMissionStartedAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()))
              .Returns(Task.CompletedTask);
         var handler = new GameServerEventHandler(

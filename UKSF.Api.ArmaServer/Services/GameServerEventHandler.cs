@@ -18,7 +18,7 @@ public interface IGameServerEventHandler
 public partial class GameServerEventHandler(
     IGameServerProcessManager processManager,
     IGameServersContext gameServersContext,
-    IMissionStatsService missionStatsService,
+    IMissionSessionService missionStatsService,
     IPerformanceService performanceService,
     IPersistenceSessionsService persistenceSessionsService,
     IUksfLogger logger,
@@ -62,12 +62,9 @@ public partial class GameServerEventHandler(
                 case "player_connected":    await HandlePlayerPresenceEvent(gameServerEvent.Data, isConnected: true); break;
                 case "player_disconnected": await HandlePlayerPresenceEvent(gameServerEvent.Data, isConnected: false); break;
                 case "performance":         await HandlePerformanceEvent(gameServerEvent.Data); break;
-                case "persistence_save":
-                    ReportPartialSave(gameServerEvent.Data);
-                    await HandlePersistenceSaveEvent(gameServerEvent);
-                    break;
-                case "npc_register": await npcBrokerService.HandleRegisterAsync(gameServerEvent.ApiPort, gameServerEvent.Data); break;
-                case "npc_turn":     await npcBrokerService.HandleTurnAsync(gameServerEvent.ApiPort, gameServerEvent.Data); break;
+                case "persistence_save":    await HandlePersistenceSaveEvent(gameServerEvent); break;
+                case "npc_register":        await npcBrokerService.HandleRegisterAsync(gameServerEvent.ApiPort, gameServerEvent.Data); break;
+                case "npc_turn":            await npcBrokerService.HandleTurnAsync(gameServerEvent.ApiPort, gameServerEvent.Data); break;
                 case "npc_utterance":
                 case "npc_ack": await npcBrokerService.HandleTraceEventAsync(gameServerEvent.Type, gameServerEvent.Data); break;
                 default: logger.LogWarning($"Unknown game server event type: {gameServerEvent.Type}"); break;

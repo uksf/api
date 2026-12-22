@@ -101,7 +101,7 @@ public sealed class GameServerLifecycleReaderMongoTests : GameServerMongoHarness
         new(
             Mock.Of<IGameServerProcessManager>(),
             _context,
-            Mock.Of<IMissionStatsService>(),
+            Mock.Of<IMissionSessionService>(),
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
             Mock.Of<IUksfLogger>(),
