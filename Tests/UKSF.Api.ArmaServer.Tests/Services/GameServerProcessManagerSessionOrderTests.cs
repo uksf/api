@@ -105,7 +105,7 @@ public class GameServerProcessManagerSessionOrderTests : GameServerProcessManage
     [Fact]
     public async Task RecordMissionStart_ForASessionThatAlreadyEnded_IsRejectedWithoutSideEffects()
     {
-        _mockMissionStatsService.Setup(x => x.GetSessionAsync("A")).ReturnsAsync(new MissionSession { SessionId = "A", MissionEnded = DateTime.UtcNow });
+        _mockMissionSessionService.Setup(x => x.GetSessionAsync("A")).ReturnsAsync(new MissionSession { SessionId = "A", MissionEnded = DateTime.UtcNow });
 
         var accepted = await _sut.RecordMissionSessionAsync(2303, "A", started: true, null, () => Task.CompletedTask);
 

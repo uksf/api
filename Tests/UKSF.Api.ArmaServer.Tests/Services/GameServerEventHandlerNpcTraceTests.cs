@@ -21,7 +21,7 @@ public class GameServerEventHandlerNpcTraceTests
         var sut = new GameServerEventHandler(
             Mock.Of<IGameServerProcessManager>(),
             Mock.Of<IGameServersContext>(),
-            Mock.Of<IMissionStatsService>(),
+            Mock.Of<IMissionSessionService>(),
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
             Mock.Of<IUksfLogger>(),

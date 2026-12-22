@@ -73,7 +73,7 @@ public class ResourceServerStateTests
             Mission = "Abandoned",
             Server = "Main",
             MissionStarted = Start.AddDays(-2),
-            LastBatchReceived = Start.AddDays(-2).AddHours(1)
+            LastEventReceived = Start.AddDays(-2).AddHours(1)
         };
 
         var span = MissionSpan.From(abandoned);
@@ -113,7 +113,7 @@ public class ResourceServerStateTests
         var sessionsContext = new MissionSessionsContext(new MongoCollectionFactory(database), Mock.Of<IEventBus>());
         var clock = new Mock<IClock>();
         var performanceService = new PerformanceService(sessionsContext, Mock.Of<IPlayerMissionStatsContext>(), clock.Object);
-        var missionStatsService = new MissionStatsService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
+        var missionStatsService = new MissionSessionService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
         var startedAt = new DateTime(DateTime.UtcNow.AddMinutes(-30).Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, DateTimeKind.Utc);
 
         await missionStatsService.HandleMissionStartedAsync("session-1", "co40_op_eagle", "Altis", "Main", startedAt);

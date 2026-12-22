@@ -18,7 +18,7 @@ public interface IGameServerEventHandler
 public partial class GameServerEventHandler(
     IGameServerProcessManager processManager,
     IGameServersContext gameServersContext,
-    IMissionStatsService missionStatsService,
+    IMissionSessionService missionStatsService,
     IPerformanceService performanceService,
     IPersistenceSessionsService persistenceSessionsService,
     IUksfLogger logger,

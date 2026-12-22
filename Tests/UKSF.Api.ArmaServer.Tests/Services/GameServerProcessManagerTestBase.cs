@@ -30,7 +30,7 @@ public abstract class GameServerProcessManagerTestBase
     protected readonly Mock<IHubContext<ServersHub, IServersClient>> _mockServersHub = new();
     protected readonly Mock<IMissionsService> _mockMissionsService = new();
     protected readonly Mock<IRptLogService> _mockRptLogService = new();
-    protected readonly Mock<IMissionStatsService> _mockMissionStatsService = new();
+    protected readonly Mock<IMissionSessionService> _mockMissionSessionService = new();
     protected readonly Mock<IMissionSessionCaptureService> _mockOpSessionCaptureService = new();
     protected readonly Mock<IVariablesService> _mockVariablesService = new();
     protected readonly Mock<IUksfLogger> _mockLogger = new();
@@ -64,7 +64,7 @@ public abstract class GameServerProcessManagerTestBase
             _mockServersHub.Object,
             _mockMissionsService.Object,
             _mockRptLogService.Object,
-            _mockMissionStatsService.Object,
+            _mockMissionSessionService.Object,
             _mockOpSessionCaptureService.Object,
             _mockVariablesService.Object,
             _mockLogger.Object,

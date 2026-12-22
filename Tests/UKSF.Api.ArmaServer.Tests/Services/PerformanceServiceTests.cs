@@ -195,6 +195,6 @@ public partial class PerformanceServiceTests
 
     private static UpdateDefinition<MissionSession> LastBatchUpdate()
     {
-        return Builders<MissionSession>.Update.Set(x => x.LastBatchReceived, BatchTime);
+        return Builders<MissionSession>.Update.Set(x => x.LastEventReceived, BatchTime);
     }
 }

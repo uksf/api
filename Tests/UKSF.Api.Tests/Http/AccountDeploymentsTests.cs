@@ -66,7 +66,7 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
             SessionId = "s1",
             Map = "Altis",
             MissionStarted = Utc(3, 3, 19),
-            FirstBatchReceived = Utc(3, 3, 19),
+            FirstEventReceived = Utc(3, 3, 19),
             PlayerPresence = [Presence(PlayerUid, Utc(3, 3, 19), Utc(3, 3, 21, 30)), Presence(OtherUid, Utc(3, 3, 19), Utc(3, 3, 23))]
         },
         new()
@@ -75,7 +75,7 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
             Map = "Altis",
             MissionStarted = Utc(3, 5, 19),
             MissionEnded = Utc(3, 5, 21, 15),
-            FirstBatchReceived = Utc(3, 5, 19),
+            FirstEventReceived = Utc(3, 5, 19),
             PlayerPresence = [Presence(PlayerUid, Utc(3, 5, 19), Utc(3, 5, 20)), Presence(PlayerUid, Utc(3, 5, 20, 15), null)]
         },
         new()
@@ -83,21 +83,21 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
             SessionId = "s3",
             Map = "Altis",
             MissionStarted = Utc(3, 5, 22),
-            FirstBatchReceived = Utc(3, 5, 22),
+            FirstEventReceived = Utc(3, 5, 22),
             PlayerPresence = [Presence(PlayerUid, Utc(3, 5, 22), Utc(3, 5, 22, 30))]
         },
         new()
         {
             SessionId = "legacy-s4",
             Map = "Tanoa",
-            FirstBatchReceived = Utc(3, 12, 19)
+            FirstEventReceived = Utc(3, 12, 19)
         },
         new()
         {
             SessionId = "other-only",
             Map = "Malden",
             MissionStarted = Utc(4, 1, 19),
-            FirstBatchReceived = Utc(4, 1, 19)
+            FirstEventReceived = Utc(4, 1, 19)
         }
     ];
 

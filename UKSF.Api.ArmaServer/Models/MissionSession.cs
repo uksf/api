@@ -1,3 +1,4 @@
+using MongoDB.Bson.Serialization.Attributes;
 using UKSF.Api.Core.Models;
 
 namespace UKSF.Api.ArmaServer.Models;
@@ -28,8 +29,12 @@ public class MissionSession : MongoObject
     public string Mission { get; set; } = string.Empty;
     public string Map { get; set; } = string.Empty;
     public string Server { get; set; }
-    public DateTime FirstBatchReceived { get; set; }
-    public DateTime LastBatchReceived { get; set; }
+
+    [BsonElement("firstBatchReceived")]
+    public DateTime FirstEventReceived { get; set; }
+
+    [BsonElement("lastBatchReceived")]
+    public DateTime LastEventReceived { get; set; }
 
     public DateTime? MissionStarted { get; set; }
     public DateTime? MissionEnded { get; set; }

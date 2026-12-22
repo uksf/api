@@ -3,7 +3,7 @@ using UKSF.Api.ArmaServer.Models;
 
 namespace UKSF.Api.ArmaServer.Services;
 
-public partial class MissionStatsService
+public partial class MissionSessionService
 {
     public async Task FinaliseKilledSessionAsync(string sessionId)
     {
@@ -20,7 +20,7 @@ public partial class MissionStatsService
             return;
         }
 
-        var endTimestamp = session.LastBatchReceived != default ? session.LastBatchReceived : session.MissionStarted ?? DateTime.UtcNow;
+        var endTimestamp = session.LastEventReceived != default ? session.LastEventReceived : session.MissionStarted ?? DateTime.UtcNow;
 
         double? durationSeconds = session.MissionStarted.HasValue ? (endTimestamp - session.MissionStarted.Value).TotalSeconds : null;
 

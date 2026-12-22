@@ -41,7 +41,7 @@ public class GameServerMonitorDedicatedExitTests : GameServerProcessManagerTestB
 
         server.ProcessId.Should().BeNull();
         server.Status.StopPhase.Should().Be(StopPhase.None);
-        _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync("sess-1"), Times.Once);
+        _mockMissionSessionService.Verify(x => x.FinaliseKilledSessionAsync("sess-1"), Times.Once);
         _mockProcessUtilities.Verify(x => x.KillProcess(It.IsAny<Process>()), Times.Never);
     }
 }

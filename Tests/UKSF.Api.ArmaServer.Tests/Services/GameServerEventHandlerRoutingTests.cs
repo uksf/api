@@ -23,7 +23,7 @@ public class GameServerEventHandlerRoutingTests
         _sut = new GameServerEventHandler(
             _mockProcessManager.Object,
             Mock.Of<IGameServersContext>(),
-            Mock.Of<IMissionStatsService>(),
+            Mock.Of<IMissionSessionService>(),
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
             _mockLogger.Object,

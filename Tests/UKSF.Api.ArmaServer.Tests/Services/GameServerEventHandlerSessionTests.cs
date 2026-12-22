@@ -14,7 +14,7 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public class GameServerEventHandlerSessionTests
 {
-    private readonly Mock<IMissionStatsService> _missionStats = new();
+    private readonly Mock<IMissionSessionService> _missionStats = new();
     private readonly Mock<IGameServerProcessManager> _processManager = new();
     private readonly Mock<IGameServersContext> _gameServers = new();
     private readonly Mock<IMissionSessionCaptureService> _capture = new();

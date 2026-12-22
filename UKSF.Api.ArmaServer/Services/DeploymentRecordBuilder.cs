@@ -13,7 +13,7 @@ public static class DeploymentRecordBuilder
             stats.Count != sessions.Count ||
             sessions.Any(session => session.PlayerPresence == null ||
                                     !session.PlayerPresence.Any(x => x.Uid == playerUid) ||
-                                    (session.MissionEnded ?? session.LastBatchReceived) < StartOf(session)
+                                    (session.MissionEnded ?? session.LastEventReceived) < StartOf(session)
             )
                 ? null
                 : Math.Round(sessions.Sum(session => HoursPresent(session, playerUid)), 1),
@@ -33,12 +33,12 @@ public static class DeploymentRecordBuilder
         );
     }
 
-    private static DateTime StartOf(MissionSession session) => session.MissionStarted ?? session.FirstBatchReceived;
+    private static DateTime StartOf(MissionSession session) => session.MissionStarted ?? session.FirstEventReceived;
 
     private static double HoursPresent(MissionSession session, string playerUid)
     {
         var start = StartOf(session);
-        var end = session.MissionEnded ?? session.LastBatchReceived;
+        var end = session.MissionEnded ?? session.LastEventReceived;
         var intervals = session.PlayerPresence.Where(x => x.Uid == playerUid)
                                .Select(x => (Start: x.Connected > start ? x.Connected : start,
                                              End: (x.Disconnected ?? end) < end ? (x.Disconnected ?? end) : end)

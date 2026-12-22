@@ -27,7 +27,7 @@ public sealed class GameServerMissionEndPushMongoTests : GameServerMongoHarness
         };
         await context.Add(server);
         var manager = CreateManager(context, Mock.Of<IProcessUtilities>(), Mock.Of<System.Net.Http.IHttpClientFactory>(), skipStatusPoll: true);
-        var stats = new Mock<IMissionStatsService>();
+        var stats = new Mock<IMissionSessionService>();
         stats.Setup(x => x.HandleMissionEndedAsync(It.IsAny<string>(), It.IsAny<double>(), It.IsAny<System.DateTime>())).Returns(Task.CompletedTask);
         var handler = new GameServerEventHandler(
             manager,
@@ -76,7 +76,7 @@ public sealed class GameServerMissionEndPushMongoTests : GameServerMongoHarness
         var handler = new GameServerEventHandler(
             manager,
             context,
-            Mock.Of<IMissionStatsService>(),
+            Mock.Of<IMissionSessionService>(),
             Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
             Mock.Of<IUksfLogger>(),

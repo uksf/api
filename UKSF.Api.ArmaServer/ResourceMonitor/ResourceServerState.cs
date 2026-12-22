@@ -33,7 +33,7 @@ public record MissionSpan(string Mission, string Server, DateTime Start, DateTim
 {
     public static MissionSpan From(MissionSession session)
     {
-        var end = session.MissionEnded ?? (session.LastBatchReceived > DateTime.MinValue ? session.LastBatchReceived : null);
+        var end = session.MissionEnded ?? (session.LastEventReceived > DateTime.MinValue ? session.LastEventReceived : null);
         return session.MissionStarted is { } start && end is { } finish ? new MissionSpan(session.Mission, session.Server, start, finish) : null;
     }
 
@@ -136,14 +136,14 @@ public class ResourceServerState(IGameServersContext servers, IMongoDatabase dat
         var to = runs.Max(run => run.End ?? DateTime.UtcNow);
         var instances = runs.SelectMany(run => run.Instances).Distinct().ToList();
         var endsAfterFrom = Filter.Gte(session => session.MissionEnded, from) |
-                            Filter.Eq(session => session.MissionEnded, null) & Filter.Gte(session => session.LastBatchReceived, from);
+                            Filter.Eq(session => session.MissionEnded, null) & Filter.Gte(session => session.LastEventReceived, from);
         var spans = Sessions.Find(Filter.In(session => session.Server, instances) & Filter.Lte(session => session.MissionStarted, to) & endsAfterFrom)
                             .Project<MissionSession>(
                                 Projection.Include(session => session.Mission)
                                           .Include(session => session.Server)
                                           .Include(session => session.MissionStarted)
                                           .Include(session => session.MissionEnded)
-                                          .Include(session => session.LastBatchReceived)
+                                          .Include(session => session.LastEventReceived)
                             )
                             .ToList()
                             .Select(MissionSpan.From)

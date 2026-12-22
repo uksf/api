@@ -12,15 +12,15 @@ using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public class MissionStatsServiceFinalisationTests
+public class MissionSessionServiceFinalisationTests
 {
     private readonly Mock<IMissionSessionsContext> _sessions = new();
     private readonly Mock<IPerformanceService> _performance = new();
-    private readonly MissionStatsService _subject;
+    private readonly MissionSessionService _subject;
 
-    public MissionStatsServiceFinalisationTests()
+    public MissionSessionServiceFinalisationTests()
     {
-        _subject = new MissionStatsService(_sessions.Object, _performance.Object, new Mock<IUksfLogger>().Object);
+        _subject = new MissionSessionService(_sessions.Object, _performance.Object, new Mock<IUksfLogger>().Object);
     }
 
     private static MissionSession RunningSession(DateTime lastBatch)
@@ -30,7 +30,7 @@ public class MissionStatsServiceFinalisationTests
             Id = "id-1",
             SessionId = "session-1",
             MissionStarted = lastBatch.AddMinutes(-30),
-            LastBatchReceived = lastBatch,
+            LastEventReceived = lastBatch,
             PlayerPresence = []
         };
     }

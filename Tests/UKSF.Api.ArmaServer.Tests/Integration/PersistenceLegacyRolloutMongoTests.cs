@@ -46,7 +46,7 @@ public sealed class PersistenceLegacyRolloutMongoTests : IDisposable
         var handler = new GameServerEventHandler(
             Mock.Of<IGameServerProcessManager>(),
             Mock.Of<IGameServersContext>(),
-            Mock.Of<IMissionStatsService>(),
+            Mock.Of<IMissionSessionService>(),
             Mock.Of<IPerformanceService>(),
             service,
             Mock.Of<IUksfLogger>(),

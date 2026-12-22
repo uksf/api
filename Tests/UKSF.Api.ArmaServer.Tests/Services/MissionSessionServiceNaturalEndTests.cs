@@ -13,7 +13,7 @@ using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public class MissionStatsServiceNaturalEndTests
+public class MissionSessionServiceNaturalEndTests
 {
     private static readonly DateTime MissionStarted = new(2026, 10, 9, 19, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime LastBatch = new(2026, 10, 9, 20, 29, 0, DateTimeKind.Utc);
@@ -22,18 +22,18 @@ public class MissionStatsServiceNaturalEndTests
 
     private readonly Mock<IMissionSessionsContext> _sessions = new();
     private readonly Mock<IPerformanceService> _performance = new();
-    private readonly MissionStatsService _subject;
+    private readonly MissionSessionService _subject;
 
     private readonly MissionSession _stored = new()
     {
         Id = "id-1",
         SessionId = "session-1",
         MissionStarted = MissionStarted,
-        LastBatchReceived = LastBatch,
+        LastEventReceived = LastBatch,
         PlayerPresence = []
     };
 
-    public MissionStatsServiceNaturalEndTests()
+    public MissionSessionServiceNaturalEndTests()
     {
         _sessions.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
                  .Returns(() => Snapshot());
@@ -48,7 +48,7 @@ public class MissionStatsServiceNaturalEndTests
                          return Task.CompletedTask;
                      }
                  );
-        _subject = new MissionStatsService(_sessions.Object, _performance.Object, new Mock<IUksfLogger>().Object);
+        _subject = new MissionSessionService(_sessions.Object, _performance.Object, new Mock<IUksfLogger>().Object);
     }
 
     private MissionSession Snapshot()
@@ -60,7 +60,7 @@ public class MissionStatsServiceNaturalEndTests
                 Id = _stored.Id,
                 SessionId = _stored.SessionId,
                 MissionStarted = _stored.MissionStarted,
-                LastBatchReceived = _stored.LastBatchReceived,
+                LastEventReceived = _stored.LastEventReceived,
                 MissionEnded = _stored.MissionEnded,
                 DurationSeconds = _stored.DurationSeconds,
                 PlayerPresence = []

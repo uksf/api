@@ -102,7 +102,7 @@ public sealed class PersistenceReceiptStallMongoTests : IDisposable
         var handler = new GameServerEventHandler(
             Mock.Of<IGameServerProcessManager>(),
             Mock.Of<IGameServersContext>(),
-            Mock.Of<IMissionStatsService>(),
+            Mock.Of<IMissionSessionService>(),
             Mock.Of<IPerformanceService>(),
             service,
             logger,

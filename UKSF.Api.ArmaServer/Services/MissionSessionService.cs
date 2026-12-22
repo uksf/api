@@ -5,7 +5,7 @@ using UKSF.Api.Core;
 
 namespace UKSF.Api.ArmaServer.Services;
 
-public interface IMissionStatsService
+public interface IMissionSessionService
 {
     Task<MissionSession> GetSessionAsync(string sessionId);
     Task HandleMissionStartedAsync(string sessionId, string mission, string map, string server, DateTime timestamp);
@@ -15,8 +15,8 @@ public interface IMissionStatsService
     Task FinaliseKilledSessionAsync(string sessionId);
 }
 
-public partial class MissionStatsService(IMissionSessionsContext sessionsContext, IPerformanceService performanceService, IUksfLogger logger)
-    : IMissionStatsService
+public partial class MissionSessionService(IMissionSessionsContext sessionsContext, IPerformanceService performanceService, IUksfLogger logger)
+    : IMissionSessionService
 {
     public Task<MissionSession> GetSessionAsync(string sessionId)
     {
@@ -45,8 +45,8 @@ public partial class MissionStatsService(IMissionSessionsContext sessionsContext
                 Mission = mission,
                 Map = map,
                 Server = server,
-                FirstBatchReceived = timestamp,
-                LastBatchReceived = timestamp,
+                FirstEventReceived = timestamp,
+                LastEventReceived = timestamp,
                 MissionStarted = timestamp
             }
         );

@@ -22,7 +22,7 @@ public class GameServerEventHandlerTests
 {
     private readonly Mock<IGameServerProcessManager> _mockProcessManager = new();
     private readonly Mock<IGameServersContext> _mockContext = new();
-    private readonly Mock<IMissionStatsService> _mockMissionStatsService = new();
+    private readonly Mock<IMissionSessionService> _mockMissionSessionService = new();
     private readonly Mock<IPerformanceService> _mockPerformanceService = new();
     private readonly Mock<IPersistenceSessionsService> _mockPersistenceSessionsService = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
@@ -35,7 +35,7 @@ public class GameServerEventHandlerTests
         _sut = new GameServerEventHandler(
             _mockProcessManager.Object,
             _mockContext.Object,
-            _mockMissionStatsService.Object,
+            _mockMissionSessionService.Object,
             _mockPerformanceService.Object,
             _mockPersistenceSessionsService.Object,
             _mockLogger.Object,
@@ -96,7 +96,7 @@ public class GameServerEventHandlerTests
         var sut = new GameServerEventHandler(
             _mockProcessManager.Object,
             _mockContext.Object,
-            _mockMissionStatsService.Object,
+            _mockMissionSessionService.Object,
             realPerformanceService,
             _mockPersistenceSessionsService.Object,
             _mockLogger.Object,

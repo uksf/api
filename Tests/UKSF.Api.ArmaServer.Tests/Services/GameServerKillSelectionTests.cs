@@ -85,10 +85,10 @@ public sealed class GameServerKillSelectionTests : GameServerProcessManagerTestB
         confirmed.Should().Equal(Confirmed);
         signalled.Should().Be(1);
         _killed.ProcessId.Should().BeNull();
-        _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync("session-a"), Times.Once);
+        _mockMissionSessionService.Verify(x => x.FinaliseKilledSessionAsync("session-a"), Times.Once);
         _gone.ProcessId.Should().Be(AlreadyGone.ProcessId);
         _gone.Status.CurrentMissionSessionId.Should().Be("session-b");
-        _mockMissionStatsService.Verify(x => x.FinaliseKilledSessionAsync("session-b"), Times.Never);
+        _mockMissionSessionService.Verify(x => x.FinaliseKilledSessionAsync("session-b"), Times.Never);
         _headlessOnly.HeadlessClients.Should().Equal(UnreadableHeadless);
         _mockContext.Verify(x => x.Update("b", It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);
         _mockContext.Verify(x => x.Update("c", It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Never);

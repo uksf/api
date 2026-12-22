@@ -27,8 +27,8 @@ public class AccountDeploymentsController(IMongoDatabase database, IAccountConte
                                                                                                          .Include(x => x.Map)
                                                                                                          .Include(x => x.MissionStarted)
                                                                                                          .Include(x => x.MissionEnded)
-                                                                                                         .Include(x => x.FirstBatchReceived)
-                                                                                                         .Include(x => x.LastBatchReceived)
+                                                                                                         .Include(x => x.FirstEventReceived)
+                                                                                                         .Include(x => x.LastEventReceived)
                                                                                                          .Include(x => x.PlayerPresence);
 
     [HttpGet]
