@@ -11,8 +11,9 @@ public partial class CommandRequestsController
 {
     [HttpPost("Create/rank")]
     [Permissions(Permissions.Command)]
-    public async Task CreateRequestRank([FromBody] DomainCommandRequest request)
+    public async Task CreateRequestRank([FromBody] CreateCommandRequest input)
     {
+        var request = input.ToRequest();
         request.Requester = httpContextService.GetUserId();
         request.DisplayValue = request.Value;
         request.DisplayFrom = accountContext.GetSingle(request.Recipient).Rank;
@@ -80,8 +81,9 @@ public partial class CommandRequestsController
 
     [HttpPost("Create/discharge")]
     [Permissions(Permissions.Command)]
-    public async Task CreateRequestDischarge([FromBody] DomainCommandRequest request)
+    public async Task CreateRequestDischarge([FromBody] CreateCommandRequest input)
     {
+        var request = input.ToRequest();
         request.Requester = httpContextService.GetUserId();
         request.DisplayValue = "Discharged";
         request.DisplayFrom = "Member";
@@ -96,8 +98,9 @@ public partial class CommandRequestsController
 
     [HttpPost("Create/role")]
     [Permissions(Permissions.Command)]
-    public async Task CreateRequestIndividualRole([FromBody] DomainCommandRequest request)
+    public async Task CreateRequestIndividualRole([FromBody] CreateCommandRequest input)
     {
+        var request = input.ToRequest();
         request.Requester = httpContextService.GetUserId();
         request.DisplayValue = request.Value;
         request.DisplayFrom = accountContext.GetSingle(request.Recipient).RoleAssignment;
@@ -112,8 +115,9 @@ public partial class CommandRequestsController
 
     [HttpPost("Create/chainofcommandposition")]
     [Permissions(Permissions.Command)]
-    public async Task CreateRequestChainOfCommandPosition([FromBody] DomainCommandRequest request)
+    public async Task CreateRequestChainOfCommandPosition([FromBody] CreateCommandRequest input)
     {
+        var request = input.ToRequest();
         var unit = unitsContext.GetSingle(request.Value);
         var recipientHasChainOfCommandRole = chainOfCommandService.ChainOfCommandHasMember(unit, request.Recipient);
 

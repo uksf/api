@@ -173,7 +173,7 @@ public sealed class GameServerLifecycleWriteMongoTests : GameServerMongoHarness
 
         published.Port.Should().Be(2399);
         published.NumberHeadlessClients.Should().Be(3);
-        published.Password.Should().Be("edited");
+        published.Password.Should().BeNull();
         published.Status.Map.Should().Be("Altis");
         published.Status.Players.Should().Equal("Ada", "Bea");
     }

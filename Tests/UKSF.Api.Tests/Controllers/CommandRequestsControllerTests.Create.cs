@@ -262,25 +262,4 @@ public partial class CommandRequestsControllerTests
             Times.Once
         );
     }
-
-    [Fact]
-    public async Task CreateRequestRank_Should_Create_Promotion_Request()
-    {
-        var request = CreateRankRequest();
-        var recipient = new DomainAccount { Id = _recipientId, Rank = "Private" };
-
-        _mockAccountContext.Setup(x => x.GetSingle(request.Recipient)).Returns(recipient);
-        _mockRanksService.Setup(x => x.IsSuperior(request.Value, recipient.Rank)).Returns(true);
-        _mockCommandRequestService.Setup(x => x.DoesEquivalentRequestExist(It.IsAny<DomainCommandRequest>())).Returns(false);
-
-        await _subject.CreateRequestRank(request);
-
-        _mockCommandRequestService.Verify(
-            x => x.Add(
-                It.Is<DomainCommandRequest>(r => r.Type == CommandRequestType.Promotion && r.DisplayValue == request.Value && r.DisplayFrom == recipient.Rank),
-                It.IsAny<ChainOfCommandMode>()
-            ),
-            Times.Once
-        );
-    }
 }

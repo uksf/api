@@ -1,8 +1,10 @@
 using UKSF.Api.ArmaMissions.Models;
 using UKSF.Api.ArmaServer.Exceptions;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models;
+using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.ArmaServer.Services;
 
@@ -15,11 +17,13 @@ public class GameServerLaunchService(
     IGameServersService gameServersService,
     IMissionsService missionsService,
     IGameServerProcessManager processManager,
-    IGameServerHelpers gameServerHelpers
+    IGameServerHelpers gameServerHelpers,
+    IHttpContextService httpContextService
 ) : IGameServerLaunchService
 {
     public async Task<List<ValidationReport>> LaunchAsync(string serverId, string missionName, string launchedBy)
     {
+        ServerControl.RejectIfDisabled(gameServersService.GetDisabledState(), httpContextService.UserHasPermission(Permissions.Admin));
         var gameServer = gameServersService.GetServer(serverId) ?? throw new BadRequestException("The server no longer exists. Reload the page");
         if (gameServer.Status.Running || gameServer.Status.Launching)
         {

@@ -9,6 +9,8 @@ public class GithubCommit
     public string Branch { get; set; }
     public string Message { get; set; }
 
+    public GithubCommit Copy() => Clone();
+
     public GithubCommit Clone()
     {
         return new GithubCommit

@@ -97,6 +97,39 @@ public sealed class RecruitmentSr1AvailabilityTests
     }
 
     [Fact]
+    public async Task Stats_show_other_recruiters_availability_and_counts_without_notification_preferences()
+    {
+        var caller = ObjectId.GenerateNewId().ToString();
+        var other = new DomainAccount { Id = ObjectId.GenerateNewId().ToString(), Settings = new AccountSettings { Sr1Enabled = false } };
+        var recruitment = new Mock<IRecruitmentService>();
+        recruitment.Setup(x => x.GetRecruiterAccounts(false)).Returns([other]);
+        await using var host = await ApiHost.Start(services =>
+            {
+                ApiHost.Replace(services, recruitment.Object);
+                ApiHost.Replace(services, new Mock<INotificationsService>().Object);
+                ApiHost.Replace(services, new Mock<IGetCompletedApplicationsPagedQueryHandler>().Object);
+                ApiHost.Replace(services, new Mock<ICompletedApplicationMapper>().Object);
+            }
+        );
+        await host.Database.GetCollection<DomainAccount>("accounts")
+                  .InsertOneAsync(
+                      new DomainAccount
+                      {
+                          Id = ObjectId.GenerateNewId().ToString(), Application = new() { Recruiter = other.Id, State = ApplicationState.Waiting }
+                      }
+                  );
+
+        var stats = await host.As(caller, Permissions.Recruiter).GetFromJsonAsync<System.Text.Json.JsonElement>("/recruitment/stats");
+        var row = stats.GetProperty("activity")[0];
+        row.GetProperty("active").GetInt32().Should().Be(1);
+        var account = row.GetProperty("account");
+        account.GetProperty("id").GetString().Should().Be(other.Id);
+        var settings = account.GetProperty("settings");
+        settings.GetProperty("sr1Enabled").GetBoolean().Should().BeFalse();
+        settings.EnumerateObject().Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Malformed_target_id_is_rejected_for_lead()
     {
         var caller = ObjectId.GenerateNewId().ToString();

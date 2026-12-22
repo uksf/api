@@ -31,14 +31,15 @@ public partial class BoardServiceTests
         _mockHttpContextService.Setup(x => x.GetUserId()).Returns(_userId);
         _mockAccountContext.Setup(x => x.Get(It.IsAny<Func<DomainAccount, bool>>())).Returns([]);
 
-        _subject = new BoardService(
+        _subject = BoardServiceTestFactory.Create(
             _mockBoardContext.Object,
-            _mockHttpContextService.Object,
+            _mockHttpContextService,
             _mockUnitsService.Object,
             _mockUnitsContext.Object,
             _mockDisplayNameService.Object,
             _mockCommentThreadContext.Object,
-            _mockAccountContext.Object
+            _mockAccountContext,
+            _userId
         );
     }
 

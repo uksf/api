@@ -69,6 +69,7 @@ public class VerifyModeStartupTests
                                       .AddSingleton(_discord.Object)
                                       .AddSingleton(_scheduler.Object)
                                       .AddSingleton(_builds.Object)
+                                      .AddSingleton(new Mock<IUksfLogger>().Object)
                                       .AddScoped(_ => _modpack.Object)
                                       .AddSingleton(new MigrationUtility(_migrations.Object, new Mock<IMongoDatabase>().Object, new Mock<IUksfLogger>().Object))
                                       .AddSingleton<IEnumerable<ISelfCreatingScheduledAction>>([_selfCreating.Object])

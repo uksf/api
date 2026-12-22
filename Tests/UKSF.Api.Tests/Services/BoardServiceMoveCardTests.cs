@@ -51,7 +51,8 @@ public class BoardServiceMoveCardTests
             new Mock<IUnitsContext>().Object,
             new Mock<IDisplayNameService>().Object,
             new Mock<ICommentThreadContext>().Object,
-            new Mock<IAccountContext>().Object
+            new Mock<IAccountContext>().Object,
+            new BoardAccess(Mock.Of<IAccountContext>(), Mock.Of<IUnitsService>(), Mock.Of<IPermissionsService>())
         );
 
         var (_, _, targetCards) = await subject.MoveCard(boardId, card.Id, BoardColumnKey.InProgress, -5);

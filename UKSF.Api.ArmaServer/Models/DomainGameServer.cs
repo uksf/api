@@ -68,6 +68,14 @@ public class DomainGameServer : MongoObject
     [BsonIgnore]
     public TrackedProcess ServerProcess =>
         ProcessId is { } processId && ProcessStartedAt is { } startedAt ? new TrackedProcess(processId, startedAt, ProcessBootId, ProcessStartTicks) : null;
+
+    public DomainGameServer WithoutSecrets()
+    {
+        var copy = (DomainGameServer)MemberwiseClone();
+        copy.Password = null;
+        copy.AdminPassword = null;
+        return copy;
+    }
 }
 
 public class GameServerStatus

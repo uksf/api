@@ -70,15 +70,16 @@ public class BuildsContextTests
         EventModel subject = null;
 
         _mockDataCollection.Setup(x => x.Get()).Returns(new List<DomainModpackBuild>());
-        _mockDataCollection.Setup(x => x.UpdateAsync(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainModpackBuild>>()))
-                           .Callback(() => { modpackBuild.Steps.First().Running = true; });
+        _mockDataCollection.Setup(x => x.FindAndUpdateAsync(It.IsAny<FilterDefinition<DomainModpackBuild>>(), It.IsAny<UpdateDefinition<DomainModpackBuild>>()))
+                           .ReturnsAsync(modpackBuild);
         _mockEventBus.Setup(x => x.Send(It.IsAny<EventModel>())).Callback<EventModel>(x => subject = x);
 
         await _buildsContext.Update(modpackBuild, modpackBuildStep);
 
-        modpackBuildStep.Running.Should().BeTrue();
-        subject.Data.Should().NotBeNull();
+        modpackBuildStep.Revision.Should().Be(1);
         subject.Data.Should().BeOfType<ModpackBuildStepEventData>();
+        ((ModpackBuildStepEventData)subject.Data).BuildStep.Should().NotBeSameAs(modpackBuildStep);
+        ((ModpackBuildStepEventData)subject.Data).BuildStep.Revision.Should().Be(1);
     }
 
     [Fact]
@@ -86,16 +87,31 @@ public class BuildsContextTests
     {
         var id = ObjectId.GenerateNewId().ToString();
         EventModel subject = null;
+        var stored = new DomainModpackBuild
+        {
+            Id = id,
+            BuildNumber = 1,
+            Running = true,
+            Version = "stored"
+        };
+        var caller = new DomainModpackBuild
+        {
+            Id = id,
+            BuildNumber = 1,
+            Version = "caller"
+        };
 
-        _mockDataCollection.Setup(x => x.Get()).Returns(new List<DomainModpackBuild>());
-        _mockDataCollection.Setup(x => x.UpdateAsync(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainModpackBuild>>()));
+        _mockDataCollection.Setup(x => x.FindAndUpdateAsync(It.IsAny<FilterDefinition<DomainModpackBuild>>(), It.IsAny<UpdateDefinition<DomainModpackBuild>>()))
+                           .ReturnsAsync(stored);
+        _mockDataCollection.Setup(x => x.Get()).Returns(new List<DomainModpackBuild> { stored });
+        _mockDataCollection.Setup(x => x.GetSingle(id)).Returns(stored);
         _mockEventBus.Setup(x => x.Send(It.IsAny<EventModel>())).Callback<EventModel>(x => subject = x);
 
-        var modpackBuild = new DomainModpackBuild { Id = id, BuildNumber = 1 };
-        var modpackBuildEventData = new ModpackBuildEventData(modpackBuild);
-        await _buildsContext.Update(modpackBuild, Builders<DomainModpackBuild>.Update.Set(x => x.Running, true));
+        await _buildsContext.Update(caller, Builders<DomainModpackBuild>.Update.Set(x => x.Running, true));
 
-        subject.Data.Should().NotBeNull();
-        subject.Data.Should().BeEquivalentTo(modpackBuildEventData);
+        var published = subject.Data.Should().BeOfType<ModpackBuildEventData>().Subject.Build;
+        published.Should().NotBeSameAs(caller);
+        published.Version.Should().Be("stored");
+        published.Running.Should().BeTrue();
     }
 }

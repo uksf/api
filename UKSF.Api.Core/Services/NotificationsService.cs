@@ -33,7 +33,8 @@ public class NotificationsService(
     IEventBus eventBus,
     IVariablesService variablesService,
     IUksfLogger logger,
-    IOptions<AppSettings> appSettings
+    IOptions<AppSettings> appSettings,
+    INotificationPrivacy notificationPrivacy
 ) : INotificationsService
 {
     public void SendTeamspeakNotification(IEnumerable<int> clientDbIds, string rawMessage)
@@ -50,7 +51,7 @@ public class NotificationsService(
     public IEnumerable<DomainNotification> GetNotificationsForContext()
     {
         var contextId = httpContextService.GetUserId();
-        return notificationsContext.Get(x => x.Owner == contextId);
+        return notificationsContext.Get(x => x.Owner == contextId).Select(notificationPrivacy.Release);
     }
 
     public void Add(DomainNotification notification)
@@ -82,6 +83,12 @@ public class NotificationsService(
     {
         try
         {
+            notification = notificationPrivacy.Release(notification);
+            if (notification is null)
+            {
+                return;
+            }
+
             notification.Message = objectIdConversionService.ConvertObjectIds(notification.Message);
             notification.Actor = objectIdConversionService.ConvertObjectIds(notification.Actor);
             notification.Subject = objectIdConversionService.ConvertObjectIds(notification.Subject);
@@ -95,13 +102,8 @@ public class NotificationsService(
             }
 
             await notificationsContext.Add(notification);
-            var link = notification.Link is null ? null : appSettings.Value.WebLink(notification.Link);
-            var substitutions = appSettings.Value.Emails?.UseNewTemplates == true
-                ? NotificationEmail.Substitutions(notification, link)
-                : new Dictionary<string, string> { { "message", $"{notification.Message}{(link is not null ? $"<br><a href='{link}'>{link}</a>" : "")}" } };
-            await SendEmailNotification(account, substitutions);
-
-            SendTeamspeakNotification(account, $"{notification.Message}{(link is not null ? $"\n[url]{link}[/url]" : "")}");
+            await SendEmailNotification(account, EmailSubstitutions(notificationPrivacy.Release(notification)));
+            SendTeamspeakNotification(account, TeamspeakMessage(notificationPrivacy.Release(notification)));
         }
         catch (Exception exception)
         {
@@ -125,9 +127,33 @@ public class NotificationsService(
         change.Trigger = objectIdConversionService.ConvertObjectIds(change.Trigger);
     }
 
+    private Dictionary<string, string> EmailSubstitutions(DomainNotification notification)
+    {
+        if (notification is null)
+        {
+            return null;
+        }
+
+        var link = notification.Link is null ? null : appSettings.Value.WebLink(notification.Link);
+        return appSettings.Value.Emails?.UseNewTemplates == true
+            ? NotificationEmail.Substitutions(notification, link)
+            : new Dictionary<string, string> { { "message", $"{notification.Message}{(link is not null ? $"<br><a href='{link}'>{link}</a>" : "")}" } };
+    }
+
+    private string TeamspeakMessage(DomainNotification notification)
+    {
+        if (notification is null)
+        {
+            return null;
+        }
+
+        var link = notification.Link is null ? null : appSettings.Value.WebLink(notification.Link);
+        return $"{notification.Message}{(link is not null ? $"\n[url]{link}[/url]" : "")}";
+    }
+
     private async Task SendEmailNotification(DomainAccount account, Dictionary<string, string> substitutions)
     {
-        if (NotificationsGloballyDisabled() || !account.Settings.NotificationsEmail)
+        if (substitutions is null || NotificationsGloballyDisabled() || !account.Settings.NotificationsEmail)
         {
             return;
         }
@@ -139,7 +165,7 @@ public class NotificationsService(
 
     private void SendTeamspeakNotification(DomainAccount account, string rawMessage)
     {
-        if (NotificationsGloballyDisabled() || !account.Settings.NotificationsTeamspeak || account.TeamspeakIdentities.IsNullOrEmpty())
+        if (rawMessage is null || NotificationsGloballyDisabled() || !account.Settings.NotificationsTeamspeak || account.TeamspeakIdentities.IsNullOrEmpty())
         {
             return;
         }

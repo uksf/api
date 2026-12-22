@@ -54,7 +54,8 @@ public class NotificationEmailServiceTests
             new Mock<IEventBus>().Object,
             variables.Object,
             new Mock<IUksfLogger>().Object,
-            Options.Create(new AppSettings { WebUrl = "https://uk-sf.co.uk", Emails = new AppSettings.EmailsConfig { UseNewTemplates = true } })
+            Options.Create(new AppSettings { WebUrl = "https://uk-sf.co.uk", Emails = new AppSettings.EmailsConfig { UseNewTemplates = true } }),
+            new PassThroughNotificationPrivacy()
         );
 
         subject.Add(

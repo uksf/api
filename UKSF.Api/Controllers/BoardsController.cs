@@ -1,18 +1,16 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.SignalR;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Services;
-using UKSF.Api.Signalr.Clients;
-using UKSF.Api.Signalr.Hubs;
+using UKSF.Api.Signalr;
 
 namespace UKSF.Api.Controllers;
 
 [Route("boards")]
 [Permissions(Permissions.Member)]
-public class BoardsController(IBoardService boardService, IHubContext<BoardHub, IBoardClient> boardHub, IDisplayNameService displayNameService) : ControllerBase
+public class BoardsController(IBoardService boardService, LiveDelivery boardLive, IDisplayNameService displayNameService) : ControllerBase
 {
     [HttpGet]
     [Authorize]
@@ -79,7 +77,7 @@ public class BoardsController(IBoardService boardService, IHubContext<BoardHub, 
     public async Task UpdateBoard([FromRoute] string boardId, [FromBody] UpdateBoardRequest request)
     {
         await boardService.UpdateBoard(boardId, request.Name, request.Color, request.Permissions, request.Labels);
-        await boardHub.Clients.Group(boardId).ReceiveBoardUpdated(new { boardId });
+        await boardLive.SendBoard(boardId, client => client.ReceiveBoardUpdated(new { boardId }));
     }
 
     [HttpDelete("{boardId}")]
@@ -99,7 +97,7 @@ public class BoardsController(IBoardService boardService, IHubContext<BoardHub, 
         var card = await boardService.CreateCard(boardId, request.Title);
         var response = MapCard(card);
 
-        await boardHub.Clients.Group(boardId).ReceiveCardCreated(response);
+        await boardLive.SendBoard(boardId, client => client.ReceiveCardCreated(response));
         return response;
     }
 
@@ -116,7 +114,7 @@ public class BoardsController(IBoardService boardService, IHubContext<BoardHub, 
         var card = updatedBoard.Columns.SelectMany(c => c.Cards).First(c => c.Id == cardId);
         var response = MapCard(card);
 
-        await boardHub.Clients.Group(boardId).ReceiveCardUpdated(response);
+        await boardLive.SendBoard(boardId, client => client.ReceiveCardUpdated(response));
         return response;
     }
 
@@ -128,7 +126,7 @@ public class BoardsController(IBoardService boardService, IHubContext<BoardHub, 
         RequireAccess(board);
 
         await boardService.DeleteCard(boardId, cardId);
-        await boardHub.Clients.Group(boardId).ReceiveCardDeleted(new { cardId });
+        await boardLive.SendBoard(boardId, client => client.ReceiveCardDeleted(new { cardId }));
     }
 
     [HttpPut("{boardId}/cards/{cardId}/move")]
@@ -141,14 +139,16 @@ public class BoardsController(IBoardService boardService, IHubContext<BoardHub, 
         var (card, _, targetColumnCards) = await boardService.MoveCard(boardId, cardId, request.TargetColumn, request.TargetIndex);
         var response = MapCard(card);
 
-        await boardHub.Clients.Group(boardId)
-        .ReceiveCardMoved(
-            new
-            {
-                Card = response,
-                TargetColumn = request.TargetColumn,
-                TargetColumnCards = targetColumnCards.Select(MapCard).ToList()
-            }
+        await boardLive.SendBoard(
+            boardId,
+            client => client.ReceiveCardMoved(
+                new
+                {
+                    Card = response,
+                    TargetColumn = request.TargetColumn,
+                    TargetColumnCards = targetColumnCards.Select(MapCard).ToList()
+                }
+            )
         );
 
         return response;

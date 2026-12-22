@@ -45,7 +45,7 @@ public partial class CommandRequestCompletionService
                 AssignmentService.RemoveFlag,
                 AssignmentService.RemoveFlag,
                 AssignmentService.RemoveFlag,
-                request.Reason,
+                "",
                 "",
                 AssignmentService.RemoveFlag
             );

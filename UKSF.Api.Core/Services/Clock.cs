@@ -14,6 +14,12 @@ public class Clock : IClock
 {
     private static readonly TimeZoneInfo UkTimeZone = TimeZoneInfo.FindSystemTimeZoneById("GMT Standard Time");
 
+    public static DateTime ToUk(DateTime instant)
+    {
+        var utc = instant.Kind == DateTimeKind.Local ? instant.ToUniversalTime() : DateTime.SpecifyKind(instant, DateTimeKind.Utc);
+        return TimeZoneInfo.ConvertTimeFromUtc(utc, UkTimeZone);
+    }
+
     public DateTime Now()
     {
         return DateTime.Now;

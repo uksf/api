@@ -78,9 +78,12 @@ public record MissionSpan(string Mission, string Server, DateTime Start, DateTim
     }
 }
 
+public record ServerReading(IReadOnlyList<RunningServer> Servers, long Revision);
+
 public interface IResourceServerState
 {
     List<RunningServer> Running();
+    ServerReading Current();
     void ApplyMissions(IReadOnlyList<ResourceRun> runs, IReadOnlyList<ResourceRunSummary> summaries);
 }
 
@@ -88,10 +91,22 @@ public class ResourceServerState(IGameServersContext servers, IMongoDatabase dat
 {
     private static readonly FilterDefinitionBuilder<MissionSession> Filter = Builders<MissionSession>.Filter;
     private static readonly ProjectionDefinitionBuilder<MissionSession> Projection = Builders<MissionSession>.Projection;
+    private readonly object _gate = new();
+    private long _revision;
 
     private IMongoCollection<MissionSession> Sessions => database.GetCollection<MissionSession>("missionSessions");
 
-    public List<RunningServer> Running()
+    public List<RunningServer> Running() => Current().Servers.ToList();
+
+    public ServerReading Current()
+    {
+        lock (_gate)
+        {
+            return new ServerReading(ReadRunning(), ++_revision);
+        }
+    }
+
+    private List<RunningServer> ReadRunning()
     {
         var running = servers.Get().Where(server => server.Status is { Running: true }).ToList();
         var sessionIds = running.Select(server => server.Status.CurrentMissionSessionId).Where(id => !string.IsNullOrEmpty(id)).Distinct().ToList();

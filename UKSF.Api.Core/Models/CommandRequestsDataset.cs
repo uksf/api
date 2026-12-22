@@ -13,6 +13,7 @@ public class CommandRequestDataset
     public bool CanOverride { get; set; }
     public DomainCommandRequest Data { get; set; }
     public string DisplayReason { get; set; }
+    public bool ReasonHidden { get; set; }
     public string DisplayType { get; set; }
     public string IconKey { get; set; }
     public string ColorKey { get; set; }

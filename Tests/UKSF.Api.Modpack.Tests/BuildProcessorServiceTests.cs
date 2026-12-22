@@ -25,6 +25,7 @@ public class BuildProcessorServiceTests
     public BuildProcessorServiceTests()
     {
         _subject = new BuildProcessorService(_mockServiceProvider.Object, _mockBuildStepService.Object, _mockBuildsService.Object, _mockLogger.Object);
+        _mockBuildsService.Setup(x => x.UpdateBuildStep(It.IsAny<DomainModpackBuild>(), It.IsAny<ModpackBuildStep>())).ReturnsAsync(true);
     }
 
     [Fact]

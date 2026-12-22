@@ -17,7 +17,7 @@ public class BuildQueueServiceCancellationTests
 
     public BuildQueueServiceCancellationTests()
     {
-        _subject = new BuildQueueService(_mockBuildProcessorService.Object, _mockLogger.Object, 30);
+        _subject = new BuildQueueService(_mockBuildProcessorService.Object, _mockLogger.Object);
     }
 
     [Fact]

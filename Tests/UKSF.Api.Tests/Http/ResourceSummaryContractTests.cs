@@ -194,7 +194,7 @@ public sealed class ResourceSummaryContractTests : IAsyncLifetime
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var root = await TrainingsHost.Json(response);
-        TrainingsHost.PropertyNames(root).Should().BeEquivalentTo("supported", "storing", "samples", "latest", "servers");
+        TrainingsHost.PropertyNames(root).Should().BeEquivalentTo("supported", "storing", "samples", "latest", "servers", "serversRevision", "serversSampleAt");
         var running = root.GetProperty("servers").EnumerateArray().Single();
         TrainingsHost.PropertyNames(running).Should().BeEquivalentTo("id", "name", "fps", "aiCount", "mission", "startedAt", "headless");
         running.GetProperty("name").GetString().Should().Be("Main");

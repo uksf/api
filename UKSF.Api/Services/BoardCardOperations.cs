@@ -83,17 +83,6 @@ internal static class BoardCardOperations
         await boardContext.Replace(board);
     }
 
-    public static async Task DeleteCard(IBoardContext boardContext, string boardId, string cardId)
-    {
-        var board = boardContext.GetSingle(boardId);
-        var (card, column) = FindCard(board, cardId);
-
-        column.Cards.Remove(card);
-        RecalculateOrder(column.Cards);
-
-        await boardContext.Replace(board);
-    }
-
     public static async Task<(BoardCard Card, BoardColumnKey FromColumn, List<BoardCard> TargetColumnCards)> MoveCard(
         IBoardContext boardContext,
         string boardId,
@@ -133,31 +122,6 @@ internal static class BoardCardOperations
 
         await boardContext.Replace(board);
         return (card, fromColumnKey, destColumn.Cards);
-    }
-
-    public static async Task<string> EnsureCommentThread(IBoardContext boardContext, ICommentThreadContext commentThreadContext, string boardId, string cardId)
-    {
-        var board = boardContext.GetSingle(boardId);
-        var (card, _) = FindCard(board, cardId);
-
-        if (!string.IsNullOrEmpty(card.CommentThreadId))
-        {
-            return card.CommentThreadId;
-        }
-
-        var thread = new DomainCommentThread
-        {
-            Authors = [],
-            Comments = [],
-            Mode = ThreadMode.All
-        };
-
-        await commentThreadContext.Add(thread);
-
-        card.CommentThreadId = thread.Id;
-        await boardContext.Replace(board);
-
-        return thread.Id;
     }
 
     public static (BoardCard Card, BoardColumn Column) FindCard(DomainBoard board, string cardId)

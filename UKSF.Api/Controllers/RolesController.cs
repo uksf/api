@@ -2,9 +2,11 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Controllers;
 
@@ -49,18 +51,20 @@ public class RolesController(
     }
 
     [HttpPut]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task<RolesDataset> AddRole([FromBody] DomainRole role)
     {
+        EnsureUnique(role);
         await rolesContext.Add(role);
         logger.LogAudit($"Role added '{role.Name}'");
         return new RolesDataset { Roles = rolesContext.Get() };
     }
 
     [HttpPatch]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task<RolesDataset> EditRole([FromBody] DomainRole role)
     {
+        EnsureUnique(role);
         var oldRole = rolesContext.GetSingle(x => x.Id == role.Id);
         logger.LogAudit($"Role updated from '{oldRole.Name}' to '{role.Name}'");
         await rolesContext.Update(role.Id, x => x.Name, role.Name);
@@ -73,7 +77,7 @@ public class RolesController(
     }
 
     [HttpDelete("{id}")]
-    [Authorize]
+    [Permissions(Permissions.Admin)]
     public async Task<RolesDataset> DeleteRole([FromRoute] string id)
     {
         var role = rolesContext.GetSingle(x => x.Id == id);
@@ -90,5 +94,10 @@ public class RolesController(
         }
 
         return new RolesDataset { Roles = rolesContext.Get() };
+    }
+
+    private void EnsureUnique(DomainRole role)
+    {
+        role.Name = UniqueNames.Require("role", role.Name, rolesContext.Get().Where(x => x.Id != role.Id).Select(x => x.Name));
     }
 }

@@ -14,42 +14,86 @@ public interface IBuildsEventHandler : IEventHandler;
 
 public class BuildsEventHandler(IEventBus eventBus, IHubContext<ModpackHub, IModpackClient> hub, IUksfLogger logger) : IBuildsEventHandler
 {
+    private readonly Dictionary<string, long> _buildRevision = [];
+    private readonly HashSet<string> _finished = [];
+    private readonly Dictionary<string, long> _stepRevision = [];
+
     public void EarlyInit() { }
 
     public void Init()
     {
-        eventBus.AsObservable().SubscribeWithAsyncNext<ModpackBuildEventData>(HandleBuildEvent, logger.LogError);
-        eventBus.AsObservable().SubscribeWithAsyncNext<ModpackBuildStepEventData>(HandleBuildStepEvent, logger.LogError);
+        eventBus.AsObservable().SubscribeWithAsyncNext<EventData>(Handle, logger.LogError);
     }
 
-    private async Task HandleBuildStepEvent(EventModel eventModel, ModpackBuildStepEventData data)
+    private Task Handle(EventModel eventModel, EventData data)
     {
-        if (data.BuildStep == null)
+        return data switch
         {
-            return;
-        }
-
-        if (eventModel.EventType == EventType.Update)
-        {
-            await hub.Clients.Group(data.BuildId).ReceiveBuildStep(data.BuildStep);
-        }
+            ModpackBuildStepEventData step => HandleBuildStepEvent(eventModel, step),
+            ModpackBuildEventData build    => HandleBuildEvent(eventModel, build),
+            _                              => Task.CompletedTask
+        };
     }
 
-    private async Task HandleBuildEvent(EventModel eventModel, ModpackBuildEventData data)
+    private Task HandleBuildStepEvent(EventModel eventModel, ModpackBuildStepEventData data)
     {
-        if (data.Build == null || eventModel.EventType is not (EventType.Add or EventType.Update))
+        if (data.BuildStep == null || eventModel.EventType != EventType.Update || !AcceptStep(data.BuildId, data.BuildStep))
         {
-            return;
+            return Task.CompletedTask;
+        }
+
+        return hub.Clients.Group(data.BuildId).ReceiveBuildStep(data.BuildStep);
+    }
+
+    private Task HandleBuildEvent(EventModel eventModel, ModpackBuildEventData data)
+    {
+        if (data.Build == null || eventModel.EventType is not (EventType.Add or EventType.Update) || !AcceptBuild(data.Build))
+        {
+            return Task.CompletedTask;
         }
 
         var summary = ModpackBuildSummary.From(data.Build);
-        if (data.Build.Environment == GameEnvironment.Development)
+        return data.Build.Environment == GameEnvironment.Development
+            ? hub.Clients.All.ReceiveBuild(summary)
+            : hub.Clients.All.ReceiveReleaseCandidateBuild(summary);
+    }
+
+    private bool AcceptStep(string buildId, ModpackBuildStep step)
+    {
+        if (step.Running && _finished.Contains(buildId))
         {
-            await hub.Clients.All.ReceiveBuild(summary);
+            return false;
         }
-        else
+
+        var key = $"{buildId}:{step.Index}";
+        _stepRevision.TryGetValue(key, out var known);
+        var incoming = step.Revision;
+        if (incoming <= 0 ? known > 0 : known > 0 && incoming < known)
         {
-            await hub.Clients.All.ReceiveReleaseCandidateBuild(summary);
+            return false;
         }
+
+        if (incoming > known)
+        {
+            _stepRevision[key] = incoming;
+        }
+
+        return true;
+    }
+
+    private bool AcceptBuild(DomainModpackBuild build)
+    {
+        if (_buildRevision.TryGetValue(build.Id, out var known) && build.Revision <= known)
+        {
+            return false;
+        }
+
+        _buildRevision[build.Id] = build.Revision;
+        if (build.Finished)
+        {
+            _finished.Add(build.Id);
+        }
+
+        return true;
     }
 }

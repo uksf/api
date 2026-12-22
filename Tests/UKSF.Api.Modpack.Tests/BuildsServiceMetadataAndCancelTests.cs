@@ -96,6 +96,8 @@ public class BuildsServiceMetadataAndCancelTests
             Steps = [new ModpackBuildStep("Step 1") { BuildResult = ModpackBuildResult.Warning }]
         };
 
+        _mockBuildsContext.Setup(x => x.TryFinish(build.Id, ModpackBuildResult.Cancelled, It.IsAny<DateTime>())).ReturnsAsync(true);
+
         await _subject.CancelBuild(build);
 
         build.BuildResult.Should().Be(ModpackBuildResult.Cancelled);

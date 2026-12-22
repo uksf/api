@@ -9,6 +9,7 @@ public interface IConfirmationCodeService
 {
     Task<string> CreateConfirmationCode(string value);
     Task<string> GetConfirmationCodeValue(string id);
+    Task<bool> TryConsume(string id, string expectedValue);
     Task ClearConfirmationCodes(Func<DomainConfirmationCode, bool> predicate);
 }
 
@@ -51,6 +52,24 @@ public class ConfirmationCodeService : IConfirmationCodeService
         await _schedulerService.Cancel(x => x.ActionParameters == actionParameters);
 
         return confirmationCode.Value;
+    }
+
+    public async Task<bool> TryConsume(string id, string expectedValue)
+    {
+        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(expectedValue))
+        {
+            return false;
+        }
+
+        var taken = await _confirmationCodeContext.Take(id, expectedValue);
+        if (taken is null)
+        {
+            return false;
+        }
+
+        var actionParameters = JsonSerializer.Serialize(new object[] { taken.Id }, DefaultJsonSerializerOptions.Options);
+        await _schedulerService.Cancel(x => x.ActionParameters == actionParameters);
+        return true;
     }
 
     public async Task ClearConfirmationCodes(Func<DomainConfirmationCode, bool> predicate)

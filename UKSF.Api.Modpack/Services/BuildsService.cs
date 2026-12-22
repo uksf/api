@@ -16,17 +16,18 @@ public interface IBuildsService
     DomainModpackBuild GetLatestDevBuild();
     DomainModpackBuild GetLatestRcBuild(string version);
     Task UpdateBuild(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition);
-    Task UpdateBuildStep(DomainModpackBuild build, ModpackBuildStep buildStep);
+    Task<bool> UpdateBuildStep(DomainModpackBuild build, ModpackBuildStep buildStep);
     Task<DomainModpackBuild> CreateDevBuild(string version, GithubCommit commit, NewBuild newBuild = null);
     Task<DomainModpackBuild> CreateRcBuild(string version, GithubCommit commit);
     Task<DomainModpackBuild> CreateReleaseBuild(string version);
     Task SetBuildRunning(DomainModpackBuild build);
-    Task SucceedBuild(DomainModpackBuild build);
-    Task FailBuild(DomainModpackBuild build);
-    Task CancelBuild(DomainModpackBuild build);
+    Task<BuildFinishOutcome> SucceedBuild(DomainModpackBuild build);
+    Task<BuildFinishOutcome> FailBuild(DomainModpackBuild build);
+    Task<BuildFinishOutcome> CancelBuild(DomainModpackBuild build);
+    Task<bool> ReconcileOwnedSteps(DomainModpackBuild build);
     Task<DomainModpackBuild> CreateRebuild(DomainModpackBuild build, string newSha = "");
     Task<int> CancelInterruptedBuilds();
-    Task<EmergencyCleanupResult> EmergencyCleanupStuckBuilds();
+    Task<EmergencyCleanupResult> EmergencyCleanupStuckBuilds(Func<string, bool> cancelLiveRunner);
 }
 
 public class BuildsService(
@@ -38,14 +39,12 @@ public class BuildsService(
     IUksfLogger logger
 ) : IBuildsService
 {
-    public async Task UpdateBuild(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition)
-    {
-        await buildsContext.Update(build, updateDefinition);
-    }
+    public Task UpdateBuild(DomainModpackBuild build, UpdateDefinition<DomainModpackBuild> updateDefinition) =>
+        BuildWrite.Update(buildsContext, build, updateDefinition);
 
-    public async Task UpdateBuildStep(DomainModpackBuild build, ModpackBuildStep buildStep)
+    public Task<bool> UpdateBuildStep(DomainModpackBuild build, ModpackBuildStep buildStep)
     {
-        await buildsContext.Update(build, buildStep);
+        return buildsContext.Update(build, buildStep);
     }
 
     public IEnumerable<DomainModpackBuild> GetDevBuilds()
@@ -165,51 +164,84 @@ public class BuildsService(
         return rebuild;
     }
 
-    public async Task SetBuildRunning(DomainModpackBuild build)
-    {
-        build.Running = true;
-        build.StartTime = DateTime.UtcNow;
-        await buildsContext.Update(build, Builders<DomainModpackBuild>.Update.Set(x => x.Running, true).Set(x => x.StartTime, DateTime.UtcNow));
-    }
+    public Task SetBuildRunning(DomainModpackBuild build) => BuildWrite.Start(buildsContext, build);
 
-    public async Task SucceedBuild(DomainModpackBuild build)
-    {
-        await FinishBuild(build, build.Steps.Any(x => x.BuildResult == ModpackBuildResult.Warning) ? ModpackBuildResult.Warning : ModpackBuildResult.Success);
-    }
+    public Task<BuildFinishOutcome> SucceedBuild(DomainModpackBuild build) =>
+        FinishBuild(build, build.Steps.Any(x => x.BuildResult == ModpackBuildResult.Warning) ? ModpackBuildResult.Warning : ModpackBuildResult.Success);
 
-    public async Task FailBuild(DomainModpackBuild build)
-    {
-        await FinishBuild(build, ModpackBuildResult.Failed);
-    }
+    public Task<BuildFinishOutcome> FailBuild(DomainModpackBuild build) => FinishBuild(build, ModpackBuildResult.Failed);
 
-    public async Task CancelBuild(DomainModpackBuild build)
-    {
-        await FinishBuild(build, ModpackBuildResult.Cancelled);
-    }
+    public Task<BuildFinishOutcome> CancelBuild(DomainModpackBuild build) => FinishBuild(build, ModpackBuildResult.Cancelled);
 
-    public Task<int> CancelInterruptedBuilds()
-    {
-        return BuildRecoveryHelper.CancelInterruptedBuilds(buildsContext, FinishBuild, logger);
-    }
+    public Task<bool> ReconcileOwnedSteps(DomainModpackBuild build) => BuildWrite.ReconcileOwnedSteps(buildsContext, build);
 
-    public Task<EmergencyCleanupResult> EmergencyCleanupStuckBuilds()
-    {
-        return BuildRecoveryHelper.EmergencyCleanupStuckBuilds(processTracker, CancelInterruptedBuilds, logger);
-    }
+    public Task<int> CancelInterruptedBuilds() => CancelBuildsWithoutLiveRunner(_ => false);
 
-    private async Task FinishBuild(DomainModpackBuild build, ModpackBuildResult result)
+    private async Task<int> CancelBuildsWithoutLiveRunner(Func<string, bool> cancelLiveRunner)
     {
-        build.Running = false;
-        build.Finished = true;
-        build.BuildResult = result;
-        build.EndTime = DateTime.UtcNow;
-        await buildsContext.Update(
-            build,
-            Builders<DomainModpackBuild>.Update.Set(x => x.Running, false)
-                                        .Set(x => x.Finished, true)
-                                        .Set(x => x.BuildResult, result)
-                                        .Set(x => x.EndTime, DateTime.UtcNow)
+        var cancelled = await InterruptedBuildCleanup.CancelRunning(
+            buildsContext,
+            buildsContext.Get(x => x.Running || x.Steps.Any(y => y.Running)).Where(build => !cancelLiveRunner(build.Id)),
+            build => BuildWrite.TryFinish(buildsContext, build, ModpackBuildResult.Cancelled),
+            id => logger.LogWarning($"Interrupted cleanup left build {id} unfinished because its step update did not commit")
         );
+        if (cancelled > 0)
+        {
+            logger.LogAudit($"Marked {cancelled} interrupted builds as cancelled", "SERVER");
+        }
+
+        return cancelled;
+    }
+
+    public async Task<EmergencyCleanupResult> EmergencyCleanupStuckBuilds(Func<string, bool> cancelLiveRunner)
+    {
+        logger.LogWarning("Emergency cleanup of stuck builds initiated");
+
+        try
+        {
+            var trackedProcesses = processTracker.GetTrackedProcesses().ToList();
+            logger.LogInfo($"Found {trackedProcesses.Count} tracked build processes to evaluate for cleanup");
+
+            var signalled = buildsContext.Get(x => x.Running || x.Steps.Any(y => y.Running))
+                                         .Select(x => x.Id)
+                                         .Concat(trackedProcesses.Select(x => x.BuildId))
+                                         .Where(id => id is not null)
+                                         .Distinct()
+                                         .Where(cancelLiveRunner)
+                                         .ToHashSet();
+            var killedCount = 0;
+            foreach (var orphan in trackedProcesses.Where(x => x.BuildId is not null && !signalled.Contains(x.BuildId)).GroupBy(x => x.BuildId))
+            {
+                logger.LogWarning($"Killing {orphan.Count()} tracked processes of build {orphan.Key}, which has no live runner");
+                killedCount += processTracker.KillTrackedProcesses(orphan.Key);
+            }
+
+            var cancelledCount = await CancelBuildsWithoutLiveRunner(id => signalled.Contains(id) || cancelLiveRunner(id));
+
+            var result = new EmergencyCleanupResult { ProcessesKilled = killedCount, BuildsCancelled = cancelledCount };
+
+            logger.LogAudit(
+                $"Emergency cleanup completed. Killed {killedCount} tracked build processes and cancelled {cancelledCount} stuck builds.",
+                "SERVER"
+            );
+            return result;
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("Emergency cleanup failed", ex);
+            throw;
+        }
+    }
+
+    private async Task<BuildFinishOutcome> FinishBuild(DomainModpackBuild build, ModpackBuildResult result)
+    {
+        var outcome = await BuildWrite.Finish(buildsContext, build, result);
+        if (outcome != BuildFinishOutcome.Finished)
+        {
+            logger.LogWarning($"Build {build.Id} was not finished as {result}: {outcome}");
+        }
+
+        return outcome;
     }
 
     private static void SetEnvironmentVariables(DomainModpackBuild build, DomainModpackBuild previousBuild, NewBuild newBuild = null)

@@ -87,13 +87,14 @@ public partial class GameServerProcessManager
     private Task PublishServerAsync(DomainGameServer server, int instanceCount)
     {
         PopulateServerView(server, rptLogService, missionFileAoService);
-        return serversHub.Clients.All.ReceiveServerUpdate(new GameServerUpdate { Server = server, InstanceCount = instanceCount });
+        return serversHub.Clients.All.ReceiveServerUpdate(new GameServerUpdate { Server = server.WithoutSecrets(), InstanceCount = instanceCount });
     }
 
     public Task PushAllServersUpdateAsync()
     {
         var (servers, count) = ReadInstanceCount();
         var update = BuildServersUpdate(servers, count, rptLogService, missionFileAoService, missionsService);
+        update.Servers = update.Servers.Select(server => server.WithoutSecrets()).ToList();
         return serversHub.Clients.All.ReceiveServersUpdate(update);
     }
 }

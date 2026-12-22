@@ -171,7 +171,7 @@ public partial class CommandRequestCompletionServiceTests
                 It.Is<string>(s => s.Contains("approved") &&
                                    s.Contains("Loa") &&
                                    s.Contains("Cpl Bridg") &&
-                                   s.Contains("holiday") &&
+                                   !s.Contains("holiday") &&
                                    s.Contains("Sgt Finaliser") &&
                                    !s.Contains("[overridden")
                 )

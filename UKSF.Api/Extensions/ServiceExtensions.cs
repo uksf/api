@@ -1,4 +1,5 @@
 using MassTransit;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using MongoDB.Driver;
 using UKSF.Api.ArmaMissions;
 using UKSF.Api.ArmaServer;
@@ -22,6 +23,7 @@ using UKSF.Api.Modpack.WorkshopModProcessing.Consumers;
 using UKSF.Api.Queries;
 using UKSF.Api.ScheduledActions;
 using UKSF.Api.Services;
+using UKSF.Api.Signalr;
 using UKSF.Api.Signalr.Hubs;
 
 namespace UKSF.Api.Extensions;
@@ -71,6 +73,7 @@ public static class ServiceExtensions
         private IServiceCollection AddServices()
         {
             return services.AddSingleton<IBotDetectionService, BotDetectionService>()
+                           .AddSingleton<ISteamLinkService, SteamLinkService>()
                            .AddSingleton(new ConnectOriginStore(TimeProvider.System))
                            .AddSingleton(new PasskeyFlowStore(TimeProvider.System))
                            .AddSingleton<IPasskeyService, PasskeyService>()
@@ -83,6 +86,10 @@ public static class ServiceExtensions
                            .AddTransient<IOcapEmbedTokenService, OcapEmbedTokenService>()
                            .AddTransient<IPermissionsService, PermissionsService>()
                            .AddTransient<ICommentThreadService, CommentThreadService>()
+                           .AddSingleton<LiveConnections>()
+                           .AddTransient<BoardAccess>()
+                           .AddTransient<LiveDelivery>()
+                           .AddTransient<ICommentThreadAccess, CommentThreadAccess>()
                            .AddTransient<IBoardService, BoardService>()
                            .AddTransient<IApplicationFunnelService, ApplicationFunnelService>()
                            .AddTransient<ITrainingCategoriesService, TrainingCategoriesService>()
@@ -143,7 +150,14 @@ public static class ServiceExtensions
                            .AddUksfIntegrationDiscord()
                            .AddUksfIntegrationInstagram()
                            .AddUksfIntegrationTeamspeak()
-                           .RemoveExternalHostedServicesInVerifyMode();
+                           .RemoveExternalHostedServicesInVerifyMode()
+                           .UseCurrentNotificationPrivacy();
+        }
+
+        private IServiceCollection UseCurrentNotificationPrivacy()
+        {
+            services.RemoveAll<INotificationPrivacy>();
+            return services.AddSingleton<INotificationPrivacy, NotificationPrivacy>();
         }
 
         private IServiceCollection RemoveExternalHostedServicesInVerifyMode()

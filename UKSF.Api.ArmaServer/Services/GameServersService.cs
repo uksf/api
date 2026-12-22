@@ -60,8 +60,25 @@ public class GameServersService(
         return gameServersContext.GetSingle(x => x.Name == check || x.ApiPort.ToString() == check);
     }
 
+    private void EnsureUnique(DomainGameServer server)
+    {
+        GameServerAccess.RejectReservedName(server.Name);
+        var nameTaken = gameServersContext.GetSingle(x => x.Id != server.Id && x.Name == server.Name);
+        if (nameTaken is not null)
+        {
+            throw new BadRequestException("That name is already in use");
+        }
+
+        var portTaken = gameServersContext.GetSingle(x => x.Id != server.Id && x.ApiPort == server.ApiPort);
+        if (portTaken is not null)
+        {
+            throw new BadRequestException("That API port is already in use");
+        }
+    }
+
     public async Task AddServerAsync(DomainGameServer server)
     {
+        EnsureUnique(server);
         server.Order = gameServersContext.Get().Count();
         await gameServersContext.Add(server);
         logger.LogAudit($"Server added '{server.Name}' (id {server.Id}, port {server.Port}, API port {server.ApiPort})");
@@ -70,6 +87,7 @@ public class GameServersService(
     public async Task<bool> EditServerAsync(DomainGameServer server)
     {
         var oldGameServer = gameServersContext.GetSingle(server.Id) ?? throw new BadRequestException("The server no longer exists. Reload the page");
+        EnsureUnique(server);
         logger.LogAudit($"Game server '{server.Name}' updated:{oldGameServer.Changes(server)}");
         var environmentChanged = false;
         if (oldGameServer.Environment != server.Environment)

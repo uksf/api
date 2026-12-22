@@ -16,6 +16,7 @@ using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Queries;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Exceptions;
+using UKSF.Api.Mappers;
 using UKSF.Api.Models.Request;
 using UKSF.Api.Models.Response;
 using UKSF.Api.Services;
@@ -51,7 +52,7 @@ public class AccountsController(
     public Account GetById([FromRoute] string id)
     {
         var account = accountContext.GetSingle(id);
-        return accountMapper.MapToAccount(account);
+        return AccountVisibility.ForViewer(accountMapper.MapToAccount(account), httpContextService.GetUserId(), httpContextService.UserHasPermission);
     }
 
     [HttpPost("create/passkey/options")]
