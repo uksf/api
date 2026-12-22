@@ -10,6 +10,25 @@ public class TelemetryCombatTests
 {
     private static readonly double[] Origin = [0, 0, 0];
 
+    [Theory]
+    [InlineData("2:1", "4:1", 5)]
+    [InlineData("4:1", "2:1", 0)]
+    public void Turret_shots_count_for_a_player_gunner_and_not_for_a_player_pilot(string gunner, string pilot, int expected)
+    {
+        var writer = Base()
+                     .Identity("4:1", "B_Helipilot_F", "WEST")
+                     .Identity("5:1", "uksf_air_apache_aac", "WEST")
+                     .Row(9, pilot, "5:1", "driver", new[] { "-1" })
+                     .Row(9, gunner, "5:1", "turret", new[] { "0" })
+                     .At(1);
+        for (var shot = 1; shot <= 5; shot++) writer.Shot(gunner, shot, "uksf_air_apache_m230", "uksf_air_apache_m230_mag", "B_30mm_HE", Origin);
+
+        var result = Build(writer);
+
+        var shots = result.Players.TryGetValue("P1", out var stats) ? stats.TotalShots : 0;
+        shots.Should().Be(expected);
+    }
+
     [Fact]
     public void Shots_and_hits_are_counted_per_weapon_and_ammo_with_engagement_distance()
     {

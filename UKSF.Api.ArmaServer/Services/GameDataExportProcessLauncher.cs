@@ -31,7 +31,7 @@ public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLau
             ServerExecutablePath: ArmaServerExecutable.PathIn(serverRoot),
             GamePort: GamePort,
             ApiPort: ApiPort,
-            Mods: ResolveMods(Path.Combine(modpackRoot, "Repo")),
+            Mods: ResolveRepoMods(Path.Combine(modpackRoot, "Repo")),
             ServerConfig: BuildConfig(commandPassword),
             MissionSqm: MissionSqm,
             DescriptionExt: DescriptionExt,
@@ -62,27 +62,11 @@ public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLau
         }
     }
 
-    private IReadOnlyList<string> ResolveMods(string modPath)
-    {
-        var repoMods = ResolveRepoMods(modPath);
-        var ocapPath = ResolveOcapPath();
-        return ocapPath is null ? repoMods : [.. repoMods, ocapPath];
-    }
-
     private static IReadOnlyList<string> ResolveRepoMods(string modPath)
     {
         if (!Directory.Exists(modPath)) return new[] { modPath };
         var modDirs = Directory.GetDirectories(modPath, "@*");
         return modDirs.Length == 0 ? new[] { modPath } : modDirs;
-    }
-
-    private string ResolveOcapPath()
-    {
-        var variable = variablesService.GetVariable("SERVER_PATH_MODS");
-        if (variable?.Item is null) return null;
-
-        var ocapPath = Path.Combine(variable.AsString(), "@ocap");
-        return Directory.Exists(ocapPath) ? ocapPath : null;
     }
 
     private static string BuildConfig(string commandPassword) =>

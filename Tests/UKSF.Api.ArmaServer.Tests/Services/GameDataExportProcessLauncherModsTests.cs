@@ -74,42 +74,6 @@ public class GameDataExportProcessLauncherModsTests : IDisposable
         _captured.Mods.Should().ContainSingle().Which.Should().Be(Path.Combine("/nonexistent/path", "Repo"));
     }
 
-    [Fact]
-    public void Launch_Mods_AppendsOcap_FromServerPathMods()
-    {
-        CreateModpackRoot("@uksf");
-        var serverMods = CreateTempDirectory();
-        Directory.CreateDirectory(Path.Combine(serverMods, "@ocap"));
-        SetupVariable("SERVER_PATH_MODS", serverMods);
-
-        Launch();
-
-        _captured.Mods.Should().HaveCount(2);
-        _captured.Mods.Should().Contain(m => m.EndsWith("@uksf"));
-        _captured.Mods.Should().Contain(Path.Combine(serverMods, "@ocap"));
-    }
-
-    [Fact]
-    public void Launch_Mods_OmitsOcap_WhenServerPathModsHasNoOcapDir()
-    {
-        CreateModpackRoot("@uksf");
-        SetupVariable("SERVER_PATH_MODS", CreateTempDirectory());
-
-        Launch();
-
-        _captured.Mods.Should().ContainSingle().Which.Should().EndWith("@uksf");
-    }
-
-    [Fact]
-    public void Launch_Mods_OmitsOcap_WhenServerPathModsVariableUnset()
-    {
-        CreateModpackRoot("@uksf");
-
-        Launch();
-
-        _captured.Mods.Should().ContainSingle().Which.Should().EndWith("@uksf");
-    }
-
     private void Launch()
     {
         new GameDataExportProcessLauncher(_mockSyntheticLauncher.Object, _mockVariablesService.Object).Launch("8c1f9d22-0000", "5.23.8");
