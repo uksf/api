@@ -79,6 +79,8 @@ internal sealed class BuildWriteGate(IMongoDatabase database) : CoreCollection
     public List<DomainModpackBuild> GetByIds(IReadOnlyCollection<string> ids, ProjectionDefinition<DomainModpackBuild> projection) =>
         throw new NotSupportedException(nameof(GetByIds));
 
+    public List<DomainModpackBuild> Find(Expression<Func<DomainModpackBuild, bool>> filter) => throw new NotSupportedException(nameof(Find));
+
     public Task UpdateManyAsync(Expression<Func<DomainModpackBuild, bool>> predicate, UpdateDefinition<DomainModpackBuild> update) =>
         throw new NotSupportedException(nameof(UpdateManyAsync));
 

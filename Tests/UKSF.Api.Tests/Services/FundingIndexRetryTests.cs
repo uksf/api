@@ -30,7 +30,7 @@ public sealed class FundingIndexRetryTests
         var database = new MongoClient(runner.ConnectionString).GetDatabase($"funding-retry-{ObjectId.GenerateNewId()}");
         var logger = new Mock<IUksfLogger>();
         var indexes = new ThrowsOnceIndexes(database, logger.Object);
-        var context = new FundingTransactionContext(new MongoCollectionFactory(database), new Mock<IEventBus>().Object, database);
+        var context = new FundingTransactionContext(new MongoCollectionFactory(database), new Mock<IEventBus>().Object);
         var settings = new AppSettings { Funding = new AppSettings.FundingConfig { Receiver = FundingTestHost.Receiver, PayerKey = "test-payer-key" } };
         var service = new FundingService(
             context,

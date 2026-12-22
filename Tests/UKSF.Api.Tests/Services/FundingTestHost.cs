@@ -50,7 +50,7 @@ public sealed class FundingTestHost : IDisposable
         _database = new MongoClient(_runner.ConnectionString).GetDatabase($"funding-{ObjectId.GenerateNewId()}");
         var factory = new MongoCollectionFactory(_database);
         var bus = new Mock<IEventBus>().Object;
-        Context = addThrowsConnection ? new ConnectionFailureContext(factory, bus, _database) : new FundingTransactionContext(factory, bus, _database);
+        Context = addThrowsConnection ? new ConnectionFailureContext(factory, bus) : new FundingTransactionContext(factory, bus);
         var indexes = new FundingIndexes(_database, Logger.Object, new FundingIndexReadiness());
         indexes.StartAsync(CancellationToken.None).GetAwaiter().GetResult();
         Settings = new AppSettings
@@ -166,8 +166,8 @@ public sealed class FundingTestHost : IDisposable
         return Form(fields.ToArray());
     }
 
-    private sealed class ConnectionFailureContext(IMongoCollectionFactory mongoCollectionFactory, IEventBus eventBus, IMongoDatabase database)
-        : FundingTransactionContext(mongoCollectionFactory, eventBus, database)
+    private sealed class ConnectionFailureContext(IMongoCollectionFactory mongoCollectionFactory, IEventBus eventBus)
+        : FundingTransactionContext(mongoCollectionFactory, eventBus)
     {
         public override Task Add(DomainFundingTransaction item)
         {
