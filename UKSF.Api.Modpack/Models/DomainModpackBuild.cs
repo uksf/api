@@ -17,6 +17,7 @@ public class DomainModpackBuild : MongoObject
     public Dictionary<string, object> EnvironmentVariables { get; set; } = new();
     public bool Finished { get; set; }
     public bool IsRebuild { get; set; }
+    public long Revision { get; set; }
     public bool Running { get; set; }
     public DateTime StartTime { get; set; }
     public DateTime EndTime { get; set; }

@@ -37,12 +37,4 @@ public class TeamspeakSnapshotActionTests
 
         subject.Should().Be("ActionTeamspeakSnapshot");
     }
-
-    // [Fact]
-    // public async Task When_running_snapshot()
-    // {
-    //     await _actionTeamspeakSnapshot.Run();
-    //
-    //     _mockTeamspeakService.Verify(x => x.StoreTeamspeakServerSnapshot(), Times.Once);
-    // }
 }

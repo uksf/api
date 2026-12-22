@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Moq;
+using Microsoft.Extensions.Options;
+using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Queries;
 using Xunit;
@@ -17,7 +19,7 @@ public class GetEmailTemplateQueryTests
     public GetEmailTemplateQueryTests()
     {
         _mockFileContext.Setup(x => x.AppDirectory).Returns("/app");
-        _subject = new GetEmailTemplateQuery(_mockFileContext.Object);
+        _subject = new GetEmailTemplateQuery(_mockFileContext.Object, Options.Create(new AppSettings()));
     }
 
     [Fact]

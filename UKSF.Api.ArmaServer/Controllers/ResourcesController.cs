@@ -5,20 +5,50 @@ using UKSF.Api.Core.Exceptions;
 
 namespace UKSF.Api.ArmaServer.Controllers;
 
-public record ResourcesLive(bool Supported, bool Storing, IReadOnlyList<ResourceSample> Samples, ResourceSample Latest);
+public record ResourcesLive(
+    bool Supported,
+    bool Storing,
+    IReadOnlyList<ResourceSample> Samples,
+    ResourceSample Latest,
+    IReadOnlyList<RunningServer> Servers,
+    long ServersRevision,
+    DateTime? ServersSampleAt = null
+);
 
 [Route("resources")]
 [Permissions(Permissions.Admin)]
-public class ResourcesController(IResourceMonitor monitor, IResourceStore store) : ControllerBase
+public class ResourcesController(IResourceMonitor monitor, IResourceStore store, IResourceRunSummaryStore summaries, IResourceServerState servers)
+    : ControllerBase
 {
     public static readonly TimeSpan MaxRange = TimeSpan.FromDays(31);
     public static readonly TimeSpan FastRangeLimit = TimeSpan.FromHours(6);
 
     [HttpGet("live")]
-    public ResourcesLive Live() => new(monitor.Supported, monitor.Storing, monitor.Recent(), monitor.Latest());
+    public ResourcesLive Live()
+    {
+        var seen = monitor.Latest();
+        var reading = servers.Current();
+        var latest = monitor.Latest();
+        DateTime? sampleAt = seen is not null && latest?.At == seen.At ? seen.At : null;
+        return new(monitor.Supported, monitor.Storing, monitor.Recent(), latest, reading.Servers, reading.Revision, sampleAt);
+    }
 
     [HttpGet("runs")]
     public async Task<List<ResourceRun>> Runs([FromQuery] int limit = 200) => monitor.Storing ? await store.RunsAsync(Math.Clamp(limit, 1, 500)) : [];
+
+    [HttpGet("runs/summary")]
+    public async Task<List<ResourceRunSummary>> RunSummaries([FromQuery] int limit = 200)
+    {
+        if (!monitor.Storing)
+        {
+            return [];
+        }
+
+        var runs = await store.RunsAsync(Math.Clamp(limit, 1, 500));
+        var list = await summaries.SummariesAsync(runs);
+        servers.ApplyMissions(runs, list);
+        return list;
+    }
 
     [HttpGet("events")]
     public async Task<List<ResourceEvent>> Events([FromQuery] DateTime from, [FromQuery] DateTime to)

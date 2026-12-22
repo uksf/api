@@ -78,7 +78,6 @@ public static class ApiSharedExtensions
                            .AddContext<IConfirmationCodeContext, ConfirmationCodeContext>()
                            .AddContext<IDiscordLogContext, DiscordLogContext>()
                            .AddContext<IErrorLogContext, ErrorLogContext>()
-                           .AddContext<ILauncherLogContext, LauncherLogContext>()
                            .AddContext<IMigrationContext, MigrationContext>()
                            .AddContext<IPasskeyContext, PasskeyContext>()
                            .AddContext<ISchedulerContext, SchedulerContext>()
@@ -89,6 +88,7 @@ public static class ApiSharedExtensions
                            .AddCachedContext<IRanksContext, RanksContext>()
                            .AddCachedContext<IRolesContext, RolesContext>()
                            .AddCachedContext<ITrainingsContext, TrainingsContext>()
+                           .AddCachedContext<ITrainingCategoriesContext, TrainingCategoriesContext>()
                            .AddCachedContext<IUnitsContext, UnitsContext>()
                            .AddCachedContext<IVariablesContext, VariablesContext>();
         }
@@ -112,6 +112,7 @@ public static class ApiSharedExtensions
                            .AddSingleton<IChainOfCommandService, ChainOfCommandService>()
                            .AddSingleton<IUnitsService, UnitsService>()
                            .AddSingleton<IConfirmationCodeService, ConfirmationCodeService>()
+                           .AddSingleton<INotificationPrivacy, PassThroughNotificationPrivacy>()
                            .AddSingleton<INotificationsService, NotificationsService>()
                            .AddSingleton<IRecruitmentService, RecruitmentService>()
                            .AddSingleton<IObjectIdConversionService, ObjectIdConversionService>()
@@ -126,7 +127,6 @@ public static class ApiSharedExtensions
         private IServiceCollection AddCommands()
         {
             return services.AddTransient<ISendTemplatedEmailCommand, SendTemplatedEmailCommand>()
-                           .AddTransient<ISendBasicEmailCommand, SendBasicEmailCommand>()
                            .AddTransient<IUpdateApplicationCommand, UpdateApplicationCommand>()
                            .AddTransient<IUpdateAccountTrainingCommandHandler, UpdateAccountTrainingCommandHandler>();
         }

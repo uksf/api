@@ -8,20 +8,24 @@ namespace UKSF.Api.ArmaServer.Services;
 
 public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLauncher, IVariablesService variablesService) : IGameDataExportProcessLauncher
 {
-    private const string ProfileName = "GameDataExport";
+    private const string TelemetryServerId = "GameDataExport";
     private const string ConfigFileName = "GameDataExport.cfg";
     private const string MissionName = "GameDataExport.VR";
     private const int GamePort = 3302;
     private const int ApiPort = SyntheticApiPorts.GameDataExport;
 
-    public GameDataExportLaunchResult Launch(string modpackVersion)
+    private const string ProfilePrefix = "GameDataExport_";
+
+    public static string ProfileName(string runId) => ProfilePrefix + (runId.Length >= 8 ? runId[..8] : runId);
+
+    public GameDataExportLaunchResult Launch(string runId, string modpackVersion, string unit = null)
     {
         var serverRoot = variablesService.GetVariable("SERVER_PATH_RELEASE").AsString();
         var modpackRoot = variablesService.GetVariable("MODPACK_PATH_RELEASE").AsString();
         var commandPassword = variablesService.GetVariable("SERVER_COMMAND_PASSWORD").AsString();
 
         var spec = new SyntheticLaunchSpec(
-            ProfileName: ProfileName,
+            ProfileName: ProfileName(runId),
             ConfigFileName: ConfigFileName,
             MissionName: MissionName,
             ServerExecutablePath: ArmaServerExecutable.PathIn(serverRoot),
@@ -31,20 +35,31 @@ public class GameDataExportProcessLauncher(ISyntheticServerLauncher syntheticLau
             ServerConfig: BuildConfig(commandPassword),
             MissionSqm: MissionSqm,
             DescriptionExt: DescriptionExt,
-            FunctionFiles: new Dictionary<string, string> { ["fn_runExport.sqf"] = RunExportSqf }
+            FunctionFiles: new Dictionary<string, string> { ["fn_runExport.sqf"] = RunExportSqf },
+            TelemetryServerId: TelemetryServerId,
+            Unit: unit
         );
-
-        var launch = syntheticLauncher.Launch(spec);
 
         var expectedDir = Path.Combine(serverRoot, "uksf_exports");
         var versionSegment = (modpackVersion ?? "").Replace('.', '-');
-        return new GameDataExportLaunchResult(
-            launch.ProcessId,
-            expectedDir,
-            ConfigGlob: $"config_*_uksf-{versionSegment}.cpp",
-            CbaSettingsGlob: $"cba_settings_*_uksf-{versionSegment}.sqf",
-            CbaSettingsReferenceGlob: $"cba_settings_reference_*_uksf-{versionSegment}.json"
-        );
+        string[] globs =
+        [
+            $"config_*_uksf-{versionSegment}.cpp", $"cba_settings_*_uksf-{versionSegment}.sqf", $"cba_settings_reference_*_uksf-{versionSegment}.json"
+        ];
+        RemoveEarlierOutput(expectedDir, globs);
+
+        var launch = syntheticLauncher.Launch(spec);
+
+        return new GameDataExportLaunchResult(launch.ProcessId, expectedDir, globs[0], globs[1], globs[2], launch.Server.Tracked);
+    }
+
+    private static void RemoveEarlierOutput(string directory, IEnumerable<string> globs)
+    {
+        if (!Directory.Exists(directory)) return;
+        foreach (var file in globs.SelectMany(glob => Directory.EnumerateFiles(directory, glob)).ToList())
+        {
+            File.Delete(file);
+        }
     }
 
     private IReadOnlyList<string> ResolveMods(string modPath)

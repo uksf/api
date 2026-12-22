@@ -24,10 +24,16 @@ public class DevRunServiceTeardownTests
         var launcher = new Mock<IDevRunLauncher>();
         launcher.Setup(x => x.CleanUpPreviousRuns()).Callback(() => calls.Add("cleanup")).Returns(["C:/profiles/DevRun_abcdef01/x: locked"]);
         launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), null, 0))
-                .Returns(new SyntheticLaunchResult(4321, "profile", "mission"));
+                .Returns(new SyntheticLaunchResult(TestProcess.Launched(4321), "profile", "mission"));
         var gate = new Mock<IArmaSyntheticLaunchGate>();
-        gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
-        gate.Setup(x => x.Release())
+        gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<Action>()))
+            .Returns((string _, Action launch) =>
+                {
+                    launch();
+                    return SyntheticAdmission.Acquired;
+                }
+            );
+        gate.Setup(x => x.Release(It.IsAny<string>()))
             .Callback(() =>
                 {
                     calls.Add("release");
@@ -37,7 +43,6 @@ public class DevRunServiceTeardownTests
         var context = new Mock<IDevRunsContext>();
         context.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         var processUtilities = new Mock<IProcessUtilities>();
-        processUtilities.Setup(x => x.IsProcessAlive(4321)).Returns(false);
         var logger = new Mock<IUksfLogger>();
 
         var sut = new DevRunService(

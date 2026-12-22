@@ -9,10 +9,6 @@ using System.Text.Json.Nodes;
 
 namespace UKSF.Api.Tests.Services;
 
-/// <summary>
-///     A minimal WebAuthn platform authenticator. It reads options as browser JSON and returns responses as browser JSON,
-///     so tests exercise the same wire format the web client sends.
-/// </summary>
 public sealed class SoftwareAuthenticator(string rpId, string origin)
 {
     private readonly ECDsa _key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
@@ -21,7 +17,6 @@ public sealed class SoftwareAuthenticator(string rpId, string origin)
     public byte[] CredentialId { get; } = RandomNumberGenerator.GetBytes(32);
     public byte[] UserHandle { get; private set; }
 
-    // 0x45 = user present, user verified, attested credential data
     public string Register(string optionsJson, byte flags = 0x45)
     {
         var options = JsonNode.Parse(optionsJson)!;
@@ -68,10 +63,10 @@ public sealed class SoftwareAuthenticator(string rpId, string origin)
         );
     }
 
-    public string Assert(string optionsJson, Func<byte[], byte[]> tamperSignature = null)
+    public string Assert(string optionsJson, Func<byte[], byte[]> tamperSignature = null, string assertionOrigin = null)
     {
         var options = JsonNode.Parse(optionsJson)!;
-        var clientData = ClientData("webauthn.get", options["challenge"]!.GetValue<string>());
+        var clientData = ClientData("webauthn.get", options["challenge"]!.GetValue<string>(), assertionOrigin);
         _counter++;
         var authenticatorData = AuthenticatorData(0x05);
         var signature = _key.SignData(
@@ -109,14 +104,14 @@ public sealed class SoftwareAuthenticator(string rpId, string origin)
         return SHA256.HashData(Encoding.UTF8.GetBytes(rpId)).Append(flags).Concat(counter).ToArray();
     }
 
-    private byte[] ClientData(string type, string challenge)
+    private byte[] ClientData(string type, string challenge, string clientOrigin = null)
     {
         return JsonSerializer.SerializeToUtf8Bytes(
             new
             {
                 type,
                 challenge,
-                origin,
+                origin = clientOrigin ?? origin,
                 crossOrigin = false
             }
         );

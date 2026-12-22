@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Management;
@@ -8,24 +9,26 @@ public record ProcessCommandLineInfo(int ProcessId, string CommandLine);
 
 public interface IProcessUtilities
 {
-    int LaunchManagedProcess(string executable, string arguments, ProcessPriorityClass priority);
-    void KillProcess(Process process, bool entireProcessTree = true);
+    int LaunchManagedProcess(string executable, string arguments, ProcessPriorityClass priority, IReadOnlyDictionary<string, string> environment = null);
+    void KillProcess(Process process);
     Process FindProcessById(int id);
     Process FindProcessByName(string name);
     Process[] GetProcessesByName(string name);
     Process[] GetProcesses();
     IReadOnlyList<ProcessCommandLineInfo> GetProcessesWithCommandLine(string processNamePrefix);
-    bool IsProcessAlive(int pid);
+    LaunchUnits Units { get; }
 }
 
 [ExcludeFromCodeCoverage]
 public class ProcessUtilities : IProcessUtilities
 {
-    public int LaunchManagedProcess(string executable, string arguments, ProcessPriorityClass priority)
+    public LaunchUnits Units => LaunchUnits.ForHost();
+
+    public int LaunchManagedProcess(string executable, string arguments, ProcessPriorityClass priority, IReadOnlyDictionary<string, string> environment = null)
     {
         if (OperatingSystem.IsLinux())
         {
-            return LinuxProcesses.LaunchDetached(executable, arguments, priority, DateTime.Now);
+            return LinuxProcesses.LaunchDetached(executable, arguments, priority, DateTime.Now, environment, Units);
         }
 
         if (!OperatingSystem.IsWindows())
@@ -38,6 +41,10 @@ public class ProcessUtilities : IProcessUtilities
         ManagementClass processInfo = new("Win32_ProcessStartup");
         processInfo.Properties["CreateFlags"].Value = 0x00000008;
         processInfo.Properties["PriorityClass"].Value = (uint)priority;
+        if (environment is { Count: > 0 })
+        {
+            processInfo.Properties["EnvironmentVariables"].Value = MergedEnvironment(environment);
+        }
 
         var inParameters = managementClass.GetMethodParameters("Create");
         inParameters["CommandLine"] = $"\"{executable}\" {arguments}";
@@ -52,9 +59,24 @@ public class ProcessUtilities : IProcessUtilities
         return processId;
     }
 
-    public void KillProcess(Process process, bool entireProcessTree = true)
+    private static string[] MergedEnvironment(IReadOnlyDictionary<string, string> extra)
     {
-        process.Kill(entireProcessTree);
+        var skip = new HashSet<string>(extra.Keys, OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        List<string> values = [];
+        foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            var key = (string)entry.Key;
+            if (skip.Contains(key)) continue;
+            values.Add(key + "=" + entry.Value);
+        }
+
+        foreach (var pair in extra) values.Add(pair.Key + "=" + pair.Value);
+        return values.ToArray();
+    }
+
+    public void KillProcess(Process process)
+    {
+        process.Kill(entireProcessTree: false);
     }
 
     public Process FindProcessById(int id)
@@ -75,23 +97,6 @@ public class ProcessUtilities : IProcessUtilities
     public Process[] GetProcesses()
     {
         return Process.GetProcesses();
-    }
-
-    public bool IsProcessAlive(int pid)
-    {
-        try
-        {
-            var process = Process.GetProcessById(pid);
-            return process is { HasExited: false };
-        }
-        catch (ArgumentException)
-        {
-            return false;
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
     }
 
     public IReadOnlyList<ProcessCommandLineInfo> GetProcessesWithCommandLine(string processNamePrefix)

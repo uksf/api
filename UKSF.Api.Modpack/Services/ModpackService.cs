@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.SignalR;
 using Octokit;
 using UKSF.Api.ArmaServer.Models;
@@ -21,8 +22,8 @@ public interface IModpackService
     IEnumerable<DomainModpackBuild> GetDevBuilds();
     DomainModpackRelease GetRelease(string version);
     DomainModpackBuild GetBuild(string id);
-    Task NewBuild(NewBuild newBuild);
-    Task Rebuild(DomainModpackBuild build);
+    Task<string> NewBuild(NewBuild newBuild);
+    Task<string> Rebuild(DomainModpackBuild build);
     Task CancelBuild(DomainModpackBuild build);
     Task UpdateReleaseDraft(DomainModpackRelease release);
     Task Release(string version);
@@ -77,7 +78,7 @@ public class ModpackService(
         return buildsContext.GetSingle(x => x.Id == id);
     }
 
-    public async Task NewBuild(NewBuild newBuild)
+    public async Task<string> NewBuild(NewBuild newBuild)
     {
         var commit = await githubService.GetLatestReferenceCommit(newBuild.Reference);
         if (!string.IsNullOrEmpty(httpContextService.GetUserId()))
@@ -94,9 +95,10 @@ public class ModpackService(
         var build = await buildsService.CreateDevBuild(version, commit, newBuild);
         logger.LogAudit($"New build created ({GetBuildName(build)})");
         buildQueueService.QueueBuild(build);
+        return build.Id;
     }
 
-    public async Task Rebuild(DomainModpackBuild build)
+    public async Task<string> Rebuild(DomainModpackBuild build)
     {
         logger.LogAudit($"Rebuild triggered for {GetBuildName(build)}.");
         var rebuild = await buildsService.CreateRebuild(
@@ -105,20 +107,29 @@ public class ModpackService(
         );
 
         buildQueueService.QueueBuild(rebuild);
+        return rebuild.Id;
     }
 
     public async Task CancelBuild(DomainModpackBuild build)
     {
-        logger.LogAudit($"Build {GetBuildName(build)} cancelled");
+        if (!buildQueueService.CancelQueued(build.Id))
+        {
+            logger.LogAudit(
+                buildQueueService.CancelLiveRunner(build.Id)
+                    ? $"Build {GetBuildName(build)} cancellation sent to its runner"
+                    : $"Build {GetBuildName(build)} was not cancelled because it is neither queued nor running"
+            );
+            return;
+        }
 
-        if (buildQueueService.CancelQueued(build.Id))
+        if (await buildsService.CancelBuild(build) != BuildFinishOutcome.Finished)
         {
-            await buildsService.CancelBuild(build);
+            var reason = $"Build {GetBuildName(build)} could not be cancelled because it has already finished, has a running step, or no longer exists";
+            logger.LogAudit(reason);
+            throw new UksfException(reason, StatusCodes.Status409Conflict);
         }
-        else
-        {
-            buildQueueService.CancelRunning(build.Id);
-        }
+
+        logger.LogAudit($"Build {GetBuildName(build)} cancelled");
     }
 
     public async Task UpdateReleaseDraft(DomainModpackRelease release)
@@ -138,6 +149,16 @@ public class ModpackService(
     public async Task RegenerateReleaseDraftChangelog(string version)
     {
         var release = releaseService.GetRelease(version);
+        if (release is null)
+        {
+            throw new UKSF.Api.Core.Exceptions.NotFoundException($"Release {version} does not exist");
+        }
+
+        if (!release.IsDraft)
+        {
+            throw new BadRequestException($"Release {version} is not a draft");
+        }
+
         var pendingMods = workshopModsService.GetPendingReleaseMods();
         var newChangelog = await githubService.GenerateChangelog(version, pendingMods);
         release.Changelog = newChangelog;
@@ -198,27 +219,22 @@ public class ModpackService(
                                         .WithQuiet(true)
                                         .WithAllowedExitCodes([GitExitCodes.AlreadyOnBranch]);
 
-        // Reset and clean the repository
         await gitCommand.Execute("reset --hard HEAD");
         await gitCommand.Execute("clean -d -f");
         await gitCommand.Execute("fetch");
 
-        // Checkout and pull main branch
         await quietGitCommand.Execute("checkout -t origin/main");
         await quietGitCommand.Execute("checkout main");
         await gitCommand.Execute("pull");
 
-        // Checkout and pull release branch
         await quietGitCommand.Execute("checkout -t origin/release");
         await quietGitCommand.Execute("checkout release");
         await gitCommand.Execute("pull");
 
-        // Update version file
         var versionFileContent = versionService.GetVersionFileContentFromVersion(version);
         await File.WriteAllTextAsync(Path.Join(modpackSourcePath, VersionFile), versionFileContent);
         await gitCommand.Execute($"commit -am \"Version {version}\"");
 
-        // Merge main branch into release branch
         await gitCommand.Execute("merge main");
         await gitCommand.Execute("push -u origin release");
 
@@ -227,7 +243,7 @@ public class ModpackService(
 
     public Task<EmergencyCleanupResult> EmergencyCleanupStuckBuilds()
     {
-        return buildsService.EmergencyCleanupStuckBuilds();
+        return buildsService.EmergencyCleanupStuckBuilds(buildQueueService.CancelLiveRunner);
     }
 
     public void RunQueuedBuilds()

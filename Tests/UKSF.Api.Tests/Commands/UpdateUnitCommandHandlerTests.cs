@@ -9,6 +9,7 @@ using UKSF.Api.Commands;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
 using UKSF.Api.Core.Events;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Tests.Common;
@@ -44,14 +45,50 @@ public class UpdateUnitCommandHandlerTests
         var updatedUnit = CreateUnit("NewName", "NEW", "tsGroup2", "discordRole2");
         updatedUnit.Members = new List<string>();
         var inputUnit = CreateUnit("NewName", "NEW", "tsGroup2", "discordRole2");
+        UpdateDefinition<DomainUnit> capturedUpdate = null;
 
         _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>())).Returns(oldUnit);
         _mockUnitsContext.Setup(x => x.GetSingle(_unitId)).Returns(updatedUnit);
+        _mockUnitsContext.Setup(x => x.Update(_unitId, It.IsAny<UpdateDefinition<DomainUnit>>()))
+                         .Callback<string, UpdateDefinition<DomainUnit>>((_, update) => capturedUpdate = update)
+                         .Returns(Task.CompletedTask);
         _mockAccountContext.Setup(x => x.Get(It.IsAny<Func<DomainAccount, bool>>())).Returns(new List<DomainAccount>());
 
         await _subject.ExecuteAsync(new UpdateUnitCommand(_unitId, inputUnit));
 
-        _mockUnitsContext.Verify(x => x.Update(_unitId, It.IsAny<UpdateDefinition<DomainUnit>>()), Times.Once);
+        var expectedUpdate = Builders<DomainUnit>.Update.Set(x => x.Name, inputUnit.Name)
+                                                 .Set(x => x.Shortname, inputUnit.Shortname)
+                                                 .Set(x => x.Parent, inputUnit.Parent)
+                                                 .Set(x => x.Branch, inputUnit.Branch)
+                                                 .Set(x => x.TeamspeakGroup, inputUnit.TeamspeakGroup)
+                                                 .Set(x => x.DiscordRoleId, inputUnit.DiscordRoleId)
+                                                 .Set(x => x.Callsign, inputUnit.Callsign)
+                                                 .Set(x => x.Icon, inputUnit.Icon)
+                                                 .Set(x => x.PreferShortname, inputUnit.PreferShortname)
+                                                 .RenderUpdate();
+        capturedUpdate.Should().NotBeNull();
+        capturedUpdate.RenderUpdate().Should().BeEquivalentTo(expectedUpdate);
+    }
+
+    [Theory]
+    [InlineData("UKSF", true)]
+    [InlineData("uksf", false)]
+    [InlineData("Alpha", false)]
+    public async Task Should_only_accept_a_name_another_unit_has_when_it_is_unchanged(string name, bool accepted)
+    {
+        var storedUnit = CreateUnit("UKSF", "OLD", "ts1", "dc1");
+        var sameName = new DomainUnit { Id = ObjectId.GenerateNewId().ToString(), Name = "UKSF" };
+        var otherName = new DomainUnit { Id = ObjectId.GenerateNewId().ToString(), Name = "Alpha" };
+        var updatedUnit = CreateUnit(name, "NEW", "ts1", "dc1");
+        updatedUnit.Members = new List<string>();
+        _mockUnitsContext.Setup(x => x.Get()).Returns([storedUnit, sameName, otherName]);
+        _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>())).Returns(storedUnit);
+        _mockUnitsContext.Setup(x => x.GetSingle(_unitId)).Returns(updatedUnit);
+
+        var error = await Record.ExceptionAsync(() => _subject.ExecuteAsync(new UpdateUnitCommand(_unitId, CreateUnit(name, "NEW", "ts1", "dc1"))));
+
+        error?.Message.Should().Be("That unit name is already in use");
+        _mockUnitsContext.Verify(x => x.Update(_unitId, It.IsAny<UpdateDefinition<DomainUnit>>()), Times.Exactly(accepted ? 1 : 0));
     }
 
     [Fact]
@@ -170,6 +207,22 @@ public class UpdateUnitCommandHandlerTests
         await _subject.ExecuteAsync(new UpdateUnitCommand(_unitId, inputUnit));
 
         _mockEventBus.Verify(x => x.Send(It.IsAny<EventData>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task Should_reject_a_new_parent_that_does_not_exist()
+    {
+        var oldUnit = CreateUnit("Name", "SHORT", "ts1", "dc1");
+        var inputUnit = CreateUnit("Name", "SHORT", "ts1", "dc1");
+        inputUnit.Parent = ObjectId.GenerateNewId().ToString();
+
+        _mockUnitsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainUnit, bool>>())).Returns(oldUnit);
+        _mockUnitsContext.Setup(x => x.Get()).Returns(new List<DomainUnit> { oldUnit });
+
+        var act = () => _subject.ExecuteAsync(new UpdateUnitCommand(_unitId, inputUnit));
+
+        (await act.Should().ThrowAsync<BadRequestException>()).WithMessage("Unit not found");
+        _mockUnitsContext.Verify(x => x.Update(_unitId, It.IsAny<UpdateDefinition<DomainUnit>>()), Times.Never);
     }
 
     private DomainUnit CreateUnit(string name, string shortname, string teamspeakGroup, string discordRoleId)

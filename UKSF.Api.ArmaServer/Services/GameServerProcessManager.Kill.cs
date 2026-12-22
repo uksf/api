@@ -11,8 +11,8 @@ public partial class GameServerProcessManager
 
     public async Task KillServerAsync(DomainGameServer requested, bool confirmDataLoss = false)
     {
-        await WithCurrentServerAsync(
-            requested.Id,
+        await WithRequestedProcessesAsync(
+            requested,
             async server =>
             {
                 if (StopPhaseWatchdog.SaveNotYetStored(server.Status) && !confirmDataLoss)
@@ -26,7 +26,9 @@ public partial class GameServerProcessManager
         );
     }
 
-    public async Task<int> KillAllAsync(bool confirmDataLoss = false)
+    public List<TrackedProcess> KillAllTargets() => gameServersContext.Get().SelectMany(LiveProcessesOf).ToList();
+
+    public async Task<int> KillAllAsync(IReadOnlyCollection<TrackedProcess> confirmed, bool confirmDataLoss = false)
     {
         var gameServers = gameServersContext.Get().OrderBy(s => s.Id).ToList();
         var locks = new List<SemaphoreSlim>();
@@ -51,25 +53,19 @@ public partial class GameServerProcessManager
                 throw new BadRequestException($"{string.Join(", ", saving)} still saving. {DataLossRefusal}");
             }
 
-            var killed = await KillTrackedProcessesAsync(current);
-            foreach (var gameServer in current)
+            var actual = current.SelectMany(LiveProcessesOf).ToHashSet();
+            if (confirmed is null || !actual.SetEquals(confirmed))
             {
-                if (!string.IsNullOrEmpty(gameServer.Status.CurrentMissionSessionId))
-                {
-                    await TryFinaliseKilledSessionAsync(gameServer.Status.CurrentMissionSessionId);
-                }
-
-                gameServer.ProcessId = null;
-                gameServer.ProcessStartedAt = null;
-                gameServer.LaunchedBy = null;
-                gameServer.Status = new GameServerStatus();
-                gameServer.HeadlessClients.Clear();
-                StatusCache.TryRemove(gameServer.Id, out _);
-                _shutdownSentAt.TryRemove(gameServer.Id, out _);
-                await gameServersContext.Replace(gameServer);
+                throw new BadRequestException("The running Arma processes differ from the ones you confirmed. Reload the page and confirm again");
             }
 
-            return killed;
+            var signalled = await KillAndWaitAsync(actual);
+            foreach (var gameServer in current)
+            {
+                await ReleaseSelectedAsync(gameServer, actual);
+            }
+
+            return signalled;
         }
         finally
         {
@@ -77,44 +73,81 @@ public partial class GameServerProcessManager
         }
     }
 
-    private async Task<int> KillTrackedProcessesAsync(IEnumerable<DomainGameServer> servers)
-    {
-        var processes = servers.SelectMany(ProcessesOf).Select(TryOpenOwnedProcess).Where(process => process is not null).ToList();
-        await Task.WhenAll(processes.Select(KillProcessAndWaitAsync));
-        return processes.Count;
-    }
+    private static IEnumerable<TrackedProcess> LiveProcessesOf(DomainGameServer server) => ProcessesOf(server).Where(Matches);
+
+    private static bool Matches(TrackedProcess tracked) => OwnedProcesses.Probe(tracked) == OwnedProcessState.Matches;
+
+    private static bool Exited(DomainGameServer server) =>
+        server.ProcessId is not { } processId || Gone(server.ServerProcess ?? new TrackedProcess(processId, default));
 
     private async Task KillServerCoreAsync(DomainGameServer server)
     {
-        if (server.ProcessId is { } processId)
-        {
-            if (TryOpenOwnedProcess(server.ServerProcess) is { } process)
-            {
-                await KillProcessAndWaitAsync(process);
-            }
-            else
-            {
-                logger.LogWarning($"Not killing PID {processId} for '{server.Name}': it is gone or a different process reused the PID");
-            }
-        }
-
-        await ResetServerToDeadAsync(server, push: false);
+        await KillAndWaitAsync([server.ServerProcess]);
+        await ReleaseIfExitedAsync(server);
     }
 
-    private async Task KillProcessAndWaitAsync(Process process)
+    private async Task ReleaseIfExitedAsync(DomainGameServer server)
+    {
+        if (!Exited(server))
+        {
+            logger.LogWarning($"'{server.Name}' (PID {server.ProcessId}) is not proven to have exited, so its process state is kept");
+            return;
+        }
+
+        await KillAndWaitAsync(server.HeadlessClients);
+        server.HeadlessClients = WithoutGone(server.HeadlessClients);
+        await ResetServerToDeadAsync(server);
+    }
+
+    private async Task ReleaseSelectedAsync(DomainGameServer server, IReadOnlySet<TrackedProcess> selected)
+    {
+        var released = ProcessesOf(server).Where(selected.Contains).Where(Gone).ToHashSet();
+        if (released.Count == 0)
+        {
+            return;
+        }
+
+        server.HeadlessClients = server.HeadlessClients.Where(headlessClient => !released.Contains(headlessClient)).ToList();
+        if (server.ServerProcess is { } dedicated && released.Contains(dedicated))
+        {
+            await ResetServerToDeadAsync(server);
+            return;
+        }
+
+        await gameServersContext.Update(server.Id, GameServerUpdates.HeadlessClients(server.HeadlessClients));
+    }
+
+    private static bool Gone(TrackedProcess tracked) => OwnedProcesses.Probe(tracked) == OwnedProcessState.Gone;
+
+    private static List<TrackedProcess> WithoutGone(IEnumerable<TrackedProcess> processes) => processes.Where(tracked => !Gone(tracked)).ToList();
+
+    private async Task<int> KillAndWaitAsync(IEnumerable<TrackedProcess> processes)
+    {
+        var signalled = await Task.WhenAll(processes.Where(tracked => tracked is not null).Select(KillAndWaitAsync));
+        return signalled.Count(x => x);
+    }
+
+    private async Task<bool> KillAndWaitAsync(TrackedProcess tracked)
     {
         try
         {
-            if (process.HasExited)
+            using var process = processUtilities.KillOwned(tracked);
+            if (process is null)
             {
-                return;
+                return false;
             }
 
-            processUtilities.KillProcess(process);
             await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            return true;
         }
-        catch (TimeoutException) { }
-        catch (InvalidOperationException) { }
-        catch (Win32Exception) { }
+        catch (TimeoutException)
+        {
+            return true;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+        {
+            logger.LogWarning($"Signalling PID {tracked.ProcessId} failed: {exception.Message}");
+            return false;
+        }
     }
 }

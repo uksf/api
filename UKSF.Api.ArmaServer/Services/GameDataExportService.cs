@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Processes;
@@ -26,9 +27,9 @@ public class GameDataExportService : IGameDataExportService
     private readonly int _pollMs;
     private readonly int _timeoutSeconds;
 
-    private volatile CurrentRun _current;
+    private CurrentRun _current;
 
-    private record CurrentRun(string RunId, int ProcessId, GameDataExportLaunchResult Launch, DateTime StartedAt, GameDataExportStatus Status);
+    private record CurrentRun(string RunId, DateTime StartedAt, GameDataExportStatus Status);
 
     public GameDataExportService(
         IGameDataExportProcessLauncher launcher,
@@ -63,97 +64,115 @@ public class GameDataExportService : IGameDataExportService
     public TriggerResult Trigger(string modpackVersion)
     {
         var runId = Guid.NewGuid().ToString();
-        if (!_gate.TryAcquire(runId))
-        {
-            return new TriggerResult(TriggerOutcome.AlreadyRunning, _gate.CurrentRunId ?? "");
-        }
-
+        var run = new SyntheticRun(runId, _gate, _processUtilities, _logger, _pollMs, "Game data export");
+        GameDataExportLaunchResult launch = null;
         try
         {
-            var launch = _launcher.Launch(modpackVersion);
-            _current = new CurrentRun(runId, launch.ProcessId, launch, DateTime.UtcNow, GameDataExportStatus.Running);
+            var admission = run.Begin(unit =>
+                {
+                    launch = _launcher.Launch(runId, modpackVersion, unit);
+                    return new LaunchedProcess(launch.ProcessId, launch.Tracked);
+                }
+            );
+            if (admission != SyntheticAdmission.Acquired)
+            {
+                var outcome = admission == SyntheticAdmission.Busy ? TriggerOutcome.AlreadyRunning : TriggerOutcome.Unavailable;
+                return new TriggerResult(outcome, _gate.CurrentRunId ?? "");
+            }
+
+            var startedAt = DateTime.UtcNow;
             var record = new DomainGameDataExport
             {
+                RunId = runId,
                 ModpackVersion = modpackVersion,
                 GameVersion = "unknown",
-                TriggeredAt = _current.StartedAt,
-                Status = GameDataExportStatus.Running,
-                Processes = _processUtilities.Track(launch.ProcessId) is { } tracked ? [tracked] : []
+                TriggeredAt = startedAt,
+                Status = GameDataExportStatus.Running
             };
-            _context.Add(record).GetAwaiter().GetResult();
-            _ = Task.Run(() => RunWatcherAsync(record, launch));
+            var current = new CurrentRun(runId, startedAt, GameDataExportStatus.Running);
+            try
+            {
+                _context.Add(record).GetAwaiter().GetResult();
+            }
+            catch
+            {
+                Volatile.Write(ref _current, current with { Status = GameDataExportStatus.FailedLaunch });
+                throw;
+            }
+
+            Volatile.Write(ref _current, current);
+            _ = Task.Run(() => RunWatcherAsync(run, current, record, launch));
             return new TriggerResult(TriggerOutcome.Started, runId);
         }
-        catch
+        catch (Exception exception)
         {
-            _gate.Release();
+            if (launch is null && exception is not TimeoutException)
+            {
+                _gate.Release(runId);
+            }
+            else
+            {
+                _ = run.EndAsync();
+            }
+
             throw;
         }
     }
 
     public GameDataExportStatusResponse GetStatus()
     {
-        var current = _current;
+        var current = Volatile.Read(ref _current);
         return current is null
             ? new GameDataExportStatusResponse("", GameDataExportStatus.Pending, null)
             : new GameDataExportStatusResponse(current.RunId, current.Status, current.StartedAt);
     }
 
-    private async Task RunWatcherAsync(DomainGameDataExport record, GameDataExportLaunchResult launch)
+    private async Task RunWatcherAsync(SyntheticRun run, CurrentRun current, DomainGameDataExport record, GameDataExportLaunchResult launch)
     {
-        var deadline = DateTime.UtcNow.AddSeconds(_timeoutSeconds);
+        var (status, failureDetail) = await AwaitExitAsync(run);
+        await run.EndAsync(() => FinishOrFailAsync(current, record, launch, status, failureDetail));
+    }
 
+    private async Task FinishOrFailAsync(
+        CurrentRun current,
+        DomainGameDataExport record,
+        GameDataExportLaunchResult launch,
+        GameDataExportStatus provisionalStatus,
+        string failureDetail
+    )
+    {
         try
         {
-            // Process exit is the completion signal — the SQF calls "uksf" callExtension
-            // ["fileExportFinish", []] when traversal finishes, and the Rust extension does
-            // close + std::process::exit(0). Files are only considered final once arma exits.
-            while (DateTime.UtcNow < deadline)
-            {
-                await Task.Delay(_pollMs);
-
-                if (_processUtilities.IsProcessAlive(launch.ProcessId)) continue;
-
-                await FinishAsync(record, launch, GameDataExportStatus.Success);
-                return;
-            }
-
-            // Wall-clock timeout — kill the process and salvage whatever's on disk.
-            KillProcess(launch.ProcessId);
-            await FinishAsync(record, launch, GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.");
+            await FinishAsync(current, record, launch, provisionalStatus, failureDetail);
         }
-        catch (Exception ex)
+        catch
         {
-            _logger.LogError(ex);
-            await FinishAsync(record, launch, GameDataExportStatus.FailedLaunch, ex.Message);
-        }
-        finally
-        {
-            _gate.Release();
+            Interlocked.CompareExchange(ref _current, current with { Status = GameDataExportStatus.FailedLaunch }, current);
+            throw;
         }
     }
 
-    private void KillProcess(int pid)
+    private async Task<(GameDataExportStatus Status, string FailureDetail)> AwaitExitAsync(SyntheticRun run)
     {
         try
         {
-            var process = _processUtilities.FindProcessById(pid);
-            if (process is { HasExited: false })
-            {
-                process.Kill(entireProcessTree: true);
-            }
+            return await run.WatchAsync(_timeoutSeconds) == SyntheticRunEnd.TimedOut
+                ? (GameDataExportStatus.FailedTimeout, $"Export did not complete within {_timeoutSeconds} s.")
+                : (GameDataExportStatus.Success, null);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex);
+            return (GameDataExportStatus.FailedLaunch, ex.Message);
         }
     }
 
     private async Task FinishAsync(
+        CurrentRun current,
         DomainGameDataExport record,
         GameDataExportLaunchResult launch,
         GameDataExportStatus provisionalStatus,
-        string failureDetail = null
+        string failureDetail
     )
     {
         var modpackVersion = record.ModpackVersion;
@@ -194,13 +213,8 @@ public class GameDataExportService : IGameDataExportService
         record.HasCbaSettingsReference = hasReference;
         record.FailureDetail = failureDetail;
         await _context.Replace(record);
-
-        if (_current is not null)
-        {
-            _current = _current with { Status = status };
-        }
-
-        _logger.LogInfo($"GameDataExport run {_current?.RunId}: {status}{(failureDetail is null ? "" : " — " + failureDetail)}");
+        Interlocked.CompareExchange(ref _current, current with { Status = status }, current);
+        _logger.LogInfo($"GameDataExport run {current.RunId}: {status}{(failureDetail is null ? "" : " — " + failureDetail)}");
     }
 
     private record FileSpec(string Glob, string DestRoot, string DestName, int MinBytes, bool ValidateJson, bool ValidateConfigEnd = false);
@@ -219,34 +233,40 @@ public class GameDataExportService : IGameDataExportService
 
         Directory.CreateDirectory(spec.DestRoot);
         var dest = Path.Combine(spec.DestRoot, spec.DestName);
-        File.Copy(src, dest, overwrite: true);
+        var staging = dest + ".new";
+        File.Copy(src, staging, overwrite: true);
 
-        if (spec.ValidateJson)
+        if ((spec.ValidateJson && !IsJson(staging)) || (spec.ValidateConfigEnd && !EndsWithTopLevelClose(staging)))
         {
-            try
-            {
-                using var stream = File.OpenRead(dest);
-                using var _ = System.Text.Json.JsonDocument.Parse(stream);
-            }
-            catch (System.Text.Json.JsonException)
-            {
-                File.Delete(dest);
-                return new CopyResult(false, true, null);
-            }
-        }
-
-        // A complete dump ends with a top-level "};"; a killed run stops mid-class.
-        if (spec.ValidateConfigEnd && !EndsWithTopLevelClose(dest))
-        {
-            File.Delete(dest);
+            File.Delete(staging);
             return new CopyResult(false, true, null);
         }
 
-        var name = Path.GetFileNameWithoutExtension(src);
-        var parts = name.Split('_');
-        var gameVersion = parts.Length >= 2 ? parts[1] : null;
+        File.Move(staging, dest, overwrite: true);
+        return new CopyResult(true, false, GameVersionOf(src));
+    }
 
-        return new CopyResult(true, false, gameVersion);
+    private static string GameVersionOf(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        var marker = name.IndexOf("_uksf-", StringComparison.Ordinal);
+        if (marker < 0) return null;
+        var prefix = name[..marker];
+        return prefix[(prefix.LastIndexOf('_') + 1)..];
+    }
+
+    private static bool IsJson(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            using var _ = System.Text.Json.JsonDocument.Parse(stream);
+            return true;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
     }
 
     private static bool EndsWithTopLevelClose(string path)

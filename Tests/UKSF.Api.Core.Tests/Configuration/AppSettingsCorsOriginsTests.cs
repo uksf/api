@@ -1,4 +1,6 @@
+using System;
 using FluentAssertions;
+using Microsoft.Extensions.Configuration;
 using UKSF.Api.Core.Configuration;
 using Xunit;
 
@@ -56,6 +58,43 @@ public class AppSettingsCorsOriginsTests
         };
 
         appSettings.CorsOrigins().Should().Equal("http://localhost:4200", "http://localhost:4300");
+    }
+
+    [Fact]
+    public void Production_AllowsConfiguredAdditionalWebOrigin()
+    {
+        var appSettings = new AppSettings
+        {
+            Environment = "Production",
+            WebUrl = "https://uk-sf.co.uk",
+            ApiUrl = "https://api.uk-sf.co.uk"
+        };
+        var configuration = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(
+                                                                                             new System.Collections.Generic.Dictionary<string, string>
+                                                                                                 {
+                                                                                                     ["Web:AllowedOrigins:0"] = "https://new.uk-sf.co.uk"
+                                                                                                 }
+                                                                                         )
+                                                                                         .Build();
+        Microsoft.Extensions.Configuration.ConfigurationBinder.Bind(configuration, appSettings);
+
+        appSettings.CorsOrigins().Should().Equal("https://uk-sf.co.uk", "https://api.uk-sf.co.uk", "https://new.uk-sf.co.uk");
+    }
+
+    [Fact]
+    public void Production_RejectsAnInvalidAdditionalOrigin()
+    {
+        var appSettings = new AppSettings
+        {
+            Environment = "Production",
+            WebUrl = "https://uk-sf.co.uk",
+            ApiUrl = "https://api.uk-sf.co.uk",
+            Web = new AppSettings.WebConfig { AllowedOrigins = ["//evil.com"] }
+        };
+
+        var act = () => appSettings.CorsOrigins();
+
+        act.Should().Throw<InvalidOperationException>().WithMessage("Invalid web origin '//evil.com'.");
     }
 
     [Fact]

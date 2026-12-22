@@ -6,9 +6,12 @@ using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
 using Moq;
 using UKSF.Api.Controllers;
+using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 using UKSF.Api.Services;
+using UKSF.Api.Signalr;
 using UKSF.Api.Signalr.Clients;
 using UKSF.Api.Signalr.Hubs;
 using Xunit;
@@ -26,10 +29,43 @@ public class BoardsControllerTests
     public BoardsControllerTests()
     {
         var mockClients = new Mock<IHubClients<IBoardClient>>();
-        mockClients.Setup(x => x.Group(It.IsAny<string>())).Returns(_mockBoardClient.Object);
+        mockClients.Setup(x => x.Client(It.IsAny<string>())).Returns(_mockBoardClient.Object);
         _mockBoardHub.Setup(x => x.Clients).Returns(mockClients.Object);
+        var connections = new LiveConnections();
+        connections.Join(LiveDelivery.Board, "c1", "member", "board1");
+        var accounts = new Mock<UKSF.Api.Core.Context.IAccountContext>();
+        accounts.Setup(x => x.GetSingle("member"))
+        .Returns(
+            new DomainAccount
+            {
+                Id = "member",
+                Admin = true,
+                MembershipState = MembershipState.Member
+            }
+        );
+        var variables = new Mock<IVariablesService>();
+        variables.Setup(x => x.GetVariable(It.IsAny<string>())).Returns(new DomainVariableItem { Item = "" });
+        var access = new BoardAccess(
+            accounts.Object,
+            new Mock<IUnitsService>().Object,
+            new PermissionsService(
+                Mock.Of<IRanksService>(),
+                Mock.Of<IUnitsContext>(),
+                Mock.Of<IChainOfCommandService>(),
+                Mock.Of<IRecruitmentService>(),
+                variables.Object
+            )
+        );
+        var delivery = new LiveDelivery(
+            connections,
+            _mockBoardService.Object,
+            access,
+            new Mock<ICommentThreadAccess>().Object,
+            _mockBoardHub.Object,
+            new Mock<IHubContext<CommentThreadHub, ICommentThreadClient>>().Object
+        );
 
-        _controller = new BoardsController(_mockBoardService.Object, _mockBoardHub.Object, _mockDisplayNameService.Object);
+        _controller = new BoardsController(_mockBoardService.Object, delivery, _mockDisplayNameService.Object);
     }
 
     [Fact]
@@ -220,6 +256,7 @@ public class BoardsControllerTests
     [Fact]
     public async Task UpdateBoard_should_notify_hub()
     {
+        _mockBoardService.Setup(x => x.GetBoard("board1")).Returns(new DomainBoard { Id = "board1", Permissions = new BoardPermissions() });
         var request = new UpdateBoardRequest
         {
             Name = "Updated",

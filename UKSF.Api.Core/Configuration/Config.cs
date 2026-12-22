@@ -8,6 +8,10 @@ public class AppSettings
     public string ApiUrl { get; set; }
     public string RedirectUrl { get; set; }
     public string RedirectApiUrl { get; set; }
+    public string SyntheticLockPath { get; set; } = "/run/uksf-arma/synthetic.lock";
+    public WebConfig Web { get; set; } = new();
+    public PasskeysConfig Passkeys { get; set; } = new();
+    public EmailsConfig Emails { get; set; } = new();
     public FundingConfig Funding { get; set; }
     public ConnectionStringsConfig ConnectionStrings { get; set; }
     public SecretsConfig Secrets { get; set; }
@@ -31,7 +35,22 @@ public class AppSettings
             return [];
         }
 
-        return localFrontends.Concat(new[] { WebUrl, ApiUrl }.Where(url => !string.IsNullOrWhiteSpace(url)).Select(url => url.TrimEnd('/'))).ToArray();
+        return WebOrigin.CanonicaliseAll(localFrontends.Concat(new[] { WebUrl, ApiUrl }.Concat(Web.AllowedOrigins)));
+    }
+
+    public class WebConfig
+    {
+        public string[] AllowedOrigins { get; set; } = [];
+    }
+
+    public class PasskeysConfig
+    {
+        public string RpId { get; set; }
+    }
+
+    public class EmailsConfig
+    {
+        public bool UseNewTemplates { get; set; }
     }
 
     public class FundingConfig
@@ -78,7 +97,6 @@ public class AppSettings
 
         public class GithubConfig
         {
-            public string Token { get; set; }
             public string WebhookSecret { get; set; }
             public string AppPrivateKey { get; set; }
             public string AppPrivateKeyFile { get; set; }

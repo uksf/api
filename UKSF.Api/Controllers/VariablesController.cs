@@ -50,7 +50,7 @@ public class VariablesController(IVariablesContext variablesContext, IUksfLogger
     {
         variableItem.Key = variableItem.Key.Keyify();
         await variablesContext.Add(variableItem);
-        logger.LogAudit($"VariableItem added '{variableItem.Key}, {variableItem.Item}'");
+        logger.LogAudit($"VariableItem added '{variableItem.Key}'");
     }
 
     [HttpPatch]
@@ -58,7 +58,7 @@ public class VariablesController(IVariablesContext variablesContext, IUksfLogger
     public async Task<IEnumerable<DomainVariableItem>> EditVariableItem([FromBody] DomainVariableItem variableItem)
     {
         var oldVariableItem = variablesContext.GetSingle(variableItem.Key);
-        logger.LogAudit($"VariableItem '{oldVariableItem.Key}' updated from '{oldVariableItem.Item}' to '{variableItem.Item}'");
+        logger.LogAudit($"VariableItem '{oldVariableItem.Key}' updated");
         await variablesContext.Update(variableItem.Key, variableItem.Item);
         return variablesContext.Get();
     }
@@ -68,7 +68,7 @@ public class VariablesController(IVariablesContext variablesContext, IUksfLogger
     public async Task<IEnumerable<DomainVariableItem>> DeleteVariableItem([FromRoute] string key)
     {
         var variableItem = variablesContext.GetSingle(key);
-        logger.LogAudit($"VariableItem deleted '{variableItem.Key}, {variableItem.Item}'");
+        logger.LogAudit($"VariableItem deleted '{variableItem.Key}'");
         await variablesContext.Delete(key);
         return variablesContext.Get();
     }

@@ -28,7 +28,6 @@ public partial class NpcBrokerServiceGuardedTests
         debug.Should().Contain("\"relevant_question\"");
         debug.Should().Contain("\"f1\"");
         LastQuotedField(debug).Should().Contain("I noticed some traffic.");
-        // The model tells the fact in its own words; the engine no longer appends canonical text.
         debug.Should().NotContain("Trucks have been rolling");
     }
 

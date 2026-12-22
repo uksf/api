@@ -9,7 +9,16 @@ internal static class TestModuleInitializer
     [ModuleInitializer]
     public static void Init()
     {
-        ConventionRegistry.Register("TestCamelCase", new ConventionPack { new CamelCaseElementNameConvention() }, _ => true);
+        ConventionRegistry.Register(
+            "ProductionConventions",
+            new ConventionPack
+            {
+                new IgnoreExtraElementsConvention(true),
+                new IgnoreIfNullConvention(true),
+                new CamelCaseElementNameConvention()
+            },
+            _ => true
+        );
         PersistenceBsonClassMaps.Register();
     }
 }

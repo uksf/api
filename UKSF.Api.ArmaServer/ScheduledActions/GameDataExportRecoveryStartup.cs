@@ -1,20 +1,13 @@
 using Microsoft.Extensions.Hosting;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
-using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
-using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.ArmaServer.ScheduledActions;
 
-public class GameDataExportRecoveryStartup(
-    IProcessUtilities processUtilities,
-    IGameDataExportsContext context,
-    IVariablesService variablesService,
-    IUksfLogger logger
-) : IHostedService
+public class GameDataExportRecoveryStartup(IGameDataExportsContext context, IVariablesService variablesService, IUksfLogger logger) : IHostedService
 {
     private const int SalvageWindowHours = 24;
 
@@ -23,7 +16,6 @@ public class GameDataExportRecoveryStartup(
         try
         {
             await SalvageRecentConfigExportsAsync();
-            await FailInterruptedRunsAsync();
         }
         catch (Exception ex)
         {
@@ -32,32 +24,6 @@ public class GameDataExportRecoveryStartup(
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
-
-    private async Task FailInterruptedRunsAsync()
-    {
-        foreach (var record in context.Get(x => x.Status == GameDataExportStatus.Running).ToList())
-        {
-            foreach (var process in record.Processes)
-            {
-                try
-                {
-                    if (processUtilities.TryKill(process))
-                    {
-                        logger.LogInfo($"GameDataExportRecovery: killed orphan PID {process.ProcessId}");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError(ex);
-                }
-            }
-
-            record.Status = GameDataExportStatus.FailedLaunch;
-            record.CompletedAt = DateTime.UtcNow;
-            record.FailureDetail = "API restart while running.";
-            await context.Replace(record);
-        }
-    }
 
     private async Task SalvageRecentConfigExportsAsync()
     {

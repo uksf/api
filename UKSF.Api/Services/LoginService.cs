@@ -18,6 +18,7 @@ public interface ILoginService
     TokenResponse LoginForPasswordReset(string email);
     TokenResponse LoginForPasskey(string accountId);
     TokenResponse LoginForImpersonate(string accountId);
+    TokenResponse LoginForImpersonationStop();
     TokenResponse RegenerateBearerToken();
 }
 
@@ -50,6 +51,33 @@ public class LoginService(IAccountContext accountContext, IPermissionsService pe
         }
 
         return GenerateBearerToken(account, true);
+    }
+
+    public TokenResponse LoginForImpersonationStop()
+    {
+        var impersonatingUserId = httpContextService.GetImpersonatingUserId();
+        if (string.IsNullOrEmpty(impersonatingUserId))
+        {
+            throw new BadRequestException("Not currently impersonating");
+        }
+
+        if (httpContextService.HasImpersonationExpired())
+        {
+            throw new TokenRefreshFailedException("Impersonation session expired");
+        }
+
+        var account = accountContext.GetSingle(impersonatingUserId);
+        if (account == null)
+        {
+            throw new BadRequestException($"No user found with id {impersonatingUserId}");
+        }
+
+        if (!permissionsService.GrantPermissions(account).Contains(Permissions.Superadmin))
+        {
+            throw new AccessDeniedException();
+        }
+
+        return GenerateBearerToken(account, retainImpersonation: false);
     }
 
     public TokenResponse RegenerateBearerToken()
@@ -89,7 +117,7 @@ public class LoginService(IAccountContext accountContext, IPermissionsService pe
         return account;
     }
 
-    private TokenResponse GenerateBearerToken(DomainAccount account, bool impersonating = false)
+    private TokenResponse GenerateBearerToken(DomainAccount account, bool impersonating = false, bool retainImpersonation = true)
     {
         List<Claim> claims =
         [
@@ -103,7 +131,7 @@ public class LoginService(IAccountContext accountContext, IPermissionsService pe
         {
             claims.Add(new Claim(UksfClaimTypes.ImpersonatingUserId, httpContextService.GetUserId()));
         }
-        else
+        else if (retainImpersonation)
         {
             var impersonatingUserId = httpContextService.GetImpersonatingUserId();
             if (!string.IsNullOrEmpty(impersonatingUserId))

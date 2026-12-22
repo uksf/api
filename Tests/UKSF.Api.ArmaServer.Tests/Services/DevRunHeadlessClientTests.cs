@@ -49,7 +49,7 @@ public class DevRunHeadlessClientTests : IDisposable
         SyntheticLaunchSpec captured = null;
         synthetic.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                  .Callback<SyntheticLaunchSpec>(spec => captured = spec)
-                 .Returns(new SyntheticLaunchResult(1, "p", "m"));
+                 .Returns(new SyntheticLaunchResult(TestProcess.Launched(1), "p", "m"));
 
         new DevRunLauncher(synthetic.Object, variables.Object).Launch("8c1f9d22-1234", "diag_log 1;", [], null, headlessClients);
         return captured;
@@ -81,7 +81,14 @@ public class DevRunHeadlessClientTests : IDisposable
     [Fact]
     public void Synthetic_launcher_starts_only_the_server_and_returns_headless_clients_that_dial_the_server_port()
     {
-        _processUtilities.Setup(x => x.LaunchManagedProcess(It.IsAny<string>(), It.IsAny<string>(), ProcessPriorityClass.Normal)).Returns(100);
+        _processUtilities.Setup(x => x.LaunchManagedProcess(
+                                    It.IsAny<string>(),
+                                    It.IsAny<string>(),
+                                    ProcessPriorityClass.Normal,
+                                    It.IsAny<IReadOnlyDictionary<string, string>>()
+                                )
+                         )
+                         .Returns(100);
         var profiles = Path.Combine(_tempRoot, "profiles");
         var launcher = new SyntheticServerLauncher(_processUtilities.Object, profiles, _tempRoot, _tempRoot);
         var spec = new SyntheticLaunchSpec(
@@ -102,7 +109,10 @@ public class DevRunHeadlessClientTests : IDisposable
         var result = launcher.Launch(spec);
 
         result.ProcessId.Should().Be(100);
-        _processUtilities.Verify(x => x.LaunchManagedProcess(It.IsAny<string>(), It.IsAny<string>(), ProcessPriorityClass.Normal), Times.Once);
+        _processUtilities.Verify(
+            x => x.LaunchManagedProcess(It.IsAny<string>(), It.IsAny<string>(), ProcessPriorityClass.Normal, It.IsAny<IReadOnlyDictionary<string, string>>()),
+            Times.Once
+        );
         result.PendingHeadlessClients.Should().HaveCount(2).And.OnlyContain(x => x.Executable == "C:/dev/arma3server_x64.exe");
         foreach (var (args, index) in result.PendingHeadlessClients.Select((x, i) => (x.Arguments, i + 1)))
         {
@@ -122,15 +132,35 @@ public class DevRunHeadlessClientTests : IDisposable
         var launcher = new Mock<IDevRunLauncher>();
         launcher.Setup(x => x.CleanUpPreviousRuns()).Returns([]);
         launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<string>(), 2))
-                .Returns(new SyntheticLaunchResult(10, "p", "m", [new ProcessLaunch("exe", "hc1"), new ProcessLaunch("exe", "hc2")]));
-        _processUtilities.Setup(x => x.LaunchManagedProcess("exe", "hc1", ProcessPriorityClass.Normal)).Returns(11);
-        _processUtilities.Setup(x => x.LaunchManagedProcess("exe", "hc2", ProcessPriorityClass.Normal)).Returns(12);
-        var serverAlive = true;
-        _processUtilities.Setup(x => x.IsProcessAlive(10)).Returns(() => serverAlive);
+                .Returns(
+                    new SyntheticLaunchResult(
+                        TestProcess.Launched(10),
+                        "p",
+                        "m",
+                        UKSF.Api.ArmaServer.Telemetry.TelemetryLaunch.Without("s"),
+                        [new ProcessLaunch("exe", "hc1", "hc1"), new ProcessLaunch("exe", "hc2", "hc2")]
+                    )
+                );
+        _processUtilities.Setup(x => x.LaunchManagedProcess("exe", "hc1", ProcessPriorityClass.Normal, It.IsAny<IReadOnlyDictionary<string, string>>()))
+                         .Returns(11);
+        _processUtilities.Setup(x => x.LaunchManagedProcess("exe", "hc2", ProcessPriorityClass.Normal, It.IsAny<IReadOnlyDictionary<string, string>>()))
+                         .Returns(12);
+        var live = TestProcess.Sight(
+            TestProcess.Launched(10).Tracked,
+            new TrackedProcess(11, DateTime.UnixEpoch, "test-boot", 11),
+            new TrackedProcess(12, DateTime.UnixEpoch, "test-boot", 12)
+        );
+        _processUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Callback<int>(live.Exit).Returns((System.Diagnostics.Process)null);
         var released = new TaskCompletionSource();
         var gate = new Mock<IArmaSyntheticLaunchGate>();
-        gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
-        gate.Setup(x => x.Release()).Callback(() => released.TrySetResult());
+        gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<Action>()))
+            .Returns((string _, Action launch) =>
+                {
+                    launch();
+                    return SyntheticAdmission.Acquired;
+                }
+            );
+        gate.Setup(x => x.Release(It.IsAny<string>())).Callback(() => released.TrySetResult());
         var context = new Mock<IDevRunsContext>();
         context.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         context.Setup(x => x.GetSingle(It.IsAny<Func<DomainDevRun, bool>>())).Returns(new DomainDevRun { Id = "id", Status = DevRunStatus.Running });
@@ -150,15 +180,21 @@ public class DevRunHeadlessClientTests : IDisposable
 
         await service.AppendLogAsync(runId, DevRunLauncher.MissionRunningLogLine);
         await service.AppendLogAsync(runId, DevRunLauncher.MissionRunningLogLine);
-        _processUtilities.Verify(x => x.LaunchManagedProcess("exe", "hc1", ProcessPriorityClass.Normal), Times.Once);
-        _processUtilities.Verify(x => x.LaunchManagedProcess("exe", "hc2", ProcessPriorityClass.Normal), Times.Once);
+        _processUtilities.Verify(
+            x => x.LaunchManagedProcess("exe", "hc1", ProcessPriorityClass.Normal, It.IsAny<IReadOnlyDictionary<string, string>>()),
+            Times.Once
+        );
+        _processUtilities.Verify(
+            x => x.LaunchManagedProcess("exe", "hc2", ProcessPriorityClass.Normal, It.IsAny<IReadOnlyDictionary<string, string>>()),
+            Times.Once
+        );
 
-        serverAlive = false;
+        live.Exit(10);
         await released.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
-        _processUtilities.Verify(x => x.FindProcessById(11), Times.Exactly(2));
-        _processUtilities.Verify(x => x.FindProcessById(12), Times.Exactly(2));
-        _processUtilities.Verify(x => x.FindProcessById(10), Times.Once);
+        _processUtilities.Verify(x => x.FindProcessById(11), Times.Once);
+        _processUtilities.Verify(x => x.FindProcessById(12), Times.Once);
+        _processUtilities.Verify(x => x.FindProcessById(10), Times.Never);
     }
 
     [Theory]

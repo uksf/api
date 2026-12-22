@@ -28,10 +28,13 @@ public static class ApiIntegrationDiscordExtensions
 
         private IServiceCollection AddServices()
         {
-            return services.AddSingleton<IDiscordActivationService, DiscordActivationService>()
+            return services.AddSingleton(TimeProvider.System)
+                           .AddSingleton<IDiscordActivationService, DiscordActivationService>()
                            .AddSingleton<IDiscordClientService, DiscordClientService>()
                            .AddSingleton<IDiscordTextService, DiscordTextService>()
-                           .AddSingleton<IDiscordChannelContentService, DiscordChannelContentService>();
+                           .AddSingleton<IDiscordChannelContentService, DiscordChannelContentService>()
+                           .AddSingleton<IDiscordGuildPresenceSource, DiscordGuildPresenceSource>()
+                           .AddSingleton<IDiscordOnlineCountService, DiscordOnlineCountService>();
         }
 
         private IServiceCollection AddDiscord()
@@ -40,7 +43,7 @@ public static class ApiIntegrationDiscordExtensions
             {
                 AlwaysDownloadUsers = true,
                 MessageCacheSize = 1000,
-                GatewayIntents = GatewayIntents.All & ~(GatewayIntents.GuildInvites | GatewayIntents.GuildScheduledEvents | GatewayIntents.GuildPresences),
+                GatewayIntents = GatewayIntents.All & ~(GatewayIntents.GuildInvites | GatewayIntents.GuildScheduledEvents),
                 LogLevel = LogSeverity.Warning,
                 LogGatewayIntentWarnings = false
             };

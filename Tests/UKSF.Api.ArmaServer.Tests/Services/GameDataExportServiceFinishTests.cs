@@ -19,8 +19,6 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public partial class GameDataExportServiceTests
 {
-    // ─── New multi-file FinishAsync tests (Phase 4 plan) ──────────────────────
-
     [Fact]
     public async Task FinishAsync_All_Three_Files_Present_Stores_All_With_Status_Success()
     {
@@ -42,8 +40,7 @@ public partial class GameDataExportServiceTests
             CbaSettingsReferenceGlob: "cba_settings_reference_*_uksf-5-23-9.json"
         );
 
-        _processUtilities.Setup(x => x.IsProcessAlive(999)).Returns(false);
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(launch);
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(launch);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 10, timeoutSeconds: 5);
         sut.Trigger("5.23.9");
@@ -104,8 +101,7 @@ public partial class GameDataExportServiceTests
             "cba_settings_reference_*_uksf-5-23-9.json"
         );
 
-        _processUtilities.Setup(x => x.IsProcessAlive(999)).Returns(false);
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(launch);
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(launch);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 10, timeoutSeconds: 5);
         sut.Trigger("5.23.9");
@@ -163,8 +159,7 @@ public partial class GameDataExportServiceTests
             "cba_settings_reference_*_uksf-5-23-9.json"
         );
 
-        _processUtilities.Setup(x => x.IsProcessAlive(999)).Returns(false);
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(launch);
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(launch);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 10, timeoutSeconds: 5);
         sut.Trigger("5.23.9");
@@ -220,8 +215,7 @@ public partial class GameDataExportServiceTests
             "cba_settings_reference_*_uksf-5-23-9.json"
         );
 
-        _processUtilities.Setup(x => x.IsProcessAlive(999)).Returns(false);
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(launch);
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(launch);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 10, timeoutSeconds: 5);
         sut.Trigger("5.23.9");

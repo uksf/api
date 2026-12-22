@@ -40,7 +40,7 @@ public sealed class PboToolsTests : IDisposable
         );
         var pboPath = Path.Combine(_tempDir, "op.VR.pbo");
 
-        await _pboTools.MakePbo(source, pboPath, _tempDir);
+        await _pboTools.MakePbo(source, pboPath);
         await _pboTools.ExtractPbo(pboPath, Path.Combine(_tempDir, "out"));
 
         ReadTree(Path.Combine(_tempDir, "out", "op.VR"))
@@ -62,11 +62,17 @@ public sealed class PboToolsTests : IDisposable
     {
         var sqf = string.Concat(Enumerable.Range(0, 400).Select(i => $"_unit{i} setPos [{i}, 0, 0];\n"));
         var source = CreateMission(
-            new Dictionary<string, string> { ["init.sqf"] = sqf, ["mission.sqm"] = sqf, ["tiny.sqf"] = "x", ["pic.paa"] = new string('a', 500) }
+            new Dictionary<string, string>
+            {
+                ["init.sqf"] = sqf,
+                ["mission.sqm"] = sqf,
+                ["tiny.sqf"] = "x",
+                ["pic.paa"] = new string('a', 500)
+            }
         );
         var pboPath = Path.Combine(_tempDir, "op.VR.pbo");
 
-        await _pboTools.MakePbo(source, pboPath, _tempDir);
+        await _pboTools.MakePbo(source, pboPath);
         await _pboTools.ExtractPbo(pboPath, Path.Combine(_tempDir, "out"));
 
         var header = Encoding.ASCII.GetString(File.ReadAllBytes(pboPath));
@@ -84,7 +90,7 @@ public sealed class PboToolsTests : IDisposable
         var source = CreateMission(new Dictionary<string, string> { ["mission.sqm"] = "version = 54;\n" });
         var pboPath = Path.Combine(_tempDir, "op.VR.pbo");
 
-        await _pboTools.MakePbo(source, pboPath, _tempDir);
+        await _pboTools.MakePbo(source, pboPath);
 
         var bytes = File.ReadAllBytes(pboPath);
         bytes[^21].Should().Be(0);
@@ -222,7 +228,7 @@ public sealed class PboToolsTests : IDisposable
         File.SetLastWriteTimeUtc(Path.Combine(source, "mission.sqm"), DateTime.UnixEpoch.AddSeconds(timestamp));
         var pboPath = Path.Combine(_tempDir, "op.VR.pbo");
 
-        await _pboTools.MakePbo(source, pboPath, _tempDir);
+        await _pboTools.MakePbo(source, pboPath);
 
         var bytes = File.ReadAllBytes(pboPath);
         var fields = Enumerable.Range(0, 5).Select(i => BitConverter.ToUInt32(bytes, "mission.sqm\0".Length + i * 4));

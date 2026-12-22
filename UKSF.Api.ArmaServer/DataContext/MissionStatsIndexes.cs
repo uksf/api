@@ -20,6 +20,8 @@ public class MissionStatsIndexes(IMongoDatabase database, IUksfLogger logger) : 
                 unique: true
             );
 
+            await CreateIndex<PlayerMissionStats>("playerMissionStats", Builders<PlayerMissionStats>.IndexKeys.Ascending(x => x.PlayerUid), "ix_playerUid");
+
             await CreateIndex<MissionStats>("missionStats", Builders<MissionStats>.IndexKeys.Ascending(x => x.MissionSessionId), "ix_sessionId", unique: true);
 
             await CreateIndex<MissionStatsEventsSampler>(

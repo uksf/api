@@ -9,13 +9,20 @@ public class DevRunLauncher(ISyntheticServerLauncher syntheticLauncher, IVariabl
 {
     private const int GamePort = 3304;
     private const int ApiPort = SyntheticApiPorts.DevRun;
+    internal static string SlotServerId => "dev-" + GamePort;
     public const string MissionRunningLogLine = "uksf_dev: mission running, launching headless clients";
 
-    public SyntheticLaunchResult Launch(string runId, string sqf, IReadOnlyList<string> mods, string worldName = null, int headlessClients = 0)
+    public SyntheticLaunchResult Launch(
+        string runId,
+        string sqf,
+        IReadOnlyList<string> mods,
+        string worldName = null,
+        int headlessClients = 0,
+        string unit = null
+    )
     {
         var serverRoot = variablesService.GetVariable("SERVER_PATH_DEV").AsString();
-        var shortId = runId.Length >= 8 ? runId[..8] : runId;
-        var profileName = $"DevRun_{shortId}";
+        var profileName = ProfileName(runId);
         var effectiveWorld = string.IsNullOrWhiteSpace(worldName) ? "VR" : worldName;
         var missionName = $"{profileName}.{effectiveWorld}";
 
@@ -48,11 +55,17 @@ public class DevRunLauncher(ISyntheticServerLauncher syntheticLauncher, IVariabl
             DescriptionExt: DescriptionExt,
             FunctionFiles: new Dictionary<string, string> { ["fn_runUserSqf.sqf"] = BuildWrapperSqf(runId, sqf, headlessClients) },
             MissionFiles: missionFiles,
-            HeadlessClients: headlessClients
+            HeadlessClients: headlessClients,
+            TelemetryServerId: SlotServerId,
+            Unit: unit
         );
 
         return syntheticLauncher.Launch(spec);
     }
+
+    private const string ProfilePrefix = "DevRun_";
+
+    public static string ProfileName(string runId) => ProfilePrefix + (runId.Length >= 8 ? runId[..8] : runId);
 
     public IReadOnlyList<string> CleanUpPreviousRuns() =>
         DevRunArtifacts.CleanUp(

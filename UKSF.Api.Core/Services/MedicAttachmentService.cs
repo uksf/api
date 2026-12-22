@@ -29,11 +29,12 @@ public class MedicAttachmentService(
 
         var troop = unitsContext.GetSingle(account.AttachedTroop);
         var troopName = troop?.Name ?? "their troop";
+        var actor = displayNameService.GetDisplayName(account);
         await accountContext.Update(accountId, x => x.AttachedTroop, null);
-        logger.LogAudit($"Medic attachment for {displayNameService.GetDisplayName(account)} to {troopName} removed ({trigger})");
+        logger.LogAudit($"Medic attachment for {actor} to {troopName} removed ({trigger})");
 
-        Notify(account.Id, $"Your medic attachment to {troopName} was removed ({trigger})");
-        NotifyCommanders(account, troop, $"{displayNameService.GetDisplayName(account)}'s medic attachment to {troopName} was removed ({trigger})");
+        Notify(account.Id, $"Your medic attachment to {troopName} was removed ({trigger})", troopName, trigger);
+        NotifyCommanders(account, troop, $"{actor}'s medic attachment to {troopName} was removed ({trigger})", actor, troopName, trigger);
         return true;
     }
 
@@ -56,18 +57,35 @@ public class MedicAttachmentService(
         return reviewers;
     }
 
-    private void NotifyCommanders(DomainAccount account, DomainUnit troop, string message)
+    private void NotifyCommanders(DomainAccount account, DomainUnit troop, string message, string actor, string troopName, string trigger)
     {
         var sfmUnit = unitsContext.GetSingle(x => x.Name == account.UnitAssignment);
         foreach (var commanderId in new[] { sfmUnit?.ChainOfCommand?.First, troop?.ChainOfCommand?.First }
-                     .Where(x => !string.IsNullOrEmpty(x) && x != account.Id).Distinct())
+                                    .Where(x => !string.IsNullOrEmpty(x) && x != account.Id)
+                                    .Distinct())
         {
-            Notify(commanderId, message);
+            Notify(commanderId, message, troopName, trigger, actor);
         }
     }
 
-    private void Notify(string owner, string message)
+    private void Notify(string owner, string message, string troop, string trigger, string actor = null)
     {
-        notificationsService.Add(new DomainNotification { Owner = owner, Icon = Icons.MedicAttachment, Message = message, Link = "/units" });
+        notificationsService.Add(
+            new DomainNotification
+            {
+                Owner = owner,
+                Icon = Icons.MedicAttachment,
+                Message = message,
+                Link = "/units",
+                Kind = NotificationKind.MedicAttachment,
+                Actor = actor,
+                Change = new NotificationChange
+                {
+                    Troop = troop,
+                    MedicAction = NotificationChange.Removed,
+                    Trigger = trigger
+                }
+            }
+        );
     }
 }

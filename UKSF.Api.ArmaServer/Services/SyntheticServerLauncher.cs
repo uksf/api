@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.IO;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
@@ -16,19 +15,22 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
     private readonly Func<string> _missionsRoot;
     private readonly Func<string> _apiUrl;
     private readonly Action<string> _warn;
+    private readonly Func<string, string, Telemetry.TelemetryLaunch> _begin;
 
     public SyntheticServerLauncher(
         IProcessUtilities processUtilities,
         IVariablesService variablesService,
         IGameServerHelpers gameServerHelpers,
-        IUksfLogger logger
+        IUksfLogger logger,
+        Telemetry.TelemetryService telemetry
     ) : this(
         processUtilities,
         () => variablesService.GetVariable("SERVER_PATH_PROFILES").AsString(),
         () => variablesService.GetVariable("SERVER_PATH_CONFIGS").AsString(),
         () => variablesService.GetVariable("MISSIONS_PATH").AsString(),
         () => gameServerHelpers.ApiUrl,
-        logger.LogWarning
+        logger.LogWarning,
+        telemetry.Begin
     ) { }
 
     internal SyntheticServerLauncher(
@@ -36,8 +38,17 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         string profilesRoot,
         string configsRoot,
         string missionsRoot,
-        string apiUrl = "http://localhost:5500"
-    ) : this(processUtilities, () => profilesRoot, () => configsRoot, () => missionsRoot, () => apiUrl, null) { }
+        string apiUrl = "http://localhost:5500",
+        Func<string, string, Telemetry.TelemetryLaunch> begin = null
+    ) : this(
+        processUtilities,
+        () => profilesRoot,
+        () => configsRoot,
+        () => missionsRoot,
+        () => apiUrl,
+        null,
+        begin ?? ((serverId, _) => Telemetry.TelemetryLaunch.Without(serverId))
+    ) { }
 
     private SyntheticServerLauncher(
         IProcessUtilities processUtilities,
@@ -45,7 +56,8 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         Func<string> configsRoot,
         Func<string> missionsRoot,
         Func<string> apiUrl,
-        Action<string> warn
+        Action<string> warn,
+        Func<string, string, Telemetry.TelemetryLaunch> begin
     )
     {
         _processUtilities = processUtilities;
@@ -54,6 +66,7 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
         _missionsRoot = missionsRoot;
         _apiUrl = apiUrl;
         _warn = warn;
+        _begin = begin;
     }
 
     public SyntheticLaunchResult Launch(SyntheticLaunchSpec spec)
@@ -96,15 +109,18 @@ public class SyntheticServerLauncher : ISyntheticServerLauncher
                    $" -apiUrl=\"{_apiUrl()}\"" +
                    " -bandwidthAlg=2 -hugepages -filePatching -limitFPS=200";
 
-        var pid = _processUtilities.LaunchManagedProcess(spec.ServerExecutablePath, args, ProcessPriorityClass.Normal);
+        var serverId = string.IsNullOrWhiteSpace(spec.TelemetryServerId) ? spec.ProfileName : spec.TelemetryServerId;
+        var telemetry = _begin(serverId, spec.ServerExecutablePath);
+        var server = telemetry.Start(_processUtilities, spec.ServerExecutablePath, args, ProcessPriorityClass.Normal, "dedi", spec.Unit);
         var headlessClients = Enumerable.Range(1, spec.HeadlessClients)
                                         .Select(index => new ProcessLaunch(
                                                     spec.ServerExecutablePath,
-                                                    HeadlessClientArguments(spec, profilePath, modList, index)
+                                                    HeadlessClientArguments(spec, profilePath, modList, index),
+                                                    $"hc-{index - 1}"
                                                 )
                                         )
                                         .ToList();
-        return new SyntheticLaunchResult(pid, profilePath, missionPath, headlessClients);
+        return new SyntheticLaunchResult(server, profilePath, missionPath, telemetry, headlessClients);
     }
 
     private string HeadlessClientArguments(SyntheticLaunchSpec spec, string profilePath, string modList, int index) =>

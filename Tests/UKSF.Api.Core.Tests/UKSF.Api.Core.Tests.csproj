@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net10.0</TargetFramework>
+        <TargetFramework>net11.0</TargetFramework>
         <IsPackable>false</IsPackable>
     </PropertyGroup>
 
@@ -20,7 +20,6 @@
 
     <ItemGroup>
         <ProjectReference Include="..\..\UKSF.Api.Core\UKSF.Api.Core.csproj"/>
-        <ProjectReference Include="..\..\UKSF.Api.Launcher\UKSF.Api.Launcher.csproj"/>
         <ProjectReference Include="..\UKSF.Api.Tests.Common\UKSF.Api.Tests.Common.csproj"/>
     </ItemGroup>
 

@@ -97,6 +97,14 @@ public class BuildStepSourcesTests : IDisposable
         build.EnvironmentVariables.Should().Contain("ace_commit", Head).And.Contain("acre_commit", Head).And.Contain("uksf_air_commit", Head);
     }
 
+    [Fact]
+    public async Task Process_Should_Fail_When_TheEnvironmentWriteFails()
+    {
+        var act = () => RunStep(_ => Task.FromException(new InvalidOperationException("environment write rejected")));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("environment write rejected");
+    }
+
     private const string Head = "0123456789abcdef";
 
     private void WriteMarker(string mod, string commit)
@@ -111,7 +119,7 @@ public class BuildStepSourcesTests : IDisposable
         _mockVariablesService.Setup(x => x.GetVariable(key)).Returns(new DomainVariableItem { Key = key, Item = value });
     }
 
-    private async Task<DomainModpackBuild> RunStep()
+    private async Task<DomainModpackBuild> RunStep(Func<MongoDB.Driver.UpdateDefinition<DomainModpackBuild>, Task> buildUpdated = null)
     {
         var step = new BuildStepSources();
         var serviceProvider = new ServiceCollection().AddSingleton(_mockVariablesService.Object)
@@ -132,7 +140,7 @@ public class BuildStepSourcesTests : IDisposable
             _mockLogger.Object,
             build,
             new ModpackBuildStep(BuildStepSources.Name) { Logs = [] },
-            _ => Task.CompletedTask,
+            buildUpdated ?? (_ => Task.CompletedTask),
             () => Task.CompletedTask,
             _cancellationTokenSource
         );

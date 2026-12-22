@@ -12,7 +12,7 @@ public interface IMissionStatsService
     Task<MissionSession> GetSessionAsync(string sessionId);
     Task UpdatePlayerStatsAsync(string sessionId, string playerUid, PlayerMissionStats updates);
     Task UpdateMissionStatsAsync(string sessionId, MissionStats updates);
-    Task HandleMissionStartedAsync(string sessionId, string mission, string map, DateTime timestamp);
+    Task HandleMissionStartedAsync(string sessionId, string mission, string map, string server, DateTime timestamp);
     Task HandleMissionEndedAsync(string sessionId, double durationSeconds, DateTime timestamp);
     Task HandlePlayerConnectedAsync(string sessionId, string uid, string name, DateTime timestamp);
     Task HandlePlayerDisconnectedAsync(string sessionId, string uid, DateTime timestamp);
@@ -199,10 +199,10 @@ public partial class MissionStatsService(
         await missionStatsContext.Upsert(x => x.MissionSessionId == sessionId, update);
     }
 
-    public async Task HandleMissionStartedAsync(string sessionId, string mission, string map, DateTime timestamp)
+    public async Task HandleMissionStartedAsync(string sessionId, string mission, string map, string server, DateTime timestamp)
     {
         var session = await GetOrCreateSessionAsync(sessionId, mission, map, timestamp);
-        var update = Builders<MissionSession>.Update.Set(x => x.MissionStarted, timestamp);
+        var update = Builders<MissionSession>.Update.Set(x => x.MissionStarted, timestamp).Set(x => x.Server, server);
         await sessionsContext.Update(session.Id, update);
     }
 

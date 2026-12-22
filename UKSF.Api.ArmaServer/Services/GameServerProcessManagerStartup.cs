@@ -6,7 +6,7 @@ public class GameServerProcessManagerStartup(IGameServersContext gameServersCont
 {
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (gameServersContext.Get().Any(s => s.ProcessId is not null))
+        if (gameServersContext.Get().Any(GameServerProcessManager.Tracked))
         {
             processManager.EnsureMonitorRunning();
         }

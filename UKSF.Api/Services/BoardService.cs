@@ -30,26 +30,20 @@ public interface IBoardService
     Task<string> EnsureCommentThread(string boardId, string cardId);
 }
 
-public class BoardService(
+public partial class BoardService(
     IBoardContext boardContext,
     IHttpContextService httpContextService,
     IUnitsService unitsService,
     IUnitsContext unitsContext,
     IDisplayNameService displayNameService,
     ICommentThreadContext commentThreadContext,
-    IAccountContext accountContext
+    IAccountContext accountContext,
+    BoardAccess boardAccess
 ) : IBoardService
 {
     public IEnumerable<DomainBoard> GetAccessibleBoards()
     {
-        var boards = boardContext.Get().Where(b => !b.IsDeleted);
-
-        if (httpContextService.UserHasPermission(Permissions.Admin))
-        {
-            return boards;
-        }
-
-        return boards.Where(HasAccess);
+        return boardContext.Get().Where(board => !board.IsDeleted && HasAccess(board));
     }
 
     public DomainBoard GetBoard(string boardId)
@@ -57,25 +51,7 @@ public class BoardService(
         return boardContext.GetSingle(boardId);
     }
 
-    public bool HasAccess(DomainBoard board)
-    {
-        if (httpContextService.UserHasPermission(Permissions.Admin))
-        {
-            return true;
-        }
-
-        var userId = httpContextService.GetUserId();
-
-        if (board.Permissions.Members.Contains(userId))
-        {
-            return true;
-        }
-
-        return board.Permissions.Units.Any(unitId => board.Permissions.ExpandToSubUnits
-                                               ? unitsService.AnyChildHasMember(unitId, userId)
-                                               : unitsService.HasMember(unitId, userId)
-        );
-    }
+    public bool HasAccess(DomainBoard board) => boardAccess.CanRead(board, httpContextService.GetUserId());
 
     public List<BasicAccount> ResolveAccessMembers(BoardPermissions permissions)
     {
@@ -138,126 +114,24 @@ public class BoardService(
         await boardContext.Replace(board);
     }
 
-    public async Task<BoardCard> CreateCard(string boardId, string title)
+    public Task<BoardCard> CreateCard(string boardId, string title)
     {
-        var board = boardContext.GetSingle(boardId);
-        var todoColumn = board.Columns.First(c => c.Key == BoardColumnKey.Todo);
-        var userId = httpContextService.GetUserId();
-
-        var card = new BoardCard
-        {
-            Title = title,
-            CreatedBy = userId,
-            CreatedAt = DateTime.UtcNow,
-            Order = todoColumn.Cards.Count,
-            Activity =
-            [
-                new BoardCardActivity
-                {
-                    UserId = userId,
-                    Timestamp = DateTime.UtcNow,
-                    Description = "created this card"
-                }
-            ]
-        };
-
-        todoColumn.Cards.Add(card);
-        await boardContext.Replace(board);
-        return card;
+        return BoardCardOperations.CreateCard(boardContext, boardId, title, httpContextService.GetUserId());
     }
 
-    public async Task UpdateCard(string boardId, string cardId, string title, string detail, List<string> labels, string assigneeId)
+    public Task UpdateCard(string boardId, string cardId, string title, string detail, List<string> labels, string assigneeId)
     {
-        var board = boardContext.GetSingle(boardId);
-        var (card, _) = FindCard(board, cardId);
-        var userId = httpContextService.GetUserId();
-
-        if (card.Title != title)
-        {
-            card.Activity.Add(
-                new BoardCardActivity
-                {
-                    UserId = userId,
-                    Timestamp = DateTime.UtcNow,
-                    Description = $"changed title to \"{title}\""
-                }
-            );
-        }
-
-        if (card.AssigneeId != assigneeId)
-        {
-            card.Activity.Add(
-                new BoardCardActivity
-                {
-                    UserId = userId,
-                    Timestamp = DateTime.UtcNow,
-                    Description = "changed assignee"
-                }
-            );
-        }
-
-        card.Title = title;
-        card.Detail = detail;
-        card.Labels = labels ?? [];
-        card.AssigneeId = assigneeId;
-
-        foreach (var label in card.Labels.Where(l => !board.Labels.Contains(l)))
-        {
-            board.Labels.Add(label);
-        }
-
-        await boardContext.Replace(board);
+        return BoardCardOperations.UpdateCard(boardContext, boardId, cardId, title, detail, labels, assigneeId, httpContextService.GetUserId());
     }
 
-    public async Task DeleteCard(string boardId, string cardId)
-    {
-        var board = boardContext.GetSingle(boardId);
-        var (card, column) = FindCard(board, cardId);
-
-        column.Cards.Remove(card);
-        RecalculateOrder(column.Cards);
-
-        await boardContext.Replace(board);
-    }
-
-    public async Task<(BoardCard Card, BoardColumnKey FromColumn, List<BoardCard> TargetColumnCards)> MoveCard(
+    public Task<(BoardCard Card, BoardColumnKey FromColumn, List<BoardCard> TargetColumnCards)> MoveCard(
         string boardId,
         string cardId,
         BoardColumnKey targetColumn,
         int targetIndex
     )
     {
-        var board = boardContext.GetSingle(boardId);
-        var (card, sourceColumn) = FindCard(board, cardId);
-        var fromColumnKey = sourceColumn.Key;
-        var userId = httpContextService.GetUserId();
-
-        sourceColumn.Cards.Remove(card);
-        RecalculateOrder(sourceColumn.Cards);
-
-        var destColumn = board.Columns.First(c => c.Key == targetColumn);
-        var insertIndex = Math.Min(targetIndex, destColumn.Cards.Count);
-        destColumn.Cards.Insert(insertIndex, card);
-        RecalculateOrder(destColumn.Cards);
-
-        if (targetColumn == BoardColumnKey.InProgress && fromColumnKey is BoardColumnKey.Todo or BoardColumnKey.Blocked)
-        {
-            card.AssigneeId ??= userId;
-        }
-
-        card.ClosedAt = targetColumn == BoardColumnKey.Done ? DateTime.UtcNow : null;
-
-        card.Activity.Add(
-            new BoardCardActivity
-            {
-                UserId = userId,
-                Timestamp = DateTime.UtcNow,
-                Description = $"moved to {targetColumn}"
-            }
-        );
-
-        await boardContext.Replace(board);
-        return (card, fromColumnKey, destColumn.Cards);
+        return BoardCardOperations.MoveCard(boardContext, boardId, cardId, targetColumn, targetIndex, httpContextService.GetUserId());
     }
 
     public List<BoardCard> GetDoneCards(string boardId, int skip, int take)
@@ -266,31 +140,6 @@ public class BoardService(
         var doneColumn = board.Columns.First(c => c.Key == BoardColumnKey.Done);
 
         return doneColumn.Cards.OrderByDescending(c => c.ClosedAt).Skip(skip).Take(take).ToList();
-    }
-
-    public async Task<string> EnsureCommentThread(string boardId, string cardId)
-    {
-        var board = boardContext.GetSingle(boardId);
-        var (card, _) = FindCard(board, cardId);
-
-        if (!string.IsNullOrEmpty(card.CommentThreadId))
-        {
-            return card.CommentThreadId;
-        }
-
-        var thread = new DomainCommentThread
-        {
-            Authors = [],
-            Comments = [],
-            Mode = ThreadMode.All
-        };
-
-        await commentThreadContext.Add(thread);
-
-        card.CommentThreadId = thread.Id;
-        await boardContext.Replace(board);
-
-        return thread.Id;
     }
 
     private static (BoardCard Card, BoardColumn Column) FindCard(DomainBoard board, string cardId)

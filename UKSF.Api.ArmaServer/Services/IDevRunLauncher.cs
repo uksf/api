@@ -6,5 +6,5 @@ public interface IDevRunLauncher
 {
     IReadOnlyList<string> CleanUpPreviousRuns();
 
-    SyntheticLaunchResult Launch(string runId, string sqf, IReadOnlyList<string> mods, string worldName = null, int headlessClients = 0);
+    SyntheticLaunchResult Launch(string runId, string sqf, IReadOnlyList<string> mods, string worldName = null, int headlessClients = 0, string unit = null);
 }

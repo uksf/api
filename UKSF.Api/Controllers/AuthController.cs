@@ -79,4 +79,11 @@ public class AuthController(
     {
         return loginService.LoginForImpersonate(accountId);
     }
+
+    [HttpPost("impersonate/stop")]
+    [Authorize]
+    public TokenResponse StopImpersonation()
+    {
+        return loginService.LoginForImpersonationStop();
+    }
 }

@@ -83,9 +83,8 @@ public class PerformanceService(IMissionSessionsContext sessionsContext, IPlayer
         var update = Builders<MissionSession>.Update;
         var reported = players.Select(p => p.Uid).ToHashSet();
         var gapExtensions = new List<UpdateDefinition<MissionSession>>();
-        for (var i = 0; i < session.PlayerPerformance.Count; i++)
+        foreach (var (existing, i) in session.PlayerPerformance.Select((row, index) => (row, index)))
         {
-            var existing = session.PlayerPerformance[i];
             if (string.IsNullOrEmpty(existing.Uid)) continue;
             if (reported.Contains(existing.Uid)) continue;
 

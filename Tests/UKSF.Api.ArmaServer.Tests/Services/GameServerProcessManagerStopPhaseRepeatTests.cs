@@ -21,6 +21,7 @@ public class GameServerProcessManagerStopPhaseRepeatTests : GameServerProcessMan
         {
             Id = "s1",
             ApiPort = 2303,
+            ProcessId = 1,
             Status = new GameServerStatus
             {
                 StopPhase = phase,

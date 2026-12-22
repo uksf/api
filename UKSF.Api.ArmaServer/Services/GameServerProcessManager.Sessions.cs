@@ -36,12 +36,7 @@ public partial class GameServerProcessManager
                 }
 
                 gameServer.Status.CurrentMissionSessionId = next;
-                if (StatusCache.TryGetValue(gameServer.Id, out var cached))
-                {
-                    cached.CurrentMissionSessionId = next;
-                }
-
-                await gameServersContext.Replace(gameServer);
+                await gameServersContext.Update(gameServer.Id, GameServerUpdates.MissionSession(next));
             }
         );
         if (!handled)

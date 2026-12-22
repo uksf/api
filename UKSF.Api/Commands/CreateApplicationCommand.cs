@@ -84,17 +84,27 @@ public class CreateApplicationCommand(
             reason: "you were entered into the recruitment process"
         );
 
+        if (notification is not null)
+        {
+            notification.Kind = NotificationKind.Recruitment;
+        }
+
         notificationsService.Add(notification);
+        var subject = $"{account.Firstname} {account.Lastname}";
         notificationsService.Add(
             new DomainNotification
             {
                 Owner = application.Recruiter,
                 Icon = Icons.Application,
-                Message = $"You have been assigned {account.Firstname} {account.Lastname}'s application",
-                Link = $"/recruitment/{account.Id}"
+                Message = $"You have been assigned {subject}'s application",
+                Link = $"/recruitment/{account.Id}",
+                Kind = NotificationKind.Application,
+                Detail = "assigned",
+                Subject = subject
             }
         );
 
+        var recruiter = displayNameService.GetDisplayName(account.Application.Recruiter);
         foreach (var id in recruitmentService.GetRecruiterLeadAccountIds().Where(x => account.Application.Recruiter != x))
         {
             notificationsService.Add(
@@ -102,9 +112,12 @@ public class CreateApplicationCommand(
                 {
                     Owner = id,
                     Icon = Icons.Application,
-                    Message =
-                        $"{displayNameService.GetDisplayName(account.Application.Recruiter)} has been assigned {account.Firstname} {account.Lastname}'s application",
-                    Link = $"/recruitment/{account.Id}"
+                    Message = $"{recruiter} has been assigned {subject}'s application",
+                    Link = $"/recruitment/{account.Id}",
+                    Kind = NotificationKind.Application,
+                    Detail = "assignedOther",
+                    Actor = recruiter,
+                    Subject = subject
                 }
             );
         }

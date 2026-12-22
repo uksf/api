@@ -1,3 +1,4 @@
+using System;
 using System.IO;
 using FluentAssertions;
 using Moq;
@@ -5,12 +6,14 @@ using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.Services;
 
-public class DevRunLauncherTests
+public sealed class DevRunLauncherTests : IDisposable
 {
+    private readonly TempDirectory _temp = new("uksf-devrun-launcher");
     private readonly Mock<ISyntheticServerLauncher> _mockSyntheticLauncher = new();
     private readonly Mock<IVariablesService> _mockVariables = new();
 
@@ -20,8 +23,10 @@ public class DevRunLauncherTests
                       .Returns(new DomainVariableItem { Key = "SERVER_PATH_RELEASE", Item = @"C:/release/server" });
         _mockVariables.Setup(x => x.GetVariable("SERVER_PATH_DEV")).Returns(new DomainVariableItem { Key = "SERVER_PATH_DEV", Item = @"C:/dev/server" });
         _mockVariables.Setup(x => x.GetVariable("MODPACK_REPO_PATH"))
-                      .Returns(new DomainVariableItem { Key = "MODPACK_REPO_PATH", Item = Path.Combine(Path.GetTempPath(), "uksf-devrun-tests-modpack") });
+                      .Returns(new DomainVariableItem { Key = "MODPACK_REPO_PATH", Item = _temp.Combine("modpack") });
     }
+
+    public void Dispose() => _temp.Dispose();
 
     private DevRunLauncher CreateSut() => new(_mockSyntheticLauncher.Object, _mockVariables.Object);
 
@@ -31,9 +36,9 @@ public class DevRunLauncherTests
         SyntheticLaunchSpec captured = null;
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => captured = s)
-                              .Returns(new SyntheticLaunchResult(9001, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(9001), "p", "m"));
 
-        var modPath = Path.Combine(Path.GetTempPath(), "@cba_a3");
+        var modPath = _temp.Combine("@cba_a3");
         Directory.CreateDirectory(modPath);
         var result = CreateSut().Launch("8c1f9d22-1234", "diag_log \"hello\";", new[] { modPath });
 

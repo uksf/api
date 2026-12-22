@@ -19,8 +19,6 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 
 public partial class GameDataExportServiceTests
 {
-    // ─── Watcher state machine tests ──────────────────────────────────────────
-
     [Fact]
     public async Task Trigger_WhenFileAppearsAndProcessExits_PersistsSuccessAndCopiesFile()
     {
@@ -34,23 +32,17 @@ public partial class GameDataExportServiceTests
         var cbaSettingsFile = Path.Combine(outDir, "cba_settings_2.20_uksf-5-23-9.sqf");
         var cbaReferenceFile = Path.Combine(outDir, "cba_settings_reference_2.20_uksf-5-23-9.json");
 
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
         var processAlive = true;
-        _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(() => processAlive);
-
-        _ = Task.Run(async () =>
-            {
-                await Task.Delay(200);
-                await File.WriteAllTextAsync(configFile, CompleteConfig(2048));
-                await File.WriteAllTextAsync(cbaSettingsFile, "force CBA_test = 1;\n");
-                await File.WriteAllTextAsync(cbaReferenceFile, """{"settings":[1,2,3]}""");
-                processAlive = false;
-            }
-        );
+        Alive(4242, () => processAlive);
 
         var sut = CreateFastSut();
         sut.Trigger("5.23.9");
+        await File.WriteAllTextAsync(configFile, CompleteConfig(2048));
+        await File.WriteAllTextAsync(cbaSettingsFile, "force CBA_test = 1;\n");
+        await File.WriteAllTextAsync(cbaReferenceFile, """{"settings":[1,2,3]}""");
+        processAlive = false;
 
         var persisted = await WaitForPersistedRecord();
 
@@ -97,9 +89,7 @@ public partial class GameDataExportServiceTests
         SetupVariable("SERVER_PATH_CONFIG_EXPORT", NewTempDir());
         SetupVariable("SERVER_PATH_SETTINGS_EXPORT", NewTempDir());
 
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
-
-        _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(false);
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
         var sut = CreateFastSut();
         sut.Trigger("5.23.9");
@@ -136,21 +126,15 @@ public partial class GameDataExportServiceTests
 
         var outFile = Path.Combine(outDir, "config_2.20_uksf-5-23-9.cpp");
 
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
         var processAlive = true;
-        _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(() => processAlive);
-
-        _ = Task.Run(async () =>
-            {
-                await Task.Delay(200);
-                await File.WriteAllTextAsync(outFile, largeButUnclosed ? TruncatedConfig(4096) : "tiny");
-                processAlive = false;
-            }
-        );
+        Alive(4242, () => processAlive);
 
         var sut = CreateFastSut();
         sut.Trigger("5.23.9");
+        await File.WriteAllTextAsync(outFile, largeButUnclosed ? TruncatedConfig(4096) : "tiny");
+        processAlive = false;
 
         var persisted = await WaitForPersistedRecord();
 
@@ -192,10 +176,11 @@ public partial class GameDataExportServiceTests
         SetupVariable("SERVER_PATH_CONFIG_EXPORT", NewTempDir());
         SetupVariable("SERVER_PATH_SETTINGS_EXPORT", NewTempDir());
 
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
 
-        _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(true);
-        _processUtilities.Setup(x => x.FindProcessById(4242)).Returns((System.Diagnostics.Process)null);
+        var signalled = false;
+        Alive(4242, () => !signalled);
+        _processUtilities.Setup(x => x.FindProcessById(4242)).Callback(() => signalled = true).Returns((System.Diagnostics.Process)null);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 100, timeoutSeconds: 1);
         sut.Trigger("5.23.9");
@@ -230,9 +215,10 @@ public partial class GameDataExportServiceTests
 
         var outFile = Path.Combine(outDir, "config_2.20_uksf-5-23-9.cpp");
         await File.WriteAllTextAsync(outFile, TruncatedConfig(2048));
-        _launcher.Setup(x => x.Launch("5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
-        _processUtilities.Setup(x => x.IsProcessAlive(4242)).Returns(true);
-        _processUtilities.Setup(x => x.FindProcessById(4242)).Returns((System.Diagnostics.Process)null);
+        _launcher.Setup(x => x.Launch(It.IsAny<string>(), "5.23.9")).Returns(LaunchResult(4242, outDir, "5-23-9"));
+        Alive(4242, () => true);
+        var live = TestProcess.Sight(TestProcess.Launched(4242).Tracked);
+        _processUtilities.Setup(x => x.FindProcessById(4242)).Callback(() => live.Exit(4242)).Returns((System.Diagnostics.Process)null);
 
         var sut = CreateSutWithFastTimeouts(pollMs: 100, timeoutSeconds: 1);
         sut.Trigger("5.23.9");
@@ -242,7 +228,7 @@ public partial class GameDataExportServiceTests
         persisted.Status.Should().Be(GameDataExportStatus.FailedTimeout);
         persisted.HasConfig.Should().BeFalse();
         File.Exists(Path.Combine(tempConfig, "config_5.23.9.cpp")).Should().BeFalse();
-        _processUtilities.Verify(x => x.FindProcessById(4242), Times.Exactly(2));
+        _processUtilities.Verify(x => x.FindProcessById(4242), Times.Once);
 
         try
         {

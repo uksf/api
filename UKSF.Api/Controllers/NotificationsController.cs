@@ -46,7 +46,10 @@ public class NotificationsController(INotificationsService notificationsService,
                 Icon = Icons.Comment,
                 Message =
                     "This comment is a test:\n\"Many things were said that day but none greater than the declaration of autodefenstration\"",
-                Link = $"/recruitment/{httpContextService.GetUserId()}"
+                Link = $"/recruitment/{httpContextService.GetUserId()}",
+                Kind = NotificationKind.Test,
+                Detail = "This comment is a test",
+                Quote = "Many things were said that day but none greater than the declaration of autodefenstration"
             }
         );
     }

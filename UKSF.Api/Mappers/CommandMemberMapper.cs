@@ -18,6 +18,8 @@ public class CommandMemberMapper : ICommandMemberMapper
             Id = commandMemberAccount.Id,
             Firstname = commandMemberAccount.Firstname,
             Lastname = commandMemberAccount.Lastname,
+            Nation = commandMemberAccount.Nation,
+            AttachedTroop = commandMemberAccount.AttachedTroop,
             Qualifications = commandMemberAccount.Qualifications,
             Trainings = commandMemberAccount.Trainings.Select(MapToTraining).ToList(),
             RankObject = MapToRank(commandMemberAccount.Rank),

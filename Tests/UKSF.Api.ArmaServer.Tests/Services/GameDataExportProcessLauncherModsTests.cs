@@ -26,7 +26,7 @@ public class GameDataExportProcessLauncherModsTests : IDisposable
 
         _mockSyntheticLauncher.Setup(x => x.Launch(It.IsAny<SyntheticLaunchSpec>()))
                               .Callback<SyntheticLaunchSpec>(s => _captured = s)
-                              .Returns(new SyntheticLaunchResult(4242, "p", "m"));
+                              .Returns(new SyntheticLaunchResult(TestProcess.Launched(4242), "p", "m"));
     }
 
     public void Dispose()
@@ -112,7 +112,7 @@ public class GameDataExportProcessLauncherModsTests : IDisposable
 
     private void Launch()
     {
-        new GameDataExportProcessLauncher(_mockSyntheticLauncher.Object, _mockVariablesService.Object).Launch("5.23.8");
+        new GameDataExportProcessLauncher(_mockSyntheticLauncher.Object, _mockVariablesService.Object).Launch("8c1f9d22-0000", "5.23.8");
     }
 
     private string CreateModpackRoot(params string[] repoSubdirectories)

@@ -1,9 +1,8 @@
 using Humanizer;
-using UKSF.Api.Core.Extensions;
 
 namespace UKSF.Api.Modpack.BuildProcess.Steps;
 
-public class FileBuildStep : BuildStep
+public partial class FileBuildStep : BuildStep
 {
     private const double FileCopyTaskSizeThreshold = 5_000_000_000;
     private const double FileCopyTaskCountThreshold = 50;
@@ -160,91 +159,6 @@ public class FileBuildStep : BuildStep
                 subDirectory.Delete(false);
             }
         }
-    }
-
-    internal async Task ParallelProcessFiles(IEnumerable<FileInfo> files, int taskLimit, Func<FileInfo, Task> process, Func<string> getLog, string error)
-    {
-        SemaphoreSlim taskLimiter = new(taskLimit);
-        var tasks = files.Select(file =>
-            {
-                return Task.Run(
-                    async () =>
-                    {
-                        CancellationTokenSource.Token.ThrowIfCancellationRequested();
-
-                        try
-                        {
-                            await taskLimiter.WaitAsync(CancellationTokenSource.Token);
-                            CancellationTokenSource.Token.ThrowIfCancellationRequested();
-
-                            await process(file);
-                            StepLogger.LogInline(getLog());
-                        }
-                        catch (OperationCanceledException)
-                        {
-                            throw;
-                        }
-                        catch (Exception exception)
-                        {
-                            throw new Exception($"{error} '{file}'\n{exception.GetCompleteMessage()}", exception);
-                        }
-                        finally
-                        {
-                            taskLimiter.Release();
-                        }
-                    },
-                    CancellationTokenSource.Token
-                );
-            }
-        );
-
-        StepLogger.Log(getLog());
-        await Task.WhenAll(tasks);
-    }
-
-    internal async Task BatchProcessFiles(IEnumerable<FileInfo> files, int batchSize, Func<FileInfo, Task> process, Func<string> getLog, string error)
-    {
-        StepLogger.Log(getLog());
-        var filesList = files.ToList();
-        var fileBatches = new List<List<FileInfo>>();
-        do
-        {
-            fileBatches.Add(filesList.Take(batchSize).ToList());
-            filesList = filesList.Skip(batchSize).ToList();
-        }
-        while (filesList.Any());
-
-        var batchesTasks = fileBatches.Select(batch => batch.Select(async fileInfo =>
-                                                                {
-                                                                    try
-                                                                    {
-                                                                        await process(fileInfo);
-                                                                        StepLogger.LogInline(getLog());
-                                                                    }
-                                                                    catch (OperationCanceledException)
-                                                                    {
-                                                                        throw;
-                                                                    }
-                                                                    catch (Exception exception)
-                                                                    {
-                                                                        CancellationTokenSource.Cancel();
-                                                                        throw new Exception(
-                                                                            $"{error} '{fileInfo}'\n{exception.GetCompleteMessage()}",
-                                                                            exception
-                                                                        );
-                                                                    }
-                                                                }
-                                                            )
-                                                            .ToList()
-        );
-        foreach (var batchTasks in batchesTasks)
-        {
-            await Task.WhenAll(batchTasks);
-            StepLogger.LogInline(getLog());
-            CancellationTokenSource.Token.ThrowIfCancellationRequested();
-        }
-
-        StepLogger.LogInline(getLog());
     }
 
     private void SimpleCopyFiles(FileSystemInfo source, FileSystemInfo target, IEnumerable<FileInfo> files, bool flatten = false)

@@ -55,6 +55,7 @@ public class CampaignOrderingTests
             _operations.Object,
             _campaigns.Object,
             _missionsService.Object,
+            Mock.Of<IMissionAoService>(),
             Mock.Of<IGameServersService>(),
             _http.Object,
             Mock.Of<IUksfLogger>()

@@ -28,7 +28,6 @@ public class GitBuildStepTests
         var mockProcessTracker = new Mock<IBuildProcessTracker>();
         _cancellationTokenSource = new CancellationTokenSource();
 
-        // Setup required variables - create concrete instance instead of mocking
         var updateIntervalVariable = new DomainVariableItem { Item = "1.0" };
         mockVariablesService.Setup(x => x.GetVariable("BUILD_STATE_UPDATE_INTERVAL")).Returns(updateIntervalVariable);
 
@@ -39,12 +38,10 @@ public class GitBuildStepTests
     [Fact]
     public async Task GitBuildStep_Should_CompleteSetup_Successfully()
     {
-        // Arrange
         var gitBuildStep = new GitBuildStep();
         var build = new DomainModpackBuild { EnvironmentVariables = new Dictionary<string, object>() };
         var buildStep = new ModpackBuildStep("Test Step");
 
-        // Act
         gitBuildStep.Init(
             _mockServiceProvider.Object,
             _mockLogger.Object,
@@ -55,11 +52,8 @@ public class GitBuildStepTests
             _cancellationTokenSource
         );
 
-        // The Setup method should complete without throwing
         await gitBuildStep.Setup();
 
-        // Assert
-        // Verify that required services were retrieved during Init
         _mockServiceProvider.Verify(x => x.GetService(typeof(IVariablesService)), Times.Once);
     }
 

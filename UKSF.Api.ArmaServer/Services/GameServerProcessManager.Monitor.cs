@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using UKSF.Api.ArmaServer.Models;
 
 namespace UKSF.Api.ArmaServer.Services;
@@ -26,6 +25,8 @@ public partial class GameServerProcessManager
         }
     }
 
+    internal Task MonitorTask { get; private set; } = Task.CompletedTask;
+
     public void EnsureMonitorRunning()
     {
         lock (_monitorLock)
@@ -34,7 +35,7 @@ public partial class GameServerProcessManager
             _monitorRunning = true;
         }
 
-        _ = Task.Run(MonitorLoop);
+        MonitorTask = Task.Run(MonitorLoop);
     }
 
     private static readonly TimeSpan MonitorRestartDelay = TimeSpan.FromSeconds(2);
@@ -42,40 +43,22 @@ public partial class GameServerProcessManager
 
     private async Task MonitorLoop()
     {
-        var lastInstanceCount = -1;
         try
         {
             while (true)
             {
-                List<DomainGameServer> serversWithProcess;
-                try
+                var tracked = await MonitorTickAsync();
+                if (tracked is null)
                 {
-                    serversWithProcess = gameServersContext.Get().Where(s => s.ProcessId is not null).ToList();
-                }
-                catch (Exception ex)
-                {
-                    logger.LogError("Process monitor failed to read server state, will retry next tick", ex);
                     await Task.Delay(TimeSpan.FromSeconds(5));
                     continue;
                 }
 
-                foreach (var server in serversWithProcess)
-                {
-                    await CheckServer(server);
-                }
-
-                var instanceCount = GetInstanceCount();
-                if (instanceCount != lastInstanceCount)
-                {
-                    await serversHub.Clients.All.ReceiveInstanceCount(instanceCount);
-                    lastInstanceCount = instanceCount;
-                }
-
-                if (serversWithProcess.Count == 0)
+                if (tracked.Count == 0)
                 {
                     lock (_monitorLock)
                     {
-                        if (gameServersContext.Get().All(server => server.ProcessId is null))
+                        if (!MonitorNeeded())
                         {
                             _monitorRunning = false;
                             return;
@@ -85,7 +68,7 @@ public partial class GameServerProcessManager
                     continue;
                 }
 
-                await Task.Delay(CalculateTickInterval(serversWithProcess));
+                await Task.Delay(CalculateTickInterval(tracked));
             }
         }
         catch (Exception ex)
@@ -101,7 +84,29 @@ public partial class GameServerProcessManager
         }
     }
 
-    private async Task CheckServer(DomainGameServer snapshot)
+    internal async Task<List<DomainGameServer>> MonitorTickAsync()
+    {
+        List<DomainGameServer> serversWithProcess;
+        try
+        {
+            serversWithProcess = gameServersContext.Get().Where(Tracked).ToList();
+        }
+        catch (Exception ex)
+        {
+            logger.LogError("Process monitor failed to read server state, will retry next tick", ex);
+            return null;
+        }
+
+        foreach (var server in serversWithProcess)
+        {
+            await CheckServer(server);
+        }
+
+        var snapshot = await PublishTickInstanceCountAsync();
+        return snapshot.Where(Tracked).ToList();
+    }
+
+    internal async Task CheckServer(DomainGameServer snapshot)
     {
         try
         {
@@ -115,76 +120,105 @@ public partial class GameServerProcessManager
 
     private async Task CheckCurrentServer(DomainGameServer server)
     {
+        await PruneExitedHeadlessClients(server);
         if (server.ProcessId is null)
         {
+            await StopOrphanedHeadlessClientsAsync(server);
             return;
         }
 
-        var process = TryOpenOwnedProcess(server.ServerProcess);
-        if (process is null)
+        switch (OwnedProcesses.Probe(server.ServerProcess))
         {
-            await HandleProcessGone(server);
-            return;
+            case OwnedProcessState.Gone:
+                await HandleProcessGone(server);
+                await StopOrphanedHeadlessClientsAsync(server);
+                return;
+            case OwnedProcessState.Unknown: return;
         }
 
         var now = DateTime.UtcNow;
-        if (StopPhaseWatchdog.WatchdogExceeded(server.Status, now))
+        if (StopPhaseWatchdog.WatchdogExceeded(server.Status, now) && _watchdogWarned.TryAdd(server.Id, true))
         {
-            await ForceKillServer(server, process);
+            logger.LogWarning($"'{server.Name}' has not finished stopping (phase {server.Status.StopPhase}). Kill it from the servers page if it is stuck");
+        }
+
+        if (StopPhaseWatchdog.ShutdownUnacknowledged(server.Status) &&
+            _shutdownRequests.TryGetValue(server.Id, out var request) &&
+            request.Process == server.ServerProcess &&
+            now - request.SentAt > ShutdownResendInterval)
+        {
+            logger.LogWarning($"'{server.Name}' has not acknowledged shutdown, sending it again");
+            await SendOperatorStopAsync(server);
+        }
+    }
+
+    private async Task StopOrphanedHeadlessClientsAsync(DomainGameServer server)
+    {
+        if (server.HeadlessClients.Count > 0)
+        {
+            await KillAndWaitAsync(server.HeadlessClients);
+            await PruneExitedHeadlessClients(server);
+        }
+
+        if (server.HeadlessClients.Count == 0)
+        {
+            _orphanWarned.TryRemove(server.Id, out _);
             return;
         }
 
-        if (ShutdownUnacknowledged(server.Status) && now - _shutdownSentAt.GetValueOrDefault(server.Id) > ShutdownResendInterval)
+        if (_orphanWarned.TryAdd(server.Id, true))
         {
-            logger.LogWarning($"'{server.Name}' has not acknowledged shutdown, sending it again");
-            await SendShutdownCommandAsync(server);
+            var pids = string.Join(", ", server.HeadlessClients.Select(headlessClient => headlessClient.ProcessId));
+            logger.LogWarning($"'{server.Name}' has no dedicated server, but its headless clients PIDs {pids} could not be stopped. Stop them on the host");
         }
     }
 
-    private async Task ForceKillServer(DomainGameServer server, Process process)
+    internal async Task PruneExitedHeadlessClients(DomainGameServer gameServer)
     {
-        logger.LogInfo($"Force-killing server '{server.Name}' after stop watchdog exceeded (phase {server.Status.StopPhase})");
-        await KillProcessAndWaitAsync(process);
-        await HandleProcessGone(server);
+        var alive = WithoutGone(gameServer.HeadlessClients);
+        if (alive.Count == gameServer.HeadlessClients.Count)
+        {
+            return;
+        }
+
+        var removed = gameServer.HeadlessClients.Count - alive.Count;
+        gameServer.HeadlessClients = alive;
+        await gameServersContext.Update(gameServer.Id, GameServerUpdates.HeadlessClients(alive));
+        NoteInstancesRemoved(removed);
+        await PublishWithKnownCountAsync(gameServer);
     }
 
-    private async Task ResetServerToDeadAsync(DomainGameServer server, bool push)
+    private async Task ResetServerToDeadAsync(DomainGameServer server)
     {
         var activeSessionId = server.Status.CurrentMissionSessionId;
-
-        await Task.WhenAll(server.HeadlessClients.Select(TryOpenOwnedProcess).Where(process => process is not null).Select(KillProcessAndWaitAsync));
-
         if (!string.IsNullOrEmpty(activeSessionId))
         {
             await TryFinaliseKilledSessionAsync(activeSessionId);
         }
 
         server.ProcessId = null;
-        server.ProcessStartedAt = null;
-        server.HeadlessClients.Clear();
+        SetServerProcess(server, null);
         server.LaunchedBy = null;
         server.Status = new GameServerStatus();
-        StatusCache.TryRemove(server.Id, out _);
-        _shutdownSentAt.TryRemove(server.Id, out _);
+        _shutdownRequests.TryRemove(server.Id, out _);
+        _watchdogWarned.TryRemove(server.Id, out _);
+        _orphanWarned.TryRemove(server.Id, out _);
 
-        await gameServersContext.Replace(server);
-
-        if (push)
-        {
-            await PushServerUpdateAsync(server);
-        }
+        await gameServersContext.Update(server.Id, GameServerUpdates.ProcessState(server));
     }
 
     private async Task HandleProcessGone(DomainGameServer server)
     {
-        var wasTracked = server.ProcessId is not null;
-        await ResetServerToDeadAsync(server, push: true);
-
-        if (wasTracked)
-        {
-            logger.LogInfo($"Process monitor detected server '{server.Name}' is offline");
-        }
+        var removed = server.ProcessId is null ? 0 : 1;
+        await ResetServerToDeadAsync(server);
+        NoteInstancesRemoved(removed);
+        await PublishWithKnownCountAsync(server);
+        logger.LogInfo($"Process monitor detected server '{server.Name}' is offline");
     }
+
+    private bool MonitorNeeded() => gameServersContext.Get().Any(Tracked);
+
+    internal static bool Tracked(DomainGameServer server) => server.ProcessId is not null || server.HeadlessClients.Count > 0;
 
     private static TimeSpan CalculateTickInterval(List<DomainGameServer> servers)
     {

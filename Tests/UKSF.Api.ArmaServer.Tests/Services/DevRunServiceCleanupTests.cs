@@ -24,13 +24,18 @@ public class DevRunServiceCleanupTests
         launcher.Setup(x => x.CleanUpPreviousRuns()).Callback(() => calls.Add("cleanup")).Returns(["C:/configs/DevRun_old00001.cfg: locked"]);
         launcher.Setup(x => x.Launch(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>(), null, 0))
                 .Callback(() => calls.Add("launch"))
-                .Returns(new SyntheticLaunchResult(4321, "profile", "mission"));
+                .Returns(new SyntheticLaunchResult(TestProcess.Launched(4321), "profile", "mission"));
         var gate = new Mock<IArmaSyntheticLaunchGate>();
-        gate.Setup(x => x.TryAcquire(It.IsAny<string>())).Returns(true);
+        gate.Setup(x => x.TryAcquire(It.IsAny<string>(), It.IsAny<Action>()))
+            .Returns((string _, Action launch) =>
+                {
+                    launch();
+                    return SyntheticAdmission.Acquired;
+                }
+            );
         var context = new Mock<IDevRunsContext>();
         context.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<Expression<Func<DomainDevRun, object>>>(), It.IsAny<object>())).Returns(Task.CompletedTask);
         var processUtilities = new Mock<IProcessUtilities>();
-        processUtilities.Setup(x => x.IsProcessAlive(4321)).Returns(true);
         var logger = new Mock<IUksfLogger>();
 
         var sut = new DevRunService(
@@ -40,7 +45,7 @@ public class DevRunServiceCleanupTests
             gate.Object,
             new Mock<IVariablesService>().Object,
             logger.Object,
-            10,
+            10_000,
             5
         );
         sut.Trigger("diag_log 1;", ["@mod"], null);

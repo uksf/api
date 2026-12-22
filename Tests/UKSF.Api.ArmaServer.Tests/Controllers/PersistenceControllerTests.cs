@@ -61,16 +61,13 @@ public class PersistenceControllerTests
         var content = result.Should().BeOfType<ContentResult>().Subject;
         content.ContentType.Should().Be("text/plain");
         content.Content.Should().StartWith("[");
-        // Top-level pair-list contains expected keys (BIS HashMap str format).
         content.Content.Should().Contain("\"objects\"");
         content.Content.Should().Contain("\"dateTime\"");
         content.Content.Should().Contain("\"deletedObjects\"");
         content.Content.Should().Contain("\"mapMarkers\"");
         content.Content.Should().Contain("\"players\"");
-        // Internal MongoObject fields must NOT be exposed in the load payload.
         content.Content.Should().NotContain("\"key\"");
         content.Content.Should().NotContain("\"savedAt\"");
-        // Object id round-trips through SqfNotationWriter.
         content.Content.Should().Contain("\"obj-1\"");
     }
 

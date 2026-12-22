@@ -1,11 +1,8 @@
 using System.Collections.Concurrent;
-using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
-using UKSF.Api.ArmaServer.Signalr.Clients;
-using UKSF.Api.ArmaServer.Signalr.Hubs;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Configuration;
 using UKSF.Api.Core.Services;
@@ -25,7 +22,8 @@ public interface IResourceMonitor
 public class ResourceMonitorService(
     IGameServersContext gameServersContext,
     IResourceStore store,
-    IHubContext<ResourcesHub, IResourcesClient> hub,
+    IResourceRunSummaryStore summaries,
+    ResourcePublisher publisher,
     IOptions<AppSettings> options,
     IClock clock,
     IUksfLogger logger
@@ -34,11 +32,13 @@ public class ResourceMonitorService(
     private static readonly TimeSpan LiveWindow = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan EventRefresh = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan WarningEvery = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan SummaryEvery = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentDictionary<string, byte> _watchers = new();
     private readonly ConcurrentQueue<ResourceSample> _recent = new();
     private readonly Dictionary<string, (DateTime At, string Level)> _persistedEvents = [];
     private readonly Dictionary<string, DateTime> _lastWarning = [];
+    private DateTime _lastSummaryPass;
 
     public bool Supported => OperatingSystem.IsLinux();
     public bool Storing => Supported && options.Value.Environment == "Production";
@@ -73,6 +73,15 @@ public class ResourceMonitorService(
             {
                 logger.LogError("Resource monitor could not prepare its collections", exception);
                 runs = new RunTracker([]);
+            }
+
+            try
+            {
+                await store.EnsureSummaryIndexAsync(stoppingToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                logger.LogError("Resource monitor could not create its summary index", exception);
             }
         }
 
@@ -124,7 +133,7 @@ public class ResourceMonitorService(
         Remember(result.Live);
         if (!_watchers.IsEmpty)
         {
-            await Persist(() => hub.Clients.All.ReceiveResourceSample(result.Live), "broadcast");
+            await Persist(() => publisher.Publish(result.Live), "broadcast");
         }
 
         if (!Storing)
@@ -150,6 +159,12 @@ public class ResourceMonitorService(
         foreach (var resourceEvent in result.Events.Where(ShouldPersist))
         {
             await Persist(() => store.SaveEventAsync(resourceEvent, stoppingToken), "write");
+        }
+
+        if (result.Live.At - _lastSummaryPass >= SummaryEvery)
+        {
+            _lastSummaryPass = result.Live.At;
+            await Persist(() => summaries.SummariseSettledRunsAsync(stoppingToken), "summary");
         }
     }
 
@@ -178,11 +193,11 @@ public class ResourceMonitorService(
     {
         var now = clock.UtcNow();
         return gameServersContext.Get()
-                                 .Where(server => server.ProcessId is not null && server.ProcessStartedAt is not null)
+                                 .Where(server => server.ServerProcess is not null)
                                  .Select(server => new ManagedServer(
                                              server.Id,
                                              server.Name,
-                                             new TrackedProcess(server.ProcessId.Value, server.ProcessStartedAt.Value),
+                                             server.ServerProcess,
                                              server.HeadlessClients ?? [],
                                              server.Status is { Running: true } status && now - status.LastEventReceived < TimeSpan.FromMinutes(2)
                                                  ? status.Players?.Count

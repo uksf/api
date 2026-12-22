@@ -1,4 +1,3 @@
-using AvsAnLib;
 using Microsoft.AspNetCore.SignalR;
 using MongoDB.Driver;
 using UKSF.Api.Core;
@@ -14,6 +13,8 @@ namespace UKSF.Api.Services;
 
 public interface ICommandRequestCompletionService
 {
+    Task ApplyCommitted(string id);
+    Task NotifyUpdated();
     Task Resolve(string id);
 }
 
@@ -34,61 +35,101 @@ public partial class CommandRequestCompletionService(
     IMedicAttachmentService medicAttachmentService
 ) : ICommandRequestCompletionService
 {
+    public async Task ApplyCommitted(string id)
+    {
+        var request = commandRequestContext.GetSingle(id);
+        if (request?.Outcome != null)
+        {
+            await Apply(request, request.Outcome == ReviewState.Approved);
+        }
+    }
+
     public async Task Resolve(string id)
     {
-        if (commandRequestService.IsRequestApproved(id) || commandRequestService.IsRequestRejected(id))
+        var approved = commandRequestService.IsRequestApproved(id);
+        if ((approved || commandRequestService.IsRequestRejected(id)) && await ClaimOutcome(id, approved))
         {
-            var request = commandRequestContext.GetSingle(id);
-            switch (request.Type)
+            try
             {
-                case CommandRequestType.Promotion:
-                case CommandRequestType.Demotion: await Rank(request); break;
-                case CommandRequestType.Loa:                    await Loa(request); break;
-                case CommandRequestType.Discharge:              await Discharge(request); break;
-                case CommandRequestType.Role:                   await IndividualRole(request); break;
-                case CommandRequestType.ChainOfCommandPosition: await ChainOfCommandPosition(request); break;
-                case CommandRequestType.Transfer:
-                case CommandRequestType.AuxiliaryTransfer:
-                case CommandRequestType.SecondaryTransfer: await Transfer(request); break;
-                case CommandRequestType.UnitRemoval:     await UnitRemoval(request); break;
-                case CommandRequestType.ReinstateMember: await Reinstate(request); break;
-                case CommandRequestType.MedicAttachment: await MedicAttachment(request); break;
-                default:                                 throw new BadRequestException($"Request type not recognized: '{request.Type}'");
+                await Apply(commandRequestContext.GetSingle(id), approved);
+            }
+            catch
+            {
+                await commandRequestContext.Update(id, Builders<DomainCommandRequest>.Update.Unset(x => x.Outcome));
+                throw;
             }
         }
 
-        await commandRequestsHub.Clients.All.ReceiveRequestUpdate();
+        await NotifyUpdated();
     }
 
-    private async Task Rank(DomainCommandRequest request)
+    public async Task NotifyUpdated()
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        try
+        {
+            await commandRequestsHub.Clients.All.ReceiveRequestUpdate();
+        }
+        catch (Exception exception)
+        {
+            logger.LogError("Command request update notification failed", exception);
+        }
+    }
+
+    private async Task Apply(DomainCommandRequest request, bool approved)
+    {
+        switch (request.Type)
+        {
+            case CommandRequestType.Promotion:
+            case CommandRequestType.Demotion: await Rank(request, approved); break;
+            case CommandRequestType.Loa:                    await Loa(request, approved); break;
+            case CommandRequestType.Discharge:              await Discharge(request, approved); break;
+            case CommandRequestType.Role:                   await IndividualRole(request, approved); break;
+            case CommandRequestType.ChainOfCommandPosition: await ChainOfCommandPosition(request, approved); break;
+            case CommandRequestType.Transfer:
+            case CommandRequestType.AuxiliaryTransfer:
+            case CommandRequestType.SecondaryTransfer: await Transfer(request, approved); break;
+            case CommandRequestType.UnitRemoval:     await UnitRemoval(request, approved); break;
+            case CommandRequestType.ReinstateMember: await Reinstate(request, approved); break;
+            case CommandRequestType.MedicAttachment: await MedicAttachment(request, approved); break;
+            default:                                 throw new BadRequestException($"Request type not recognized: '{request.Type}'");
+        }
+    }
+
+    private Task<bool> ClaimOutcome(string id, bool approved)
+    {
+        var outcome = approved ? ReviewState.Approved : ReviewState.Rejected;
+        return commandRequestContext.FindAndUpdate(x => x.Id == id && x.Outcome == null, Builders<DomainCommandRequest>.Update.Set(x => x.Outcome, outcome));
+    }
+
+    private async Task Rank(DomainCommandRequest request, bool approved)
+    {
+        if (approved)
         {
             var role = HandleRecruitPromotion(request.Recipient, request.Value);
             var notification = await assignmentService.UpdateUnitRankAndRole(request.Recipient, rankString: request.Value, role: role, reason: request.Reason);
             notificationsService.Add(notification);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task Loa(DomainCommandRequest request)
+    private async Task Loa(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             await loaService.SetLoaState(request.Value, LoaReviewState.Approved);
         }
-        else if (commandRequestService.IsRequestRejected(request.Id))
+        else
         {
             await loaService.SetLoaState(request.Value, LoaReviewState.Rejected);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task IndividualRole(DomainCommandRequest request)
+    private async Task IndividualRole(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             var notification = await assignmentService.UpdateUnitRankAndRole(
                 request.Recipient,
@@ -98,93 +139,47 @@ public partial class CommandRequestCompletionService(
             notificationsService.Add(notification);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task ChainOfCommandPosition(DomainCommandRequest request)
+    private async Task UnitRemoval(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
-        {
-            if (request.SecondaryValue == "None")
-            {
-                if (string.IsNullOrEmpty(request.Value))
-                {
-                    await assignmentService.UnassignAllUnitChainOfCommandPositions(request.Recipient);
-                    notificationsService.Add(
-                        new DomainNotification
-                        {
-                            Owner = request.Recipient,
-                            Message = "You have been unassigned from all chain of command positions in all units",
-                            Icon = Icons.Demotion
-                        }
-                    );
-                }
-                else
-                {
-                    var position = await assignmentService.UnassignUnitChainOfCommandPosition(request.Recipient, request.Value);
-                    notificationsService.Add(
-                        new DomainNotification
-                        {
-                            Owner = request.Recipient,
-                            Message =
-                                $"You have been unassigned as {AvsAn.Query(position).Article} {position} in {unitsService.GetChainString(unitsContext.GetSingle(request.Value))}",
-                            Icon = Icons.Demotion
-                        }
-                    );
-                }
-            }
-            else
-            {
-                await assignmentService.AssignUnitChainOfCommandPosition(request.Recipient, request.Value, request.SecondaryValue);
-                notificationsService.Add(
-                    new DomainNotification
-                    {
-                        Owner = request.Recipient,
-                        Message =
-                            $"You have been assigned as {AvsAn.Query(request.SecondaryValue).Article} {request.SecondaryValue} in {unitsService.GetChainString(unitsContext.GetSingle(request.Value))}",
-                        Icon = Icons.Promotion
-                    }
-                );
-            }
-        }
-
-        await ResolveAndAudit(request);
-    }
-
-    private async Task UnitRemoval(DomainCommandRequest request)
-    {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             var unit = unitsContext.GetSingle(request.Value);
             await assignmentService.UnassignUnit(request.Recipient, unit.Id);
+            var chain = unitsService.GetChainString(unit);
+            var message = $"You have been removed from {chain}";
             notificationsService.Add(
                 new DomainNotification
                 {
                     Owner = request.Recipient,
-                    Message = $"You have been removed from {unitsService.GetChainString(unit)}",
-                    Icon = Icons.Demotion
+                    Message = message,
+                    Icon = Icons.Demotion,
+                    Kind = NotificationKind.AssignmentChanged,
+                    Change = new NotificationChange { Unit = chain, UnitAction = NotificationChange.Removed }
                 }
             );
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task Transfer(DomainCommandRequest request)
+    private async Task Transfer(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             var unit = unitsContext.GetSingle(request.Value);
             var notification = await assignmentService.UpdateUnitRankAndRole(request.Recipient, unit.Name, reason: request.Reason);
             notificationsService.Add(notification);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task Reinstate(DomainCommandRequest request)
+    private async Task Reinstate(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             var dischargeCollection = dischargeContext.GetSingle(x => x.AccountId == request.Recipient);
             await dischargeContext.Update(dischargeCollection.Id, x => x.Reinstated, true);
@@ -201,12 +196,12 @@ public partial class CommandRequestCompletionService(
             notificationsService.Add(notification);
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task MedicAttachment(DomainCommandRequest request)
+    private async Task MedicAttachment(DomainCommandRequest request, bool approved)
     {
-        if (commandRequestService.IsRequestApproved(request.Id))
+        if (approved)
         {
             if (string.IsNullOrEmpty(request.Value))
             {
@@ -215,25 +210,28 @@ public partial class CommandRequestCompletionService(
             else
             {
                 var troop = unitsContext.GetSingle(request.Value);
+                var troopName = troop?.Name ?? "a troop";
+                var message = $"You have been attached as a medic to {troopName}";
                 await accountContext.Update(request.Recipient, x => x.AttachedTroop, request.Value);
                 notificationsService.Add(
                     new DomainNotification
                     {
                         Owner = request.Recipient,
                         Icon = Icons.MedicAttachment,
-                        Message = $"You have been attached as a medic to {troop?.Name ?? "a troop"}",
-                        Link = "/units"
+                        Message = message,
+                        Link = "/units",
+                        Kind = NotificationKind.MedicAttachment,
+                        Change = new NotificationChange { Troop = troopName, MedicAction = NotificationChange.Attached }
                     }
                 );
             }
         }
 
-        await ResolveAndAudit(request);
+        await ResolveAndAudit(request, approved);
     }
 
-    private async Task ResolveAndAudit(DomainCommandRequest request)
+    private async Task ResolveAndAudit(DomainCommandRequest request, bool approved)
     {
-        var approved = commandRequestService.IsRequestApproved(request.Id);
         var outcome = approved ? "approved" : "rejected";
         var isOverridden = request.OverriddenState.HasValue && request.OverriddenState.Value != ReviewState.Pending;
         var actorId = isOverridden ? request.OverriddenBy : httpContextService.GetUserId();
@@ -242,7 +240,9 @@ public partial class CommandRequestCompletionService(
         var isLoa = request.Type == CommandRequestType.Loa;
         var displayFrom = isLoa ? FormatDate(request.DisplayFrom) : request.DisplayFrom;
         var displayValue = isLoa ? FormatDate(request.DisplayValue) : request.DisplayValue;
-        var reasonClause = approved && !string.IsNullOrEmpty(request.Reason) ? $" because '{request.Reason}'" : string.Empty;
+        var reasonClause = approved && !string.IsNullOrEmpty(request.Reason) && !ReasonVisibility.IsRestricted(request.Type)
+            ? $" because '{request.Reason}'"
+            : string.Empty;
         await commandRequestService.ArchiveRequest(request.Id);
         logger.LogAudit($"{request.Type} request {verbClause} for {request.DisplayRecipient} from {displayFrom} to {displayValue}{reasonClause}");
     }

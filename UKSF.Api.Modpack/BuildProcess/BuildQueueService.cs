@@ -9,29 +9,25 @@ public interface IBuildQueueService
 {
     void QueueBuild(DomainModpackBuild build);
     bool CancelQueued(string buildId);
-    void CancelRunning(string buildId);
+    bool CancelLiveRunner(string buildId);
     Task CancelAll();
 }
 
 public class BuildQueueService : IBuildQueueService
 {
     private readonly IBuildProcessorService _buildProcessorService;
-    private readonly ConcurrentDictionary<string, Task> _buildTasks = new();
-    private readonly ConcurrentDictionary<string, CancellationTokenSource> _cancellationTokenSources = new();
 
     private readonly Channel<DomainModpackBuild> _channel =
         Channel.CreateUnbounded<DomainModpackBuild>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
 
-    private readonly int _cleanupDelaySeconds;
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _liveRunners = new();
     private readonly IUksfLogger _logger;
-
     private readonly ConcurrentDictionary<string, DomainModpackBuild> _queuedBuilds = new();
 
-    public BuildQueueService(IBuildProcessorService buildProcessorService, IUksfLogger logger, int cleanupDelaySeconds = 30)
+    public BuildQueueService(IBuildProcessorService buildProcessorService, IUksfLogger logger)
     {
         _buildProcessorService = buildProcessorService;
         _logger = logger;
-        _cleanupDelaySeconds = cleanupDelaySeconds;
 
         _ = ProcessQueueAsync();
     }
@@ -47,84 +43,69 @@ public class BuildQueueService : IBuildQueueService
         return _queuedBuilds.TryRemove(buildId, out _);
     }
 
-    public void CancelRunning(string buildId)
+    public bool CancelLiveRunner(string buildId)
     {
-        _logger.LogInfo($"Cancelling running build {buildId}");
+        if (!_liveRunners.TryGetValue(buildId, out var source))
+        {
+            return false;
+        }
 
-        if (_cancellationTokenSources.TryGetValue(buildId, out var source))
+        try
         {
             source.Cancel();
-            _cancellationTokenSources.TryRemove(buildId, out _);
-            _logger.LogInfo($"Sent cancellation signal to build {buildId}");
+            return true;
         }
-        else
+        catch (ObjectDisposedException)
         {
-            _logger.LogWarning($"No cancellation token found for build {buildId}");
-        }
-
-        if (_buildTasks.ContainsKey(buildId))
-        {
-            _ = Task.Run(async () =>
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(_cleanupDelaySeconds));
-
-                    if (_buildTasks.TryGetValue(buildId, out var task))
-                    {
-                        if (task.IsCompleted)
-                        {
-                            _buildTasks.TryRemove(buildId, out _);
-                            _logger.LogInfo($"Build {buildId} completed and cleaned up successfully");
-                        }
-                        else
-                        {
-                            _logger.LogWarning(
-                                $"Build {buildId} was cancelled but has not completed within {_cleanupDelaySeconds} seconds of cancelling. Task status: {task.Status}"
-                            );
-
-                            // More aggressive cleanup - force remove the task
-                            _buildTasks.TryRemove(buildId, out _);
-                            _logger.LogWarning($"Forcibly removed build task {buildId} from tracking");
-
-                            // Log additional debug information
-                            _logger.LogInfo($"Current build tasks count: {_buildTasks.Count}, Cancellation tokens count: {_cancellationTokenSources.Count}");
-                        }
-                    }
-                }
-            );
-        }
-        else
-        {
-            _logger.LogInfo($"No build task found for build {buildId} (may have already completed)");
+            return false;
         }
     }
 
     public async Task CancelAll()
     {
-        _logger.LogInfo($"Cancelling {_queuedBuilds.Count} builds");
+        _logger.LogInfo($"Cancelling {_queuedBuilds.Count} queued builds and {_liveRunners.Count} live runners");
         _queuedBuilds.Clear();
 
-        _logger.LogInfo($"Cancelling {_cancellationTokenSources.Count} build process tokens");
-        var cancelTasks = _cancellationTokenSources.Select(cancellationTokenSource => cancellationTokenSource.Value.CancelAsync());
-        await Task.WhenAll(cancelTasks);
-
-        _cancellationTokenSources.Clear();
+        foreach (var source in _liveRunners.Values)
+        {
+            try
+            {
+                await source.CancelAsync();
+            }
+            catch (ObjectDisposedException) { }
+        }
     }
 
     private async Task ProcessQueueAsync()
     {
         await foreach (var build in _channel.Reader.ReadAllAsync())
         {
-            _queuedBuilds.TryRemove(build.Id, out _);
+            using var source = new CancellationTokenSource();
+            try
+            {
+                _logger.LogInfo($"Handing off queued build {build.Id}");
+                if (_queuedBuilds.TryRemove(build.Id, out _))
+                {
+                    _liveRunners[build.Id] = source;
+                    await RunContained(build, source);
+                }
+            }
+            finally
+            {
+                _liveRunners.TryRemove(new KeyValuePair<string, CancellationTokenSource>(build.Id, source));
+            }
+        }
+    }
 
-            CancellationTokenSource cancellationTokenSource = new();
-            _cancellationTokenSources.TryAdd(build.Id, cancellationTokenSource);
-
-            var buildTask = _buildProcessorService.ProcessBuildWithErrorHandling(build, cancellationTokenSource);
-            _buildTasks.TryAdd(build.Id, buildTask);
-
-            await buildTask;
-
-            _cancellationTokenSources.TryRemove(build.Id, out _);
+    private async Task RunContained(DomainModpackBuild build, CancellationTokenSource source)
+    {
+        try
+        {
+            await _buildProcessorService.ProcessBuildWithErrorHandling(build, source);
+        }
+        catch (Exception exception)
+        {
+            _logger.LogError($"Build {build.Id} runner ended without a resolved result", exception);
         }
     }
 }

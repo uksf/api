@@ -9,7 +9,6 @@ namespace UKSF.Api.ArmaServer.Tests.Npc;
 
 public class WavLoudnessTests
 {
-    /// Minimal 16-bit mono WAV whose samples all sit at +/- `amplitude`.
     private static byte[] MakeWav(short amplitude, int samples = 200)
     {
         var body = new List<byte>();

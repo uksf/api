@@ -7,18 +7,16 @@ using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.ScheduledActions;
-using UKSF.Api.ArmaServer.Services;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Models.Domain;
-using UKSF.Api.Core.Processes;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Tests.Common;
 using Xunit;
 
 namespace UKSF.Api.ArmaServer.Tests.ScheduledActions;
 
 public class GameDataExportRecoveryStartupTests
 {
-    private readonly Mock<IProcessUtilities> _processUtilities = new();
     private readonly Mock<IGameDataExportsContext> _context = new();
     private readonly Mock<IVariablesService> _variablesService = new();
     private readonly Mock<IUksfLogger> _logger = new();
@@ -35,13 +33,12 @@ public class GameDataExportRecoveryStartupTests
         _variablesService.Setup(x => x.GetVariable(key)).Returns(CreateVariable(key, value));
     }
 
-    private GameDataExportRecoveryStartup CreateSut() => new(_processUtilities.Object, _context.Object, _variablesService.Object, _logger.Object);
+    private GameDataExportRecoveryStartup CreateSut() => new(_context.Object, _variablesService.Object, _logger.Object);
 
     [Fact]
     public async Task StartAsync_LogsKeyOfMissingVariable()
     {
         _variablesService.Setup(x => x.GetVariable("SERVER_PATH_CONFIG_EXPORT")).Returns(new DomainVariableItem { Key = "SERVER_PATH_CONFIG_EXPORT" });
-        _processUtilities.Setup(x => x.GetProcessesWithCommandLine("arma3server")).Returns(Array.Empty<ProcessCommandLineInfo>());
 
         var sut = CreateSut();
         await sut.StartAsync(CancellationToken.None);
@@ -50,40 +47,13 @@ public class GameDataExportRecoveryStartupTests
     }
 
     [Fact]
-    public async Task StartAsync_KillsOnlyRecordedProcessesOfInterruptedRunsAndFailsThem()
-    {
-        var interrupted = new DomainGameDataExport
-        {
-            ModpackVersion = "5.23.9",
-            Status = GameDataExportStatus.Running,
-            Processes = [new TrackedProcess(9999, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc))]
-        };
-        _processUtilities.Setup(x => x.GetProcessesWithCommandLine("arma3server"))
-                         .Returns(new[] { new ProcessCommandLineInfo(9998, "\"arma3server_x64.exe\" -profiles=C:/p/GameDataExport -port=3302") });
-        _processUtilities.Setup(x => x.FindProcessById(It.IsAny<int>())).Returns((System.Diagnostics.Process)null);
-        _context.Setup(x => x.Get(It.IsAny<Func<DomainGameDataExport, bool>>())).Returns(new List<DomainGameDataExport> { interrupted });
-        SetupVariable("SERVER_PATH_CONFIG_EXPORT", Path.Combine(Path.GetTempPath(), "nonexistent-" + Guid.NewGuid()));
-
-        await CreateSut().StartAsync(CancellationToken.None);
-
-        _processUtilities.Verify(x => x.FindProcessById(9999), Times.Once);
-        _processUtilities.Verify(x => x.FindProcessById(9998), Times.Never);
-        _context.Verify(
-            x => x.Replace(It.Is<DomainGameDataExport>(r => r.Status == GameDataExportStatus.FailedLaunch && r.FailureDetail == "API restart while running.")),
-            Times.Once
-        );
-    }
-
-    [Fact]
     public async Task StartAsync_SalvagesUnrecordedCppFile()
     {
-        var tempStorage = Path.Combine(Path.GetTempPath(), "uksf-cfgexport-recover-" + Guid.NewGuid());
-        Directory.CreateDirectory(tempStorage);
-        var file = Path.Combine(tempStorage, "config_5.23.9.cpp");
+        using var tempStorage = new TempDirectory("uksf-cfgexport-recover");
+        var file = tempStorage.Combine("config_5.23.9.cpp");
         await File.WriteAllTextAsync(file, "...");
-        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage);
+        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage.Path);
 
-        _processUtilities.Setup(x => x.GetProcessesWithCommandLine("arma3server")).Returns(Array.Empty<ProcessCommandLineInfo>());
         _context.Setup(x => x.Get(It.IsAny<Func<DomainGameDataExport, bool>>())).Returns(new List<DomainGameDataExport>());
 
         var sut = CreateSut();
@@ -93,49 +63,33 @@ public class GameDataExportRecoveryStartupTests
             x => x.Add(It.Is<DomainGameDataExport>(r => r.ModpackVersion == "5.23.9" && r.Status == GameDataExportStatus.Success && r.HasConfig)),
             Times.Once
         );
-
-        try
-        {
-            Directory.Delete(tempStorage, true);
-        }
-        catch { }
     }
 
     [Fact]
     public async Task StartAsync_DoesNotSalvageOldFiles()
     {
-        var tempStorage = Path.Combine(Path.GetTempPath(), "uksf-cfgexport-old-" + Guid.NewGuid());
-        Directory.CreateDirectory(tempStorage);
-        var file = Path.Combine(tempStorage, "config_4.0.0.cpp");
+        using var tempStorage = new TempDirectory("uksf-cfgexport-old");
+        var file = tempStorage.Combine("config_4.0.0.cpp");
         await File.WriteAllTextAsync(file, "...");
         File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-2));
-        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage);
+        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage.Path);
 
-        _processUtilities.Setup(x => x.GetProcessesWithCommandLine("arma3server")).Returns(Array.Empty<ProcessCommandLineInfo>());
         _context.Setup(x => x.Get(It.IsAny<Func<DomainGameDataExport, bool>>())).Returns(new List<DomainGameDataExport>());
 
         var sut = CreateSut();
         await sut.StartAsync(CancellationToken.None);
 
         _context.Verify(x => x.Add(It.IsAny<DomainGameDataExport>()), Times.Never);
-
-        try
-        {
-            Directory.Delete(tempStorage, true);
-        }
-        catch { }
     }
 
     [Fact]
     public async Task StartAsync_DoesNotSalvageAlreadyRecordedFiles()
     {
-        var tempStorage = Path.Combine(Path.GetTempPath(), "uksf-cfgexport-known-" + Guid.NewGuid());
-        Directory.CreateDirectory(tempStorage);
-        var file = Path.Combine(tempStorage, "config_5.23.9.cpp");
+        using var tempStorage = new TempDirectory("uksf-cfgexport-known");
+        var file = tempStorage.Combine("config_5.23.9.cpp");
         await File.WriteAllTextAsync(file, "...");
-        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage);
+        SetupVariable("SERVER_PATH_CONFIG_EXPORT", tempStorage.Path);
 
-        _processUtilities.Setup(x => x.GetProcessesWithCommandLine("arma3server")).Returns(Array.Empty<ProcessCommandLineInfo>());
         _context.Setup(x => x.Get(It.IsAny<Func<DomainGameDataExport, bool>>()))
                 .Returns(new List<DomainGameDataExport> { new() { ModpackVersion = "5.23.9", Status = GameDataExportStatus.Success } });
 
@@ -143,11 +97,5 @@ public class GameDataExportRecoveryStartupTests
         await sut.StartAsync(CancellationToken.None);
 
         _context.Verify(x => x.Add(It.IsAny<DomainGameDataExport>()), Times.Never);
-
-        try
-        {
-            Directory.Delete(tempStorage, true);
-        }
-        catch { }
     }
 }

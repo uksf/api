@@ -9,7 +9,8 @@ public enum DevRunTriggerOutcome
     Started,
     AlreadyRunning,
     BadModPaths,
-    LaunchFailed
+    LaunchFailed,
+    Unavailable
 }
 
 public record DevRunStatusResponse(string RunId, DevRunStatus Status, DateTime? StartedAt, DateTime? CompletedAt, string ResultPreview, string FailureDetail);
@@ -20,5 +21,5 @@ public interface IDevRunService
     DevRunStatusResponse GetStatus(string runId);
     Task AppendLogAsync(string runId, string line);
     Task AppendResultAsync(string runId, string payload);
-    Task FinishAsync(string runId);
+    Task FinishAsync(string runId, string failureReason = null);
 }

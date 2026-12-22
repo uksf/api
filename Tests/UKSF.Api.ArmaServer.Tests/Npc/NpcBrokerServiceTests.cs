@@ -69,140 +69,6 @@ public partial class NpcBrokerServiceTests
         );
     }
 
-    [Fact]
-    public async Task FeatureOff_DoesNotWriteToContextsOrCallBrain()
-    {
-        _variablesService.Setup(x => x.GetFeatureState("NPC_BROKER")).Returns(false);
-
-        await _sut.HandleRegisterAsync(5006, MakeRegisterData());
-
-        _sessionsContext.Verify(x => x.Add(It.IsAny<DomainNpcSession>()), Times.Never);
-        _sessionsContext.Verify(x => x.Replace(It.IsAny<DomainNpcSession>()), Times.Never);
-        _clipsContext.Verify(x => x.Add(It.IsAny<DomainNpcAudioClip>()), Times.Never);
-        _clipsContext.Verify(x => x.Replace(It.IsAny<DomainNpcAudioClip>()), Times.Never);
-        _brainClient.Verify(x => x.PrerenderAsync(It.IsAny<PrerenderRequest>()), Times.Never);
-        _clacks.Verify(x => x.WarmAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<int>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task Register_WarmsNpcAndVoiceRoles()
-    {
-        await _sut.HandleRegisterAsync(5006, MakeRegisterData());
-
-        _clacks.Verify(x => x.WarmAsync(It.Is<IReadOnlyCollection<string>>(r => r.Contains("pockettts")), NpcWarmKeeper.LeaseMs), Times.Once);
-    }
-
-    [Fact]
-    public async Task RegisterDynamicNpc_UpsertsSession_AndPushesFillersFromDisk_WithoutPrerendering()
-    {
-        await _sut.HandleRegisterAsync(5006, MakeRegisterData());
-
-        // Session upserted via Add (no existing session)
-        _sessionsContext.Verify(x => x.Add(It.Is<DomainNpcSession>(s => s.NpcId == "npc1" && s.Mode == "dynamic")), Times.Once);
-        _sessionsContext.Verify(x => x.Replace(It.IsAny<DomainNpcSession>()), Times.Never);
-
-        // Dynamic mode prerenders nothing; fillers are voice assets read from disk
-        _brainClient.Verify(x => x.PrerenderAsync(It.IsAny<PrerenderRequest>()), Times.Never);
-        _clipsContext.Verify(x => x.Add(It.IsAny<DomainNpcAudioClip>()), Times.Never);
-        _voiceStore.Verify(x => x.ReadAsync(It.IsAny<string>()), Times.Exactly(FillerIds.Count));
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(c => c.Contains("npc_filler"))), Times.AtLeast(FillerIds.Count));
-    }
-
-    [Fact]
-    public async Task RegisterScriptedNpc_PrerendersLinesAndDeflection_AndPushesFillersFromDisk()
-    {
-        PrerenderRequest capturedRequest = null;
-        _brainClient.Setup(x => x.PrerenderAsync(It.IsAny<PrerenderRequest>()))
-                    .Callback<PrerenderRequest>(r => capturedRequest = r)
-                    .ReturnsAsync(
-                        new PrerenderResult
-                        {
-                            Items =
-                            [
-                                new PrerenderResultItem
-                                {
-                                    Id = "ammo",
-                                    AudioBase64 = "QQ==",
-                                    DurationMs = 100
-                                },
-                                new PrerenderResultItem
-                                {
-                                    Id = "__deflection__",
-                                    AudioBase64 = "QQ==",
-                                    DurationMs = 100
-                                }
-                            ]
-                        }
-                    );
-
-        await _sut.HandleRegisterAsync(5006, MakeScriptedData());
-
-        capturedRequest.Should().NotBeNull();
-        capturedRequest!.Items.Select(i => i.Id).Should().BeEquivalentTo("ammo", "__deflection__");
-
-        _clipsContext.Verify(x => x.Add(It.Is<DomainNpcAudioClip>(c => c.FilePath.EndsWith(".wav"))), Times.Exactly(2));
-        _audioStore.Verify(x => x.SaveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<byte[]>()), Times.Exactly(2));
-
-        // Filler clips pushed from disk — not the scripted lines or the deflection
-        _voiceStore.Verify(x => x.ReadAsync(It.IsAny<string>()), Times.Exactly(FillerIds.Count));
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(c => c.Contains("npc_filler"))), Times.AtLeast(FillerIds.Count));
-    }
-
-    [Fact]
-    public async Task EmptyNpcId_DoesNotWriteToContexts_AndLogsWarning()
-    {
-        await _sut.HandleRegisterAsync(5006, MakeRegisterData(npcId: ""));
-
-        _sessionsContext.Verify(x => x.Add(It.IsAny<DomainNpcSession>()), Times.Never);
-        _sessionsContext.Verify(x => x.Replace(It.IsAny<DomainNpcSession>()), Times.Never);
-        _brainClient.Verify(x => x.PrerenderAsync(It.IsAny<PrerenderRequest>()), Times.Never);
-        _clacks.Verify(x => x.WarmAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<int>()), Times.Never);
-        _logger.Verify(x => x.LogWarning(It.IsAny<string>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task ExistingSession_ReplacesRatherThanAdds()
-    {
-        var existingSession = new DomainNpcSession { Id = "existing-id", NpcId = "npc1" };
-        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<System.Func<DomainNpcSession, bool>>())).Returns(existingSession);
-
-        await _sut.HandleRegisterAsync(5006, MakeRegisterData());
-
-        _sessionsContext.Verify(x => x.Replace(It.Is<DomainNpcSession>(s => s.Id == "existing-id")), Times.Once);
-        _sessionsContext.Verify(x => x.Add(It.IsAny<DomainNpcSession>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task PrerenderReturnsNull_LogsWarning_AndDoesNotStoreClips()
-    {
-        _brainClient.Setup(x => x.PrerenderAsync(It.IsAny<PrerenderRequest>())).ReturnsAsync((PrerenderResult)null);
-
-        await _sut.HandleRegisterAsync(5006, MakeScriptedData());
-
-        _clipsContext.Verify(x => x.Add(It.IsAny<DomainNpcAudioClip>()), Times.Never);
-        _audioStore.Verify(x => x.SaveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<byte[]>()), Times.Never);
-        _logger.Verify(x => x.LogWarning(It.IsAny<string>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task RegisterDynamicNpc_FillerPushCommands_ContainCorrectFillerIds()
-    {
-        var pushedCommands = new List<string>();
-        _commandSender.Setup(x => x.SendCommandAsync(5006, It.IsAny<string>()))
-                      .Callback<int, string>((_, cmd) => pushedCommands.Add(cmd))
-                      .Returns(Task.CompletedTask);
-
-        await _sut.HandleRegisterAsync(5006, MakeRegisterData());
-
-        // Each command should be a npc_filler envelope containing the filler id
-        pushedCommands.Should().HaveCountGreaterThanOrEqualTo(4);
-        pushedCommands.Should().Contain(c => c.Contains("\"npc_filler\""));
-        foreach (var fillerId in FillerIds)
-        {
-            pushedCommands.Should().Contain(c => c.Contains($"\"{fillerId}\""));
-        }
-    }
-
     private static DomainNpcSession MakeDynamicSession(string npcId = "npc1", string sessionId = "session1", string voiceId = "bm_george") =>
         new()
         {
@@ -279,256 +145,132 @@ public partial class NpcBrokerServiceTests
         };
 
     [Fact]
-    public async Task HandleTurnAsync_DynamicTurn_PushesNpcAudioCommand_AndUpdatesHistory()
+    public async Task FeatureOff_DoesNotWriteToContextsOrCallBrain()
     {
-        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcSession, bool>>())).Returns(MakeDynamicSession());
-        _brainClient.Setup(x => x.RespondAsync(It.IsAny<RespondRequest>()))
-        .ReturnsAsync(
-            new RespondResult
-            {
-                Text = "go away",
-                Mood = "neutral",
-                VoiceId = "bm_george"
-            }
-        );
-        _clacks.Setup(x => x.SpeakStreamAsync("npc-voice", "go away", "bm_george", It.IsAny<Func<string, Task>>()))
-               .Returns(async (string r, string t, string v, Func<string, Task> onFrame) => await onFrame("QQ=="));
+        _variablesService.Setup(x => x.GetFeatureState("NPC_BROKER")).Returns(false);
 
-        await _sut.HandleTurnAsync(5006, MakeTurnData());
+        await _sut.HandleRegisterAsync(5006, MakeRegisterData());
 
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(s => s.Contains("npc_audio_frame") && s.Contains("turn7"))), Times.Once);
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(s => s.Contains("npc_audio_end") && s.Contains("turn7"))), Times.Once);
-        _sessionsContext.Verify(
-            x => x.Update(It.IsAny<Expression<Func<DomainNpcSession, bool>>>(), It.IsAny<UpdateDefinition<DomainNpcSession>>()),
-            Times.Once
-        );
-        _sessionsContext.Verify(
-            x => x.UpdateMany(It.IsAny<Expression<Func<DomainNpcSession, bool>>>(), It.IsAny<UpdateDefinition<DomainNpcSession>>()),
-            Times.Once
-        );
+        _sessionsContext.Verify(x => x.Add(It.IsAny<DomainNpcSession>()), Times.Never);
+        _sessionsContext.Verify(x => x.Replace(It.IsAny<DomainNpcSession>()), Times.Never);
+        _clipsContext.Verify(x => x.Add(It.IsAny<DomainNpcAudioClip>()), Times.Never);
+        _clipsContext.Verify(x => x.Replace(It.IsAny<DomainNpcAudioClip>()), Times.Never);
+        _brainClient.Verify(x => x.PrerenderAsync(It.IsAny<PrerenderRequest>()), Times.Never);
+        _clacks.Verify(x => x.WarmAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<int>()), Times.Never);
     }
 
     [Fact]
-    public async Task HandleTurnAsync_ScriptedTurn_LooksUpClipByLineId_AndPushesIt()
+    public async Task Register_WarmsNpcAndVoiceRoles()
     {
-        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcSession, bool>>())).Returns(MakeScriptedSession());
-        _brainClient.Setup(x => x.RespondAsync(It.IsAny<RespondRequest>()))
+        await _sut.HandleRegisterAsync(5006, MakeRegisterData());
+
+        _clacks.Verify(x => x.WarmAsync(It.Is<IReadOnlyCollection<string>>(r => r.Contains("pockettts")), NpcWarmKeeper.LeaseMs), Times.Once);
+    }
+
+    [Fact]
+    public async Task RegisterDynamicNpc_UpsertsSession_AndPushesFillersFromDisk_WithoutPrerendering()
+    {
+        await _sut.HandleRegisterAsync(5006, MakeRegisterData());
+
+        _sessionsContext.Verify(x => x.Add(It.Is<DomainNpcSession>(s => s.NpcId == "npc1" && s.Mode == "dynamic")), Times.Once);
+        _sessionsContext.Verify(x => x.Replace(It.IsAny<DomainNpcSession>()), Times.Never);
+
+        _brainClient.Verify(x => x.PrerenderAsync(It.IsAny<PrerenderRequest>()), Times.Never);
+        _clipsContext.Verify(x => x.Add(It.IsAny<DomainNpcAudioClip>()), Times.Never);
+        _voiceStore.Verify(x => x.ReadAsync(It.IsAny<string>()), Times.Exactly(FillerIds.Count));
+        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(c => c.Contains("npc_filler"))), Times.AtLeast(FillerIds.Count));
+    }
+
+    [Fact]
+    public async Task RegisterScriptedNpc_PrerendersLinesAndDeflection_AndPushesFillersFromDisk()
+    {
+        PrerenderRequest capturedRequest = null;
+        _brainClient.Setup(x => x.PrerenderAsync(It.IsAny<PrerenderRequest>()))
+                    .Callback<PrerenderRequest>(r => capturedRequest = r)
                     .ReturnsAsync(
-                        new RespondResult
+                        new PrerenderResult
                         {
-                            Text = "The ammo is in the basement.",
-                            LineId = "ammo",
-                            AudioBase64 = null,
-                            DurationMs = null
+                            Items =
+                            [
+                                new PrerenderResultItem
+                                {
+                                    Id = "ammo",
+                                    AudioBase64 = "QQ==",
+                                    DurationMs = 100
+                                },
+                                new PrerenderResultItem
+                                {
+                                    Id = "__deflection__",
+                                    AudioBase64 = "QQ==",
+                                    DurationMs = 100
+                                }
+                            ]
                         }
                     );
-        _clipsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcAudioClip, bool>>()))
-                     .Returns(
-                         new DomainNpcAudioClip
-                         {
-                             VoiceId = "bm_george",
-                             ClipId = "ammo",
-                             FilePath = "2026-06-07/session1_npc1_ammo.wav",
-                             DurationMs = 1200
-                         }
-                     );
 
-        await _sut.HandleTurnAsync(5006, MakeTurnData());
+        await _sut.HandleRegisterAsync(5006, MakeScriptedData());
 
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(s => s.Contains("npc_audio") && s.Contains("QUJD"))), Times.AtLeastOnce);
-        _sessionsContext.Verify(
-            x => x.Update(It.IsAny<Expression<Func<DomainNpcSession, bool>>>(), It.IsAny<UpdateDefinition<DomainNpcSession>>()),
-            Times.Once
-        );
-        _sessionsContext.Verify(
-            x => x.UpdateMany(It.IsAny<Expression<Func<DomainNpcSession, bool>>>(), It.IsAny<UpdateDefinition<DomainNpcSession>>()),
-            Times.Once
-        );
+        capturedRequest.Should().NotBeNull();
+        capturedRequest!.Items.Select(i => i.Id).Should().BeEquivalentTo("ammo", "__deflection__");
+
+        _clipsContext.Verify(x => x.Add(It.Is<DomainNpcAudioClip>(c => c.FilePath.EndsWith(".wav"))), Times.Exactly(2));
+        _audioStore.Verify(x => x.SaveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<byte[]>()), Times.Exactly(2));
+
+        _voiceStore.Verify(x => x.ReadAsync(It.IsAny<string>()), Times.Exactly(FillerIds.Count));
+        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(c => c.Contains("npc_filler"))), Times.AtLeast(FillerIds.Count));
     }
 
     [Fact]
-    public async Task HandleTurnAsync_ScriptedDeflection_LooksUpDeflectionClipWhenLineIdNull()
+    public async Task EmptyNpcId_DoesNotWriteToContexts_AndLogsWarning()
     {
-        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcSession, bool>>())).Returns(MakeScriptedSession());
-        _brainClient.Setup(x => x.RespondAsync(It.IsAny<RespondRequest>()))
-        .ReturnsAsync(
-            new RespondResult
-            {
-                Text = "I cannot help you.",
-                LineId = null,
-                AudioBase64 = null,
-                DurationMs = null
-            }
-        );
+        await _sut.HandleRegisterAsync(5006, MakeRegisterData(npcId: ""));
 
-        DomainNpcAudioClip capturedClipLookup = null;
-        string capturedClipId = null;
-        _clipsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcAudioClip, bool>>()))
-                     .Returns<Func<DomainNpcAudioClip, bool>>(predicate =>
-                         {
-                             var deflectionClip = new DomainNpcAudioClip
-                             {
-                                 SessionId = "session1",
-                                 NpcId = "npc1",
-                                 VoiceId = "bm_george",
-                                 ClipId = "__deflection__",
-                                 FilePath = "2026-06-07/session1_npc1___deflection__.wav",
-                                 DurationMs = 800
-                             };
-                             capturedClipLookup = predicate(deflectionClip) ? deflectionClip : null;
-                             capturedClipId = deflectionClip.ClipId;
-                             return capturedClipLookup;
-                         }
-                     );
-
-        await _sut.HandleTurnAsync(5006, MakeTurnData());
-
-        capturedClipLookup.Should().NotBeNull("deflection clip should be looked up when LineId is null");
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(s => s.Contains("npc_audio"))), Times.AtLeastOnce);
-    }
-
-    [Fact]
-    public async Task HandleTurnAsync_MissingSession_DoesNotSendCommand_AndLogsWarning()
-    {
-        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcSession, bool>>())).Returns((DomainNpcSession)null);
-
-        await _sut.HandleTurnAsync(5006, MakeTurnData());
-
-        _commandSender.Verify(x => x.SendCommandAsync(It.IsAny<int>(), It.IsAny<string>()), Times.Never);
-        _sessionsContext.Verify(
-            x => x.Update(It.IsAny<Expression<Func<DomainNpcSession, bool>>>(), It.IsAny<UpdateDefinition<DomainNpcSession>>()),
-            Times.Never
-        );
+        _sessionsContext.Verify(x => x.Add(It.IsAny<DomainNpcSession>()), Times.Never);
+        _sessionsContext.Verify(x => x.Replace(It.IsAny<DomainNpcSession>()), Times.Never);
+        _brainClient.Verify(x => x.PrerenderAsync(It.IsAny<PrerenderRequest>()), Times.Never);
+        _clacks.Verify(x => x.WarmAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<int>()), Times.Never);
         _logger.Verify(x => x.LogWarning(It.IsAny<string>()), Times.Once);
     }
 
     [Fact]
-    public async Task HandleTurnAsync_BrainReturnsNull_DoesNotSendCommand_AndDoesNotUpdateHistory()
+    public async Task ExistingSession_ReplacesRatherThanAdds()
     {
-        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcSession, bool>>())).Returns(MakeDynamicSession());
-        _brainClient.Setup(x => x.RespondAsync(It.IsAny<RespondRequest>())).ReturnsAsync((RespondResult)null);
+        var existingSession = new DomainNpcSession { Id = "existing-id", NpcId = "npc1" };
+        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<System.Func<DomainNpcSession, bool>>())).Returns(existingSession);
 
-        await _sut.HandleTurnAsync(5006, MakeTurnData());
+        await _sut.HandleRegisterAsync(5006, MakeRegisterData());
 
-        // Only the turn-cancel goes out — the filler loop must stop, not pad a dead turn.
-        _commandSender.Verify(x => x.SendCommandAsync(It.IsAny<int>(), It.Is<string>(c => c.Contains("npc_turn_cancel") && c.Contains("turn7"))), Times.Once);
-        _sessionsContext.Verify(
-            x => x.Update(It.IsAny<Expression<Func<DomainNpcSession, bool>>>(), It.IsAny<UpdateDefinition<DomainNpcSession>>()),
-            Times.Never
-        );
+        _sessionsContext.Verify(x => x.Replace(It.Is<DomainNpcSession>(s => s.Id == "existing-id")), Times.Once);
+        _sessionsContext.Verify(x => x.Add(It.IsAny<DomainNpcSession>()), Times.Never);
     }
 
     [Fact]
-    public async Task HandleTurnAsync_UnnamedAndNotLookedAt_StaysSilent_AndCancelsTheFillerLoop()
+    public async Task PrerenderReturnsNull_LogsWarning_AndDoesNotStoreClips()
     {
-        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcSession, bool>>())).Returns(MakeDynamicSession());
-        var data = MakeTurnData();
-        data["gazeAddressed"] = "false";
+        _brainClient.Setup(x => x.PrerenderAsync(It.IsAny<PrerenderRequest>())).ReturnsAsync((PrerenderResult)null);
 
-        await _sut.HandleTurnAsync(5006, data);
+        await _sut.HandleRegisterAsync(5006, MakeScriptedData());
 
-        // Every talkable NPC in earshot gets the utterance; an unnamed one belongs to
-        // whoever was being looked at, and the rest must stop their fillers.
-        _brainClient.Verify(x => x.RespondAsync(It.IsAny<RespondRequest>()), Times.Never);
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(c => c.Contains("npc_turn_cancel") && c.Contains("turn7"))), Times.Once);
-    }
-
-    [Fact]
-    public async Task HandleTurnAsync_AllNewTurnsWhitespaceText_DropsAll_AndDoesNotCallBrain()
-    {
-        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcSession, bool>>())).Returns(MakeDynamicSession());
-
-        var turnsWithWhitespace = new List<object>
-        {
-            new Dictionary<string, object>
-            {
-                ["speakerId"] = "76561",
-                ["text"] = "   ",
-                ["t"] = 1700000000000L
-            },
-            new Dictionary<string, object>
-            {
-                ["speakerId"] = "76562",
-                ["text"] = "\t\n",
-                ["t"] = 1700000000001L
-            }
-        };
-
-        await _sut.HandleTurnAsync(5006, MakeTurnData(newTurns: turnsWithWhitespace));
-
-        _brainClient.Verify(x => x.RespondAsync(It.IsAny<RespondRequest>()), Times.Never);
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(c => c.Contains("npc_turn_cancel") && c.Contains("turn7"))), Times.Once);
-    }
-
-    [Fact]
-    public async Task HandleMissionEndedAsync_DeletesBothContextsForSession()
-    {
-        await _sut.HandleMissionEndedAsync("sess1");
-
-        _sessionsContext.Verify(x => x.DeleteMany(It.IsAny<Expression<Func<DomainNpcSession, bool>>>()), Times.Once);
-        _clipsContext.Verify(x => x.DeleteMany(It.IsAny<Expression<Func<DomainNpcAudioClip, bool>>>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task HandleMissionEndedAsync_EmptySessionId_DoesNotCallDeleteMany()
-    {
-        await _sut.HandleMissionEndedAsync(string.Empty);
-
-        _sessionsContext.Verify(x => x.DeleteMany(It.IsAny<Expression<Func<DomainNpcSession, bool>>>()), Times.Never);
-        _clipsContext.Verify(x => x.DeleteMany(It.IsAny<Expression<Func<DomainNpcAudioClip, bool>>>()), Times.Never);
-    }
-
-    [Fact]
-    public async Task HandleTurnAsync_DynamicTurn_StreamsFramesThenEnd()
-    {
-        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcSession, bool>>())).Returns(MakeDynamicSession());
-        _brainClient.Setup(x => x.RespondAsync(It.IsAny<RespondRequest>()))
-        .ReturnsAsync(
-            new RespondResult
-            {
-                Text = "go away",
-                Mood = "neutral",
-                VoiceId = "bm_george"
-            }
-        );
-        _clacks.Setup(x => x.SpeakStreamAsync("npc-voice", "go away", "bm_george", It.IsAny<Func<string, Task>>()))
-               .Returns(async (string r, string t, string v, Func<string, Task> onFrame) =>
-                   {
-                       await onFrame("QQ==");
-                       await onFrame("Qg==");
-                   }
-               );
-
-        await _sut.HandleTurnAsync(5006, MakeTurnData());
-
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(s => s.Contains("npc_audio_frame") && s.Contains("turn7"))), Times.Exactly(2));
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(s => s.Contains("npc_audio_end") && s.Contains("turn7"))), Times.Once);
+        _clipsContext.Verify(x => x.Add(It.IsAny<DomainNpcAudioClip>()), Times.Never);
         _audioStore.Verify(x => x.SaveAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<byte[]>()), Times.Never);
+        _logger.Verify(x => x.LogWarning(It.IsAny<string>()), Times.Once);
     }
 
     [Fact]
-    public async Task HandleTurnAsync_DynamicTurn_StreamFailureCancelsWithoutHistory()
+    public async Task RegisterDynamicNpc_FillerPushCommands_ContainCorrectFillerIds()
     {
-        _sessionsContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainNpcSession, bool>>())).Returns(MakeDynamicSession());
-        _brainClient.Setup(x => x.RespondAsync(It.IsAny<RespondRequest>()))
-        .ReturnsAsync(
-            new RespondResult
-            {
-                Text = "go away",
-                Mood = "neutral",
-                VoiceId = "bm_george"
-            }
-        );
-        _clacks.Setup(x => x.SpeakStreamAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Func<string, Task>>()))
-               .ThrowsAsync(new IOException("mesh down"));
+        var pushedCommands = new List<string>();
+        _commandSender.Setup(x => x.SendCommandAsync(5006, It.IsAny<string>()))
+                      .Callback<int, string>((_, cmd) => pushedCommands.Add(cmd))
+                      .Returns(Task.CompletedTask);
 
-        await _sut.HandleTurnAsync(5006, MakeTurnData());
+        await _sut.HandleRegisterAsync(5006, MakeRegisterData());
 
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(s => s.Contains("npc_turn_cancel") && s.Contains("turn7"))), Times.Once);
-        _commandSender.Verify(x => x.SendCommandAsync(5006, It.Is<string>(s => s.Contains("npc_audio_end"))), Times.Never);
-        _sessionsContext.Verify(
-            x => x.Update(It.IsAny<Expression<Func<DomainNpcSession, bool>>>(), It.IsAny<UpdateDefinition<DomainNpcSession>>()),
-            Times.Never
-        );
+        pushedCommands.Should().HaveCountGreaterThanOrEqualTo(4);
+        pushedCommands.Should().Contain(c => c.Contains("\"npc_filler\""));
+        foreach (var fillerId in FillerIds)
+        {
+            pushedCommands.Should().Contain(c => c.Contains($"\"{fillerId}\""));
+        }
     }
 }

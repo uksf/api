@@ -174,7 +174,6 @@ public class PersistenceDataMigrationTests
     [Fact]
     public void UnwrapDiscriminators_HandlesRealWorldPlayerLoadout()
     {
-        // Simulates the player loadout structure with nested _t/_v wrappers
         var input = new BsonDocument
         {
             {
@@ -250,7 +249,6 @@ public class PersistenceDataMigrationTests
     [Fact]
     public void UnwrapDiscriminators_RecursivelyProcessesAllNestedLevels()
     {
-        // Three levels of nesting
         var input = new BsonDocument
         {
             { "_t", "System.Object[]" },

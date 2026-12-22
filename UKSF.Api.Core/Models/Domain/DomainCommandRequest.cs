@@ -1,5 +1,6 @@
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Attributes;
+using System.Text.Json.Serialization;
 
 namespace UKSF.Api.Core.Models.Domain;
 
@@ -45,6 +46,9 @@ public class DomainCommandRequest : MongoObject
     public Dictionary<string, ReviewState> Reviews { get; set; } = new();
 
     public ReviewState? OverriddenState { get; set; }
+
+    [JsonIgnore]
+    public ReviewState? Outcome { get; set; }
 
     [BsonRepresentation(BsonType.ObjectId)]
     public string OverriddenBy { get; set; }

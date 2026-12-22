@@ -6,9 +6,11 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
+using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -32,11 +34,10 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
             Id = "s1",
             ApiPort = 2303,
             ProcessId = 1,
-            Status = new GameServerStatus()
+            Status = new GameServerStatus { MaxPlayers = "40" }
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetMaxPlayerCountFromConfig(server)).Returns("40");
         _mockHelpers.Setup(x => x.StripMilliseconds(It.IsAny<TimeSpan>())).Returns(TimeSpan.Zero);
 
         var data = new Dictionary<string, object>
@@ -63,7 +64,10 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
         server.Status.HeadlessClientCount.Should().Be(1);
         server.Status.MaxPlayers.Should().Be("40");
         server.Status.StartedAt.Should().NotBeNull();
-        _mockContext.Verify(x => x.Replace(server), Times.Once);
+        _mockContext.Verify(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()), Times.Once);
+        _mockContext.Verify(x => x.Replace(It.IsAny<DomainGameServer>()), Times.Never);
+        _mockContext.Verify(x => x.Get(), Times.Never);
+        _mockContext.Verify(x => x.GetSingle(server.Id), Times.Exactly(2));
         _mockServersClient.Verify(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()), Times.Once);
     }
 
@@ -149,11 +153,10 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
             Id = "s1",
             ApiPort = 2303,
             ProcessId = 1,
-            Status = new GameServerStatus()
+            Status = new GameServerStatus { MaxPlayers = "40" }
         };
         _servers.Add(server);
         _mockContext.Setup(x => x.GetSingle(It.IsAny<Func<DomainGameServer, bool>>())).Returns(server);
-        _mockHelpers.Setup(x => x.GetMaxPlayerCountFromConfig(server)).Returns("40");
         _mockHelpers.Setup(x => x.StripMilliseconds(It.IsAny<TimeSpan>())).Returns(TimeSpan.FromSeconds(120));
 
         var data = new Dictionary<string, object>
@@ -174,5 +177,56 @@ public class GameServerProcessManagerServerStatusTests : GameServerProcessManage
         server.Status.HeadlessClientCount.Should().Be(2);
         server.Status.MaxPlayers.Should().Be("40");
         server.Status.Launching.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task HandleServerStatusAsync_WhileItsSendIsHeld_LetsAQueuedStopEnterTheServerLock()
+    {
+        var server = new DomainGameServer
+        {
+            Id = "s1",
+            Name = "Test",
+            ApiPort = 2303,
+            ProcessId = 1,
+            Status = new GameServerStatus { Running = true }
+        };
+        _servers.Add(server);
+        var sendHeld = new TaskCompletionSource();
+        var sendGate = new TaskCompletionSource();
+        var sends = 0;
+        _mockServersClient.Setup(x => x.ReceiveServerUpdate(It.IsAny<GameServerUpdate>()))
+                          .Returns(() =>
+                              {
+                                  if (Interlocked.Increment(ref sends) > 1)
+                                  {
+                                      return Task.CompletedTask;
+                                  }
+
+                                  sendHeld.SetResult();
+                                  return sendGate.Task;
+                              }
+                          );
+        var stopEntered = new TaskCompletionSource();
+        var writes = 0;
+        _mockContext.Setup(x => x.Update(server.Id, It.IsAny<UpdateDefinition<DomainGameServer>>()))
+                    .Callback(() =>
+                        {
+                            if (Interlocked.Increment(ref writes) == 2)
+                            {
+                                stopEntered.SetResult();
+                            }
+                        }
+                    )
+                    .Returns(Task.CompletedTask);
+
+        var heartbeat = _sut.HandleServerStatusAsync(2303, new Dictionary<string, object> { ["map"] = "Altis" });
+        await sendHeld.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var stop = _sut.StopServerAsync(server);
+        var entered = await Task.WhenAny(stopEntered.Task, Task.Delay(TimeSpan.FromSeconds(5)));
+        sendGate.SetResult();
+        await Task.WhenAll(heartbeat, stop).WaitAsync(TimeSpan.FromSeconds(5));
+
+        entered.Should().BeSameAs(stopEntered.Task);
+        server.Status.StopPhase.Should().Be(StopPhase.Ending);
     }
 }

@@ -22,9 +22,11 @@ dotnet run --project UKSF.Api/UKSF.Api.csproj
 dotnet publish UKSF.Api/UKSF.Api.csproj -c Release -o bin/UKSF.Api
 ```
 
+Local admin token for `http://127.0.0.1:5500` (401 means missing or expired): `node Scripts/mint-dev-jwt.mjs` prints a 24 h JWT. Send it as `Authorization: Bearer <token>`. `--help` lists the options.
+
 ## Architecture Overview
 
-This is a .NET 10 modular monolith API for UKSF, using MongoDB for data persistence and SignalR for real-time communication.
+This is a .NET 11 modular monolith API for UKSF, using MongoDB for data persistence and SignalR for real-time communication.
 
 ### Solution Structure
 
@@ -33,7 +35,6 @@ This is a .NET 10 modular monolith API for UKSF, using MongoDB for data persiste
 - **UKSF.Api.Modpack** - Modpack building and Steam Workshop mod processing
 - **UKSF.Api.ArmaServer** - Game server management
 - **UKSF.Api.ArmaMissions** - Mission file management
-- **UKSF.Api.Launcher** - Launcher functionality (incomplete/abandoned project — ignore Launcher-related issues)
 - **UKSF.Api.Integrations.*** - Discord, Teamspeak, Instagram integrations
 - **Tests/** - Test projects mirror source structure with `.Tests` suffix
 
@@ -118,7 +119,7 @@ SignalR hubs for live updates:
 - Mock `IFileSystemService` for file operations
 - If temp files are needed, use `Path.GetTempPath()` with cleanup in teardown
 - **Never read from or write to production paths** (modpack dirs, mission dirs, config files)
-- Mock `IMissionService`, `IModpackService`, `ILauncherFileService` for file-heavy services
+- Mock `IMissionService` and `IModpackService` for file-heavy services
 
 #### Process Execution (External Programs)
 - Mock `IProcessUtilities` — never launch real processes (game servers, Teamspeak, etc.)
@@ -164,14 +165,13 @@ SignalR hubs for live updates:
 - When investigating bugs and issues, you should always write a failing test first to replicate the behaviour. The expectation is that these tests should then pass when the implementation is fixed. You must always triple check the test fails for the correct reason, to be highly certain it is not failing for an unrelated reason. When taking this approach, do not continue if the tests are unable to run or you cannot get test output to verify the test does fail in practice.
 - Always write tests for the whole code files that are being edited, but don't duplicate coverage. Do this before making implementation changes and verify the tests pass before editing implementation code files
 
-## Brain & skills
+## Knowledge and skills
 
-- **Vault:** `work/uksf-api/index.md` (backlog, specs, plans) and `work/uksf/index.md`
-  (cross-repo/deploy) in the Brain vault (`E:/Workspace/workshop/Brain`).
-  Entity `entities/uksf-api-stack.md` mirrors this stack; sources under `sources/uksf/`
-  (signalr-core, masstransit-saga-state-machine, mongo2go);
-  `concepts/signalr-json-casing-mismatch.md` documents a silent SignalR push bug.
-- **Skills:** `api-deep-review` (run before `/code-review` on C# changes), `local-dev`
-  (run/restart the API), `fullstack-deep-review` for changes spanning web.
+- **Knowledge:** install the UKSF agent kit from [`uksf/agents`](https://github.com/uksf/agents)
+  (its README has the steps for Claude Code and pi), then read the `uksf-knowledge` skill.
+  `references/entities/uksf-api-stack.md` mirrors this stack;
+  `references/concepts/signalr-json-casing-mismatch.md` documents a silent SignalR push bug.
+- **Review:** apply `references/concepts/uksf-api-code-review-criteria.md` from `uksf-knowledge`
+  to C# changes. For changes spanning web, also apply `uksf-web-code-review-criteria.md`.
 - **CI and deploy:** GitHub Actions `.github/workflows/deploy-linux.yml` builds, tests and
   deploys dev and prod to uksf-server on every push to `main`.

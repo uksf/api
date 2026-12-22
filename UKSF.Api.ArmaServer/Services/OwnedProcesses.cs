@@ -1,11 +1,19 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Telemetry;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Processes;
 
 namespace UKSF.Api.ArmaServer.Services;
 
-public static class OwnedProcesses
+internal enum OwnedProcessState
+{
+    Matches,
+    Gone,
+    Unknown
+}
+
+public static partial class OwnedProcesses
 {
     public static DateTime CanonicalStartTime(DateTime time)
     {
@@ -13,52 +21,70 @@ public static class OwnedProcesses
         return new DateTime(utc.Ticks - utc.Ticks % TimeSpan.TicksPerMillisecond, DateTimeKind.Utc);
     }
 
-    public static DateTime? StartTimeOf(Process process)
+    public static TrackedProcess Track(int processId)
     {
-        try
-        {
-            if (process is null)
-            {
-                return null;
-            }
-
-            return OperatingSystem.IsLinux() ? LinuxProcessStartTime.Read(process.Id) : CanonicalStartTime(process.StartTime);
-        }
-        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException or NotSupportedException)
+        if (processId <= 0)
         {
             return null;
         }
+
+        var sighting = ReadSighting(processId);
+        return sighting is { Sight: ProcessSight.Present, WallStart: { } startedAt }
+            ? new TrackedProcess(processId, startedAt, sighting.BootId, sighting.StartTicks)
+            : null;
     }
 
-    public static TrackedProcess Track(this IProcessUtilities processUtilities, int processId) =>
-        StartTimeOf(processUtilities.FindProcessById(processId)) is { } startedAt ? new TrackedProcess(processId, startedAt) : null;
+    internal static OwnedProcessState Probe(TrackedProcess tracked) =>
+        tracked is null || tracked.ProcessId <= 0 ? OwnedProcessState.Unknown : Classify(tracked, ReadSighting(tracked.ProcessId));
 
-    public static Process TryOpen(this IProcessUtilities processUtilities, TrackedProcess tracked)
+    public static TrackedProcess Held(LaunchedProcess launched) =>
+        launched.Tracked ?? (launched.ProcessId > 0 ? new TrackedProcess(launched.ProcessId, default) : null);
+
+    public static Process KillOwned(this IProcessUtilities processUtilities, TrackedProcess tracked)
     {
-        if (tracked is null)
+        if (Probe(tracked) != OwnedProcessState.Matches)
         {
             return null;
         }
 
         var process = processUtilities.FindProcessById(tracked.ProcessId);
-        try
-        {
-            return process is { HasExited: false } && StartTimeOf(process) == tracked.StartedAt ? process : null;
-        }
-        catch (Exception exception) when (exception is Win32Exception or InvalidOperationException)
+        if (process is null)
         {
             return null;
         }
+
+        try
+        {
+            if (Probe(tracked) != OwnedProcessState.Matches)
+            {
+                return null;
+            }
+
+            processUtilities.KillProcess(process);
+            var owned = process;
+            process = null;
+            return owned;
+        }
+        finally
+        {
+            process?.Dispose();
+        }
     }
 
-    public static bool TryKill(this IProcessUtilities processUtilities, TrackedProcess tracked)
+    internal static async Task WaitUntilGoneAsync(IReadOnlyList<TrackedProcess> processes, int pollMs, IUksfLogger logger, string owner)
     {
-        if (processUtilities.TryOpen(tracked) is not { } process)
+        var warned = false;
+        while (!processes.All(tracked => Probe(tracked) == OwnedProcessState.Gone))
         {
-            return false;
-        }
+            if (!warned)
+            {
+                logger.LogWarning(
+                    $"{owner} processes {string.Join(", ", processes.Select(x => x.ProcessId))} have not exited; the launch slot stays held until they do"
+                );
+                warned = true;
+            }
 
-        processUtilities.KillProcess(process);
-        return true;
+            await Task.Delay(pollMs);
+        }
     }
 }

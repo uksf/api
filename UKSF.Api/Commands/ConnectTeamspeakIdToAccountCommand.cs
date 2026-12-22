@@ -22,13 +22,12 @@ public class ConnectTeamspeakIdToAccountCommand(
 {
     public async Task<DomainAccount> ExecuteAsync(string accountId, string teamspeakId, string code)
     {
-        var account = accountContext.GetSingle(accountId);
-        if (await confirmationCodeService.GetConfirmationCodeValue(code) != teamspeakId)
+        if (!await confirmationCodeService.TryConsume(code, teamspeakId))
         {
-            await confirmationCodeService.ClearConfirmationCodes(x => x.Value == teamspeakId);
             throw new InvalidConfirmationCodeException();
         }
 
+        var account = accountContext.GetSingle(accountId);
         account.TeamspeakIdentities ??= [];
         account.TeamspeakIdentities.Add(int.Parse(teamspeakId));
         await accountContext.Update(account.Id, Builders<DomainAccount>.Update.Set(x => x.TeamspeakIdentities, account.TeamspeakIdentities));

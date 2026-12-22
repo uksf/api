@@ -1,8 +1,14 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Net.Http;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
+using MongoDB.Driver;
+using UKSF.Api.ArmaServer.Telemetry;
+using UKSF.Api.ArmaServer.Tests.Controllers;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
@@ -28,12 +34,13 @@ public abstract class GameServerProcessManagerTestBase
     protected readonly Mock<IMissionSessionCaptureService> _mockOpSessionCaptureService = new();
     protected readonly Mock<IVariablesService> _mockVariablesService = new();
     protected readonly Mock<IUksfLogger> _mockLogger = new();
+    protected readonly Mock<IMissionFileAoService> _mockMissionFileAo = new();
     protected readonly Mock<IServersClient> _mockServersClient;
     protected readonly GameServerProcessManager _sut;
     protected readonly List<DomainGameServer> _servers = [];
     protected static readonly DateTime HeadlessClientStart = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-    protected GameServerProcessManagerTestBase()
+    protected GameServerProcessManagerTestBase(TelemetryService telemetry = null)
     {
         var mockClients = new Mock<IHubClients<IServersClient>>();
         _mockServersClient = new Mock<IServersClient>();
@@ -43,6 +50,11 @@ public abstract class GameServerProcessManagerTestBase
                     .Returns<string>(id => _servers.FirstOrDefault(server => server.Id == id) ??
                                            _mockContext.Object.Get()?.FirstOrDefault(server => server.Id == id)
                     );
+        _mockContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<DomainGameServer, bool>>>(), It.IsAny<Expression<Func<DomainGameServer, object>>>()))
+                    .Returns((Expression<Func<DomainGameServer, bool>> filter, Expression<Func<DomainGameServer, object>> _) =>
+                                 _servers.FirstOrDefault(filter.Compile())
+                    );
+        _mockContext.Setup(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<DomainGameServer>>())).Returns(Task.CompletedTask);
 
         _sut = new GameServerProcessManager(
             _mockContext.Object,
@@ -55,7 +67,9 @@ public abstract class GameServerProcessManagerTestBase
             _mockMissionStatsService.Object,
             _mockOpSessionCaptureService.Object,
             _mockVariablesService.Object,
-            _mockLogger.Object
+            _mockLogger.Object,
+            _mockMissionFileAo.Object,
+            (telemetry ?? new TelemetryService(new TelemetryMemoryIndex(), new ConfigurationBuilder().Build())).Started()
         );
     }
 }

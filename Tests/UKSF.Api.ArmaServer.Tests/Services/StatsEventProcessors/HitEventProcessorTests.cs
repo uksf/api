@@ -112,7 +112,6 @@ public class HitEventProcessorTests
         ammoStats.MinEngagementDistance.Should().Be(150);
         ammoStats.MaxEngagementDistance.Should().Be(300);
 
-        // Weapon-level totals should also be maintained
         var weaponStats = stats.WeaponBreakdown["rhs_weap_m4a1"];
         weaponStats.Hits.Should().Be(2);
         weaponStats.EngagementDistanceSum.Should().Be(450);
@@ -246,7 +245,6 @@ public class HitEventProcessorTests
         ammo2.BodyPartHits.Should().NotContainKey("head");
         ammo2.MaxEngagementDistance.Should().Be(400);
 
-        // Weapon-level should have both
         var weapon = stats.WeaponBreakdown["rhs_weap_m4a1"];
         weapon.Hits.Should().Be(2);
         weapon.MinEngagementDistance.Should().Be(200);

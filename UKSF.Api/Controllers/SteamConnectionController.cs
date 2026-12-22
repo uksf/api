@@ -1,59 +1,94 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
 using UKSF.Api.Core.Configuration;
-using UKSF.Api.Core.Services;
+using UKSF.Api.Core.Exceptions;
+using UKSF.Api.Models.Request;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Controllers;
 
 [Route("[controller]")]
-public class SteamConnectionController : ControllerBase
+public class SteamConnectionController(IOptions<AppSettings> options, ISteamLinkService links) : ControllerBase
 {
-    private readonly IConfirmationCodeService _confirmationCodeService;
-    private readonly string _url;
-    private readonly string _urlReturn;
-
-    public SteamConnectionController(IConfirmationCodeService confirmationCodeService, IOptions<AppSettings> options)
-    {
-        _confirmationCodeService = confirmationCodeService;
-
-        var appSettings = options.Value;
-        _url = appSettings.RedirectApiUrl;
-        _urlReturn = appSettings.RedirectUrl;
-    }
+    private readonly AppSettings _settings = options.Value;
 
     [HttpGet]
-    public IActionResult Get()
-    {
-        return Challenge(new AuthenticationProperties { RedirectUri = $"{_url}/steamconnection/success" }, "Steam");
-    }
+    public IActionResult Get() => RejectOldStart();
 
     [HttpGet("application")]
-    public IActionResult GetFromApplication()
-    {
-        return Challenge(new AuthenticationProperties { RedirectUri = $"{_url}/steamconnection/success/application" }, "Steam");
-    }
+    public IActionResult GetFromApplication() => RejectOldStart();
 
-    [HttpGet("success")]
-    public async Task<IActionResult> Success([FromQuery] string id)
+    [HttpPost("start")]
+    [Authorize]
+    public async Task<IActionResult> Start([FromBody] SteamConnectionStartRequest request)
     {
-        return Redirect($"{_urlReturn}/profile?{await GetUrlParameters(id)}");
-    }
-
-    [HttpGet("success/application")]
-    public async Task<IActionResult> SuccessFromApplication([FromQuery] string id)
-    {
-        return Redirect($"{_urlReturn}/application?{await GetUrlParameters(id)}");
-    }
-
-    private async Task<string> GetUrlParameters(string id)
-    {
-        if (string.IsNullOrEmpty(id))
+        var origin = links.CanonicalOrigin(_settings, request?.ReturnOrigin);
+        if (origin is null)
         {
-            return "steamid=fail";
+            throw new UksfException("Return origin is not allowed", 400);
         }
 
-        var code = await _confirmationCodeService.CreateConfirmationCode(id);
-        return $"validation={code}&steamid={id}";
+        var accountId = User.FindFirstValue(ClaimTypes.Sid);
+        var started = await links.Start(accountId, origin, request.Application);
+        SteamLinkService.IssueBrowserCookie(Response, started.Token, started.BrowserSecret);
+        return Ok(new { url = $"{ApiUrl()}/steamconnection/challenge/{started.Token}" });
     }
+
+    [HttpGet("challenge/{transaction}")]
+    public async Task<IActionResult> Challenge(string transaction)
+    {
+        if (!await links.BoundToBrowser(transaction, SteamLinkService.ReadBrowserSecret(Request, transaction)))
+        {
+            return BadRequest();
+        }
+
+        var link = await links.FindActive(transaction);
+        if (link is null)
+        {
+            return BadRequest();
+        }
+
+        var path = link.Application ? "success/application" : "success";
+        return Challenge(new AuthenticationProperties { RedirectUri = $"{ApiUrl()}/steamconnection/{path}/{transaction}" }, "Steam");
+    }
+
+    [HttpGet("success/{transaction?}")]
+    public Task<IActionResult> Success([FromQuery] string validation, [FromQuery] string steamid, string transaction = null)
+    {
+        return Return(transaction, false, "profile", validation, steamid);
+    }
+
+    [HttpGet("success/application/{transaction?}")]
+    public Task<IActionResult> SuccessFromApplication([FromQuery] string validation, [FromQuery] string steamid, string transaction = null)
+    {
+        return Return(transaction, true, "application", validation, steamid);
+    }
+
+    private async Task<IActionResult> Return(string transaction, bool application, string page, string validation, string steamid)
+    {
+        var link = await links.FindActive(transaction);
+        var origin = link is not null && link.Application == application ? link.ReturnOrigin : Fallback();
+        var matched = link is not null && link.Application == application && link.SteamId == steamid && transaction == validation && WellFormed(steamid);
+        var query = matched ? $"validation={validation}&steamid={steamid}" : "steamid=fail";
+        return Redirect($"{origin}/{page}?{query}");
+    }
+
+    private string Fallback()
+    {
+        if (!string.IsNullOrWhiteSpace(_settings.WebUrl) && WebOrigin.TryCanonicalise(_settings.WebUrl, out var origin))
+        {
+            return origin;
+        }
+
+        return _settings.RedirectUrl;
+    }
+
+    private string ApiUrl() => _settings.RedirectApiUrl?.TrimEnd('/');
+
+    private static IActionResult RejectOldStart() => throw new UksfException("Steam connection must be started while signed in", 400);
+
+    private static bool WellFormed(string steamid) => steamid is { Length: 17 } && steamid.All(static x => x is >= '0' and <= '9');
 }

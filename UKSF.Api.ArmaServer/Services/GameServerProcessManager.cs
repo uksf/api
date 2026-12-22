@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using Microsoft.AspNetCore.SignalR;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models;
+using UKSF.Api.ArmaServer.Telemetry;
 using UKSF.Api.ArmaServer.Signalr.Clients;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
 using UKSF.Api.Core;
@@ -23,15 +24,15 @@ public partial class GameServerProcessManager(
     IMissionStatsService missionStatsService,
     IMissionSessionCaptureService missionSessionCaptureService,
     IVariablesService variablesService,
-    IUksfLogger logger
+    IUksfLogger logger,
+    IMissionFileAoService missionFileAoService,
+    TelemetryService telemetryService
 ) : IGameServerProcessManager
 {
-    private readonly ConcurrentDictionary<string, GameServerStatus> StatusCache = new();
-
-    private static readonly TimeSpan CommandTimeoutUnderServerLock = TimeSpan.FromSeconds(5);
-    private const string SqfShutdownCommandEnvelope = "[\"shutdown\"]";
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _serverLocks = new();
-    private readonly ConcurrentDictionary<string, DateTime> _shutdownSentAt = new();
+    private readonly ConcurrentDictionary<string, (TrackedProcess Process, DateTime SentAt)> _shutdownRequests = new();
+    private readonly ConcurrentDictionary<string, bool> _watchdogWarned = new();
+    private readonly ConcurrentDictionary<string, bool> _orphanWarned = new();
     private readonly Lock _monitorLock = new();
     private bool _monitorRunning;
 
@@ -39,6 +40,22 @@ public partial class GameServerProcessManager(
     {
         return _serverLocks.GetOrAdd(serverId, _ => new SemaphoreSlim(1, 1));
     }
+
+    private Task WithRequestedProcessesAsync(DomainGameServer requested, Func<DomainGameServer, Task> action) =>
+        WithCurrentServerAsync(
+            requested.Id,
+            current =>
+            {
+                if (requested.ProcessId != current.ProcessId ||
+                    requested.ServerProcess != current.ServerProcess ||
+                    !requested.HeadlessClients.ToHashSet().SetEquals(current.HeadlessClients))
+                {
+                    throw new BadRequestException($"The processes for '{current.Name}' changed. Reload the page and try again");
+                }
+
+                return action(current);
+            }
+        );
 
     private async Task<bool> WithCurrentServerAsync(string serverId, Func<DomainGameServer, Task> action, bool waitForLock = true)
     {
@@ -71,7 +88,7 @@ public partial class GameServerProcessManager(
 
     private Task<bool> WithCurrentServerAsync(int apiPort, string eventName, Func<DomainGameServer, Task> action)
     {
-        var serverId = gameServersContext.GetSingle(x => x.ApiPort == apiPort)?.Id;
+        var serverId = gameServersContext.FindFirst(x => x.ApiPort == apiPort)?.Id;
         if (serverId is null)
         {
             logger.LogWarning($"Received {eventName} but no server matches apiPort {apiPort}");
@@ -81,51 +98,39 @@ public partial class GameServerProcessManager(
         return WithCurrentServerAsync(serverId, action);
     }
 
-    public int GetInstanceCount()
-    {
-        return gameServersContext.Get().Sum(server => (server.ProcessId is null ? 0 : 1) + server.HeadlessClients.Count);
-    }
-
-    public async Task PushServerUpdateAsync(DomainGameServer server)
-    {
-        server.LogSources = rptLogService.GetLogSources(server);
-        var update = new GameServerUpdate { Server = server, InstanceCount = GetInstanceCount() };
-        await serversHub.Clients.All.ReceiveServerUpdate(update);
-    }
-
-    public async Task PushAllServersUpdateAsync()
-    {
-        var servers = gameServersContext.Get().ToList();
-        foreach (var server in servers)
-        {
-            server.LogSources = rptLogService.GetLogSources(server);
-        }
-
-        var update = new GameServersUpdate
-        {
-            Servers = servers,
-            Missions = missionsService.GetActiveMissions(),
-            InstanceCount = GetInstanceCount()
-        };
-        await serversHub.Clients.All.ReceiveServersUpdate(update);
-    }
-
     public async Task LaunchServerAsync(DomainGameServer requested, string missionName, string launchedBy, int playerCount)
     {
-        var launched = await WithCurrentServerAsync(requested.Id, server => LaunchCurrentServerAsync(server, missionName, launchedBy, playerCount));
-        if (!launched)
+        try
         {
-            throw new BadRequestException($"Server '{requested.Name}' no longer exists");
+            var launched = await WithCurrentServerAsync(requested.Id, server => LaunchCurrentServerAsync(server, missionName, launchedBy, playerCount));
+            if (!launched)
+            {
+                throw new BadRequestException($"Server '{requested.Name}' no longer exists");
+            }
         }
-
-        EnsureMonitorRunning();
+        finally
+        {
+            EnsureMonitorRunning();
+        }
     }
 
     private async Task LaunchCurrentServerAsync(DomainGameServer server, string missionName, string launchedBy, int playerCount)
     {
-        if (server.Status.Running || server.Status.Launching || TryOpenOwnedProcess(server.ServerProcess) is not null)
+        if (server.Status.Running || server.Status.Launching || OwnedProcesses.Probe(server.ServerProcess) == OwnedProcessState.Matches)
         {
             throw new BadRequestException($"Server '{server.Name}' is already running");
+        }
+
+        if (!Exited(server))
+        {
+            throw new BadRequestException($"Server '{server.Name}' cannot launch until its previous process PID {server.ProcessId} is proven to have exited");
+        }
+
+        if (server.HeadlessClients.FirstOrDefault(headlessClient => !Gone(headlessClient)) is { } surviving)
+        {
+            throw new BadRequestException(
+                $"Server '{server.Name}' cannot launch until its headless client PID {surviving.ProcessId} is proven to have exited. Kill it from the server row"
+            );
         }
 
         await File.WriteAllTextAsync(
@@ -133,9 +138,8 @@ public partial class GameServerProcessManager(
             gameServerHelpers.FormatGameServerConfig(server, playerCount, missionName)
         );
 
-        server.Status = new GameServerStatus { Launching = true };
-        server.HeadlessClients.Clear();
-        StatusCache.TryRemove(server.Id, out _);
+        server.Status = new GameServerStatus { Launching = true, MaxPlayers = playerCount.ToString() };
+        server.HeadlessClients = [];
 
         if (missionName is not null)
         {
@@ -158,103 +162,57 @@ public partial class GameServerProcessManager(
             server.LaunchedBy = launchedBy;
         }
 
-        var launchArguments = gameServerHelpers.FormatGameServerLaunchArguments(server);
-        server.ProcessId = processUtilities.LaunchManagedProcess(
-            gameServerHelpers.GetGameServerExecutablePath(server),
-            launchArguments,
-            ProcessPriorityClass.AboveNormal
+        var executable = gameServerHelpers.GetGameServerExecutablePath(server);
+        var launch = telemetryService.Begin(server.Id, executable);
+        var dedicated = launch.Start(
+            processUtilities,
+            executable,
+            gameServerHelpers.FormatGameServerLaunchArguments(server),
+            ProcessPriorityClass.AboveNormal,
+            "dedi"
         );
-        server.ProcessStartedAt = Track(server.ProcessId.Value)?.StartedAt;
-        await gameServersContext.Replace(server);
+        server.ProcessId = dedicated.ProcessId;
+        SetServerProcess(server, dedicated.Tracked);
+        if (dedicated.Tracked is null)
+        {
+            logger.LogError($"Server '{server.Name}' started as PID {dedicated.ProcessId} but its process identity could not be read");
+        }
+
+        await gameServersContext.Update(server.Id, GameServerUpdates.ProcessState(server));
 
         await Task.Delay(TimeSpan.FromMilliseconds(50));
 
         for (var index = 0; index < server.NumberHeadlessClients; index++)
         {
-            launchArguments = gameServerHelpers.FormatHeadlessClientLaunchArguments(server, index);
-            var headlessClient = Track(
-                processUtilities.LaunchManagedProcess(gameServerHelpers.GetGameServerExecutablePath(server), launchArguments, ProcessPriorityClass.AboveNormal)
+            var slot = $"hc-{index}";
+            var headless = launch.Start(
+                processUtilities,
+                executable,
+                gameServerHelpers.FormatHeadlessClientLaunchArguments(server, index),
+                ProcessPriorityClass.AboveNormal,
+                slot
             );
-            if (headlessClient is not null)
+            if (OwnedProcesses.Held(headless) is { } held)
             {
-                server.HeadlessClients.Add(headlessClient);
+                server.HeadlessClients.Add(held);
             }
 
+            if (headless.Tracked is null)
+            {
+                logger.LogError($"Headless client {slot} of '{server.Name}' started as PID {headless.ProcessId} but its identity could not be read");
+            }
+
+            await gameServersContext.Update(server.Id, GameServerUpdates.HeadlessClients(server.HeadlessClients));
             await Task.Delay(TimeSpan.FromMilliseconds(50));
         }
 
-        await gameServersContext.Replace(server);
         await PushServerUpdateAsync(server);
     }
 
-    public async Task StopServerAsync(DomainGameServer requested)
+    private static void SetServerProcess(DomainGameServer server, TrackedProcess tracked)
     {
-        await WithCurrentServerAsync(requested.Id, StopCurrentServerAsync);
-        EnsureMonitorRunning();
-    }
-
-    private async Task StopCurrentServerAsync(DomainGameServer server)
-    {
-        if (StopPhaseWatchdog.Rank(server.Status.StopPhase) > 0 && !ShutdownUnacknowledged(server.Status))
-        {
-            logger.LogWarning($"Ignoring stop for '{server.Name}': it is already stopping in phase {server.Status.StopPhase}");
-            return;
-        }
-
-        if (!server.Status.Running || !StopPhaseWatchdog.MissionLoaded(server.Status))
-        {
-            await KillServerCoreAsync(server);
-            await PushServerUpdateAsync(server);
-            return;
-        }
-
-        if (server.Status.StopPhase == StopPhase.None)
-        {
-            server.Status.StopPhase = StopPhase.Ending;
-            server.Status.StopRequestedAt = DateTime.UtcNow;
-            server.Status.StopPhaseEnteredAt = null;
-            server.Status.KillAllowedAt = StopPhaseWatchdog.KillOfferAt(server.Status);
-            await gameServersContext.Replace(server);
-        }
-
-        await SendShutdownCommandAsync(server);
-        await PushServerUpdateAsync(server);
-    }
-
-    private static bool ShutdownUnacknowledged(GameServerStatus status) => status.StopPhase == StopPhase.Ending && status.StopPhaseEnteredAt is null;
-
-    private async Task SendShutdownCommandAsync(DomainGameServer server)
-    {
-        _shutdownSentAt[server.Id] = DateTime.UtcNow;
-        if (TryOpenOwnedProcess(server.ServerProcess) is null)
-        {
-            logger.LogWarning($"Not sending shutdown for '{server.Name}': the server process this API launched is no longer running");
-            return;
-        }
-
-        await SendShutdownAsync(server.ApiPort, $"game server '{server.Name}'");
-    }
-
-    private async Task SendShutdownAsync(int port, string context)
-    {
-        try
-        {
-            using var client = httpClientFactory.CreateClient();
-            client.Timeout = CommandTimeoutUnderServerLock;
-            var content = new StringContent(SqfShutdownCommandEnvelope, System.Text.Encoding.UTF8, "text/plain");
-            await client.PostAsync($"http://127.0.0.1:{port}/command", content);
-        }
-        catch (HttpRequestException ex)
-        {
-            logger.LogWarning($"HTTP request failed while stopping {context}: {ex.Message}");
-        }
-        catch (TaskCanceledException ex)
-        {
-            logger.LogWarning($"Request timed out while stopping {context}: {ex.Message}");
-        }
-        catch (Exception exception)
-        {
-            logger.LogError($"Unexpected error stopping {context}", exception);
-        }
+        server.ProcessStartedAt = tracked?.StartedAt;
+        server.ProcessBootId = tracked?.BootId;
+        server.ProcessStartTicks = tracked?.StartTicks;
     }
 }

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using MongoDB.Driver;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Context;
+using UKSF.Api.Core.Exceptions;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
@@ -45,9 +46,35 @@ public class DischargesController(
     }
 
     [HttpGet("reinstate/{id}")]
+    [Permissions(Permissions.Personnel)]
+    public IActionResult ReinstateGet([FromRoute] string id)
+    {
+        return StatusCode(StatusCodes.Status405MethodNotAllowed);
+    }
+
+    [HttpPost("reinstate/{id}")]
+    [Permissions(Permissions.Personnel)]
     public async Task<IEnumerable<DomainDischargeCollection>> Reinstate([FromRoute] string id)
     {
         var dischargeCollection = dischargeContext.GetSingle(id);
+        if (dischargeCollection is null || dischargeCollection.Reinstated || dischargeCollection.Discharges.Count >= 3)
+        {
+            throw new BadRequestException("This membership cannot be reinstated");
+        }
+
+        if (commandRequestService.DoesEquivalentRequestExist(
+                new DomainCommandRequest
+                {
+                    Recipient = dischargeCollection.AccountId,
+                    Type = CommandRequestType.ReinstateMember,
+                    DisplayValue = "Member",
+                    DisplayFrom = "Discharged"
+                }
+            ))
+        {
+            throw new BadRequestException("A reinstatement request already exists");
+        }
+
         await dischargeContext.Update(dischargeCollection.Id, Builders<DomainDischargeCollection>.Update.Set(x => x.Reinstated, true));
         await accountContext.Update(dischargeCollection.AccountId, x => x.MembershipState, MembershipState.Member);
         var notification = await assignmentService.UpdateUnitRankAndRole(
@@ -70,7 +97,10 @@ public class DischargesController(
                 {
                     Owner = member,
                     Icon = Icons.Reinstate,
-                    Message = $"{dischargeCollection.Name}'s membership was reinstated by {httpContextService.GetUserId()}"
+                    Message = $"{dischargeCollection.Name}'s membership was reinstated by {httpContextService.GetUserId()}",
+                    Kind = NotificationKind.Membership,
+                    Actor = httpContextService.GetUserDisplayName(true),
+                    Subject = dischargeCollection.Name
                 }
             );
         }

@@ -1,7 +1,10 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson;
 using MongoDB.Bson.Serialization;
 using UKSF.Api.ArmaServer.Commands;
+using UKSF.Api.ArmaServer.Telemetry;
+using UKSF.Api.ArmaServer.Telemetry.Statistics;
 using UKSF.Api.ArmaServer.DataContext;
 using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.ArmaServer.Queries;
@@ -12,6 +15,7 @@ using UKSF.Api.ArmaServer.Npc.Observability;
 using UKSF.Api.ArmaServer.Npc.Services;
 using UKSF.Api.ArmaServer.Services.StatsEventProcessors;
 using UKSF.Api.ArmaServer.Signalr.Hubs;
+using UKSF.Api.Core;
 using UKSF.Api.Core.Extensions;
 using UKSF.Api.Core.Services;
 
@@ -23,16 +27,18 @@ public static class ApiArmaServerExtensions
     {
         public IServiceCollection AddUksfArmaServer()
         {
-            BsonSerializer.RegisterSerializer(new JsonElementBsonSerializer());
-
+            JsonElementSerializerRegistration.Register(static serializer => BsonSerializer.TryRegisterSerializer(serializer));
             PersistenceBsonClassMaps.Register();
 
             return services.AddContexts()
+                           .AddHostedService<TelemetryStartup>()
+                           .AddHostedService<TelemetryStatisticsWorker>()
                            .AddServices()
                            .AddCommands()
                            .AddQueries()
                            .AddActions()
                            .AddHostedService<MissionStatsIndexes>()
+                           .AddHostedService<DevRunIndexes>()
                            .AddHostedService<NpcIndexes>()
                            .AddHostedService<NpcVoiceReconciler>()
                            .AddHostedService<NpcMoodGenWorker>()
@@ -40,6 +46,9 @@ public static class ApiArmaServerExtensions
                            .AddHostedService<NpcTraceWriter>()
                            .AddHostedService<NpcTraceMaintenance>()
                            .AddSingleton<IResourceStore, ResourceStore>()
+                           .AddSingleton<IResourceRunSummaryStore, ResourceRunSummaryStore>()
+                           .AddSingleton<IResourceServerState, ResourceServerState>()
+                           .AddSingleton<ResourcePublisher>()
                            .AddSingleton<ResourceMonitorService>()
                            .AddSingleton<IResourceMonitor>(provider => provider.GetRequiredService<ResourceMonitorService>())
                            .AddHostedService(provider => provider.GetRequiredService<ResourceMonitorService>());
@@ -47,7 +56,7 @@ public static class ApiArmaServerExtensions
 
         private IServiceCollection AddContexts()
         {
-            return services.AddCachedContext<IGameServersContext, GameServersContext>()
+            return services.AddContext<IGameServersContext, GameServersContext>()
                            .AddContext<IMissionSessionsContext, MissionSessionsContext>()
                            .AddContext<IMissionStatsEventsSamplerContext, MissionStatsEventsSamplerContext>()
                            .AddContext<IMissionStatsEventsCombatContext, MissionStatsEventsCombatContext>()
@@ -64,12 +73,25 @@ public static class ApiArmaServerExtensions
                            .AddCachedContext<ICampaignsContext, CampaignsContext>()
                            .AddCachedContext<IOperationsContext, OperationsContext>()
                            .AddCachedContext<ICampaignMissionsContext, CampaignMissionsContext>()
-                           .AddCachedContext<IIntelPagesContext, IntelPagesContext>();
+                           .AddCachedContext<IIntelPagesContext, IntelPagesContext>()
+                           .AddContext<ITerrainsContext, TerrainsContext>();
         }
 
         private IServiceCollection AddServices()
         {
-            return services.AddSingleton<IGameServersService, GameServersService>()
+            return services.AddSingleton<ITelemetryIndex, TelemetryIndex>()
+                           .AddSingleton<TelemetryService>()
+                           .AddSingleton<TelemetryStatisticsMode>()
+                           .AddSingleton<TelemetryStatisticsStore>()
+                           .AddSingleton(provider => new TelemetryStatisticsPass(
+                                             provider.GetRequiredService<TelemetryStatisticsStore>(),
+                                             () => provider.GetRequiredService<TelemetryService>().Archive,
+                                             provider.GetRequiredService<IUksfLogger>()
+                                         )
+                           )
+                           .AddSingleton<IGameServersService, GameServersService>()
+                           .AddSingleton<IGameServerLifecycleReader, GameServerLifecycleReader>()
+                           .AddSingleton<IGameServerLifecycleReports, GameServerLifecycleReports>()
                            .AddSingleton<IMissionsService, MissionsService>()
                            .AddSingleton<IPersistenceSessionsService, PersistenceSessionsService>()
                            .AddSingleton<ILogSubscriptionService, LogSubscriptionService>()
@@ -99,7 +121,7 @@ public static class ApiArmaServerExtensions
                            .AddSingleton<IDevRunService, DevRunService>()
                            .AddHostedService<GameServerProcessManagerStartup>()
                            .AddHostedService<GameDataExportRecoveryStartup>()
-                           .AddHostedService<DevRunRecoveryStartup>()
+                           .AddHostedService<SyntheticRunRecoveryStartup>()
                            .AddSingleton<INpcAudioStore, NpcAudioStore>()
                            .AddSingleton<INpcVoiceStore, NpcVoiceStore>()
                            .AddSingleton<IClacksClient, ClacksClient>()
@@ -116,6 +138,10 @@ public static class ApiArmaServerExtensions
                            .AddSingleton<INpcBrokerService, NpcBrokerService>()
                            .AddTransient<IOperationsService, OperationsService>()
                            .AddTransient<ICampaignMissionsService, CampaignMissionsService>()
+                           .AddTransient<IMissionAoService, MissionAoService>()
+                           .AddTransient<ITerrainGazetteer, TerrainGazetteer>()
+                           .AddSingleton<IMissionFileAoCache, MissionFileAoCache>()
+                           .AddTransient<IMissionFileAoService, MissionFileAoService>()
                            .AddTransient<IMissionSessionCaptureService, MissionSessionCaptureService>()
                            .AddTransient<IGameServerLaunchService, GameServerLaunchService>();
         }

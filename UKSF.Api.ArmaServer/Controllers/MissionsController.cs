@@ -13,7 +13,12 @@ namespace UKSF.Api.ArmaServer.Controllers;
 
 [Route("[controller]")]
 [Permissions(Permissions.Nco, Permissions.Servers, Permissions.Command)]
-public class MissionsController(IMissionsService missionsService, IHubContext<ServersHub, IServersClient> serversHub, IUksfLogger logger) : ControllerBase
+public class MissionsController(
+    IMissionsService missionsService,
+    IMissionAoService missionAoService,
+    IHubContext<ServersHub, IServersClient> serversHub,
+    IUksfLogger logger
+) : ControllerBase
 {
     [HttpGet]
     [Authorize]
@@ -52,6 +57,8 @@ public class MissionsController(IMissionsService missionsService, IHubContext<Se
                 logger.LogError(exception);
                 throw new BadRequestException(exception.Message);
             }
+
+            await missionAoService.RefreshMissionsUsingFile(fileName);
         }
 
         var missions = missionsService.GetActiveMissions();

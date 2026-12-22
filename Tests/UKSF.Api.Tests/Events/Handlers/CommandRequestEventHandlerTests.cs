@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
 using Moq;
 using UKSF.Api.Core;
-using UKSF.Api.Core.Context.Base;
 using UKSF.Api.Core.Events;
 using UKSF.Api.Core.Models;
 using UKSF.Api.Core.Models.Domain;
@@ -20,13 +19,10 @@ public class CommandRequestEventHandlerTests
 
     public CommandRequestEventHandlerTests()
     {
-        Mock<IMongoCollectionFactory> mockDataCollectionFactory = new();
         Mock<IUksfLogger> mockLoggingService = new();
         Mock<IHubContext<CommandRequestsHub, ICommandRequestsClient>> mockHub = new();
         Mock<IHubClients<ICommandRequestsClient>> mockHubClients = new();
         _eventBus = new EventBus();
-
-        mockDataCollectionFactory.Setup(x => x.CreateMongoCollection<DomainCommandRequest>(It.IsAny<string>()));
 
         mockHub.Setup(x => x.Clients).Returns(mockHubClients.Object);
         mockHubClients.Setup(x => x.All).Returns(_mockClient.Object);

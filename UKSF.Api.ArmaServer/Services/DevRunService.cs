@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Collections.Concurrent;
 using System.Text;
 using MongoDB.Driver;
@@ -11,7 +10,7 @@ using UKSF.Api.Core.Services;
 
 namespace UKSF.Api.ArmaServer.Services;
 
-public class DevRunService : IDevRunService
+public partial class DevRunService : IDevRunService
 {
     private const int DefaultPollMs = 2000;
     private const int DefaultTimeoutSeconds = 300;
@@ -19,7 +18,6 @@ public class DevRunService : IDevRunService
     private const int InlineResultBytesMax = 1_048_576;
     private const int DiskResultBytesMax = 14 * 1_048_576;
     private const int LogLineMaxChars = 4096;
-    private const int LogArrayCap = 10_000;
 
     private readonly IDevRunLauncher _launcher;
     private readonly IDevRunsContext _context;
@@ -29,8 +27,8 @@ public class DevRunService : IDevRunService
     private readonly IUksfLogger _logger;
     private readonly int _pollMs;
     private readonly int _defaultTimeoutSeconds;
-    private readonly ConcurrentDictionary<string, IReadOnlyList<int>> _activePids = new();
-    private readonly ConcurrentDictionary<string, IReadOnlyList<ProcessLaunch>> _pendingHeadlessClients = new();
+    private readonly ConcurrentDictionary<string, SyntheticRun> _runs = new();
+    private readonly ConcurrentDictionary<string, SyntheticLaunchResult> _pendingHeadlessClients = new();
 
     public DevRunService(
         IDevRunLauncher launcher,
@@ -65,236 +63,180 @@ public class DevRunService : IDevRunService
     public DevRunTriggerResult Trigger(string sqf, IReadOnlyList<string> mods, int? timeoutSeconds, string worldName = null, int headlessClients = 0)
     {
         var runId = Guid.NewGuid().ToString();
-        if (!_gate.TryAcquire(runId))
+        var run = new SyntheticRun(runId, _gate, _processUtilities, _logger, _pollMs, "Dev run");
+        var effectiveTimeout = Math.Min(timeoutSeconds ?? _defaultTimeoutSeconds, MaxTimeoutSeconds);
+        var record = new DomainDevRun
         {
-            return new DevRunTriggerResult(DevRunTriggerOutcome.AlreadyRunning, _gate.CurrentRunId ?? "");
-        }
-
+            RunId = runId,
+            Sqf = sqf,
+            Mods = mods,
+            StartedAt = DateTime.UtcNow,
+            Status = DevRunStatus.Running
+        };
+        SyntheticLaunchResult launch = null;
+        var inserted = false;
         try
         {
-            var effectiveTimeout = Math.Min(timeoutSeconds ?? _defaultTimeoutSeconds, MaxTimeoutSeconds);
-
-            var record = new DomainDevRun
+            var admission = run.Begin(unit =>
+                {
+                    CleanUpArtifacts();
+                    launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients, unit);
+                    return launch.Server;
+                }
+            );
+            if (admission != SyntheticAdmission.Acquired)
             {
-                RunId = runId,
-                Sqf = sqf,
-                Mods = mods,
-                StartedAt = DateTime.UtcNow,
-                Status = DevRunStatus.Running
-            };
-            _context.Add(record).GetAwaiter().GetResult();
-
-            CleanUpArtifacts();
-
-            var launch = _launcher.Launch(runId, sqf, mods, worldName, headlessClients);
-            _activePids[runId] = [launch.ProcessId];
-            RecordProcessesAsync(record.Id, [launch.ProcessId]).GetAwaiter().GetResult();
-            if (launch.PendingHeadlessClients is { Count: > 0 } pendingHeadlessClients)
-            {
-                _pendingHeadlessClients[runId] = pendingHeadlessClients;
+                var outcome = admission == SyntheticAdmission.Busy ? DevRunTriggerOutcome.AlreadyRunning : DevRunTriggerOutcome.Unavailable;
+                return new DevRunTriggerResult(outcome, _gate.CurrentRunId ?? "");
             }
 
-            _ = Task.Run(() => RunWatcherAsync(launch, record, effectiveTimeout));
+            _runs[runId] = run;
+            _context.Add(record).GetAwaiter().GetResult();
+            inserted = true;
+
+            if (launch.PendingHeadlessClients is { Count: > 0 })
+            {
+                _pendingHeadlessClients[runId] = launch;
+            }
+
+            _ = Task.Run(() => RunWatcherAsync(run, record, effectiveTimeout));
 
             return new DevRunTriggerResult(DevRunTriggerOutcome.Started, runId);
         }
-        catch (InvalidModPathException ex)
+        catch (Exception ex)
         {
-            _gate.Release();
-            return new DevRunTriggerResult(DevRunTriggerOutcome.BadModPaths, runId, ex.MissingPaths);
-        }
-        catch
-        {
-            _gate.Release();
+            if (launch is null && ex is not TimeoutException)
+            {
+                AbandonUnstarted(run, record, ex);
+            }
+            else
+            {
+                FailLaunch(run, inserted, ex);
+            }
+
+            if (ex is InvalidModPathException invalid)
+            {
+                return new DevRunTriggerResult(DevRunTriggerOutcome.BadModPaths, runId, invalid.MissingPaths);
+            }
+
             throw;
         }
     }
 
-    public DevRunStatusResponse GetStatus(string runId)
-    {
-        var record = _context.GetSingle(x => x.RunId == runId);
-        if (record is null)
-        {
-            return null;
-        }
+    internal SyntheticRun RunOf(string runId) => _runs.GetValueOrDefault(runId);
 
-        var resultPreview = record.Result is null ? null : record.Result[..Math.Min(256, record.Result.Length)];
-        return new DevRunStatusResponse(record.RunId, record.Status, record.StartedAt, record.CompletedAt, resultPreview, record.FailureDetail);
-    }
-
-    public async Task AppendLogAsync(string runId, string line)
-    {
-        var record = _context.GetSingle(x => x.RunId == runId);
-        if (record is null)
-        {
-            return;
-        }
-
-        if (record.Logs.Count >= LogArrayCap)
-        {
-            if (!record.LogsTruncated)
-            {
-                await _context.Update(record.Id, x => x.LogsTruncated, true);
-            }
-
-            return;
-        }
-
-        if (line == DevRunLauncher.MissionRunningLogLine)
-        {
-            await LaunchPendingHeadlessClientsAsync(runId, record.Id);
-        }
-
-        var truncatedLine = line.Length > LogLineMaxChars ? line[..4090] + "[...]" : line;
-        record.Logs.Add(new DevRunLogEntry(DateTime.UtcNow, truncatedLine));
-        await _context.Update(record.Id, x => x.Logs, record.Logs);
-    }
+    public DevRunStatusResponse GetStatus(string runId) => _context.StatusOf(runId);
 
     public async Task AppendResultAsync(string runId, string payload)
     {
-        var record = _context.GetSingle(x => x.RunId == runId);
-        if (record is null)
-        {
-            return;
-        }
-
         var byteLen = Encoding.UTF8.GetByteCount(payload);
         if (byteLen > DiskResultBytesMax)
         {
-            await SetStatusAsync(record, DevRunStatus.FailedTooLarge, $"Result {byteLen} B exceeds {DiskResultBytesMax} B cap.");
+            await CompleteAsync(runId, DevRunStatus.FailedTooLarge, $"Result {byteLen} B exceeds {DiskResultBytesMax} B cap.");
         }
         else if (byteLen <= InlineResultBytesMax)
         {
-            await _context.Update(record.Id, x => x.Result, payload);
+            await _context.UpdateIfMatched(x => x.RunId == runId, Builders<DomainDevRun>.Update.Set(x => x.Result, payload));
         }
-        else
+        else if (_context.FindFirst(x => x.RunId == runId) is not null)
         {
             var storageRoot = _variablesService.GetVariable("SERVER_PATH_DEV_RUN_RESULTS").AsString();
             Directory.CreateDirectory(storageRoot);
             var filePath = Path.Combine(storageRoot, $"{runId}.txt");
             await File.WriteAllTextAsync(filePath, payload, Encoding.UTF8);
-            await _context.Update(record.Id, x => x.ResultFilePath, filePath);
+            await _context.UpdateIfMatched(x => x.RunId == runId, Builders<DomainDevRun>.Update.Set(x => x.ResultFilePath, filePath));
         }
     }
 
-    public async Task FinishAsync(string runId)
+    public async Task FinishAsync(string runId, string failureReason = null)
     {
-        var record = _context.GetSingle(x => x.RunId == runId);
-        if (record is not null && record.Status == DevRunStatus.Running)
-        {
-            await _context.Update(record.Id, x => x.Status, DevRunStatus.Success);
-            await _context.Update(record.Id, x => x.CompletedAt, (DateTime?)DateTime.UtcNow);
-        }
-
-        if (_activePids.TryRemove(runId, out var pids))
-        {
-            KillProcesses(pids);
-            return;
-        }
-
-        if (_gate.CurrentRunId == runId)
-        {
-            _gate.Release();
-        }
-    }
-
-    private async Task RunWatcherAsync(SyntheticLaunchResult launch, DomainDevRun record, int timeoutSeconds)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
-
         try
         {
-            while (DateTime.UtcNow < deadline)
+            if (failureReason is not null)
             {
-                await Task.Delay(_pollMs);
-
-                if (_processUtilities.IsProcessAlive(launch.ProcessId))
-                {
-                    continue;
-                }
-
-                KillProcesses(ActivePids(record.RunId).Where(pid => pid != launch.ProcessId));
-
-                var current = _context.GetSingle(x => x.RunId == record.RunId);
-                if (current?.Status == DevRunStatus.Running)
-                {
-                    await SetStatusAsync(current, DevRunStatus.FailedNoOutput, "Process exited without signalling completion.");
-                }
-
-                return;
+                await CompleteAsync(runId, DevRunStatus.FailedNoOutput, failureReason);
             }
-
-            KillProcesses(ActivePids(record.RunId));
-
-            var afterKill = _context.GetSingle(x => x.RunId == record.RunId);
-            if (afterKill?.Status == DevRunStatus.Running)
+            else if (!await CompleteWithResultAsync(runId))
             {
-                await SetStatusAsync(afterKill, DevRunStatus.FailedTimeout, $"Dev run did not complete within {timeoutSeconds} s.");
+                await CompleteAsync(runId, DevRunStatus.FailedNoOutput, NoResultDetail);
             }
         }
         finally
         {
-            _activePids.TryRemove(record.RunId, out _);
-            _pendingHeadlessClients.TryRemove(record.RunId, out _);
-            CleanUpArtifacts();
-            _gate.Release();
+            _pendingHeadlessClients.TryRemove(runId, out _);
+            if (_runs.TryGetValue(runId, out var run))
+            {
+                run.Close();
+            }
         }
     }
 
-    private async Task SetStatusAsync(DomainDevRun record, DevRunStatus status, string failureDetail = null)
+    private async Task RunWatcherAsync(SyntheticRun run, DomainDevRun record, int timeoutSeconds)
     {
-        await _context.Update(record.Id, x => x.Status, status);
-        await _context.Update(record.Id, x => x.CompletedAt, (DateTime?)DateTime.UtcNow);
-        if (failureDetail is not null)
+        try
         {
-            await _context.Update(record.Id, x => x.FailureDetail, failureDetail);
+            switch (await run.WatchAsync(timeoutSeconds))
+            {
+                case SyntheticRunEnd.Exited:
+                    await CompleteAsync(record.RunId, DevRunStatus.FailedNoOutput, "Process exited without signalling completion."); break;
+                case SyntheticRunEnd.TimedOut:
+                    await CompleteAsync(record.RunId, DevRunStatus.FailedTimeout, $"Dev run did not complete within {timeoutSeconds} s."); break;
+            }
+        }
+        finally
+        {
+            await EndRunAsync(run);
         }
     }
+
+    private void AbandonUnstarted(SyntheticRun run, DomainDevRun record, Exception exception)
+    {
+        _runs.TryRemove(run.RunId, out _);
+        try
+        {
+            _context.Add(record).GetAwaiter().GetResult();
+            CompleteAsync(run.RunId, DevRunStatus.FailedLaunch, exception.Message).GetAwaiter().GetResult();
+        }
+        catch (Exception statusWriteError)
+        {
+            _logger.LogError($"Dev run {run.RunId} could not record its failed launch", statusWriteError);
+        }
+
+        _gate.Release(run.RunId);
+    }
+
+    private void FailLaunch(SyntheticRun run, bool inserted, Exception exception)
+    {
+        try
+        {
+            if (inserted)
+            {
+                CompleteAsync(run.RunId, DevRunStatus.FailedLaunch, exception.Message).GetAwaiter().GetResult();
+            }
+        }
+        catch (Exception statusWriteError)
+        {
+            _logger.LogError($"Dev run {run.RunId} could not record its failed launch", statusWriteError);
+        }
+
+        _ = EndRunAsync(run);
+    }
+
+    private Task EndRunAsync(SyntheticRun run) =>
+        run.EndAsync(() =>
+            {
+                _runs.TryRemove(run.RunId, out _);
+                _pendingHeadlessClients.TryRemove(run.RunId, out _);
+                CleanUpArtifacts();
+                return Task.CompletedTask;
+            }
+        );
 
     private void CleanUpArtifacts()
     {
         foreach (var failure in _launcher.CleanUpPreviousRuns())
         {
             _logger.LogWarning($"Dev run cleanup could not delete {failure}");
-        }
-    }
-
-    private IReadOnlyList<int> ActivePids(string runId) => _activePids.TryGetValue(runId, out var pids) ? pids : [];
-
-    private async Task LaunchPendingHeadlessClientsAsync(string runId, string recordId)
-    {
-        if (!_pendingHeadlessClients.TryRemove(runId, out var headlessClients) || !_activePids.ContainsKey(runId))
-        {
-            return;
-        }
-
-        var launched = headlessClients.Select(x => _processUtilities.LaunchManagedProcess(x.Executable, x.Arguments, ProcessPriorityClass.Normal)).ToList();
-        _activePids.AddOrUpdate(runId, launched, (_, existing) => [.. existing, .. launched]);
-        await RecordProcessesAsync(recordId, launched);
-    }
-
-    private Task RecordProcessesAsync(string recordId, IEnumerable<int> processIds)
-    {
-        var tracked = processIds.Select(_processUtilities.Track).Where(process => process is not null).ToList();
-        return _context.Update(recordId, Builders<DomainDevRun>.Update.PushEach(x => x.Processes, tracked));
-    }
-
-    private void KillProcesses(IEnumerable<int> pids)
-    {
-        foreach (var pid in pids)
-        {
-            try
-            {
-                var process = _processUtilities.FindProcessById(pid);
-                if (process is { HasExited: false })
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex);
-            }
         }
     }
 }

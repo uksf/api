@@ -1,5 +1,6 @@
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
+using UKSF.Api.Services;
 
 namespace UKSF.Api.Mappers;
 
@@ -8,21 +9,12 @@ public interface ILoaMapper
     Loa MapToLoa(DomainLoaWithAccount loa);
 }
 
-public class LoaMapper : ILoaMapper
+public class LoaMapper(IDisplayNameService displayNameService, IChainOfCommandService chainOfCommandService, IHttpContextService httpContextService)
+    : ILoaMapper
 {
-    private readonly IChainOfCommandService _chainOfCommandService;
-    private readonly IDisplayNameService _displayNameService;
-
-    public LoaMapper(IDisplayNameService displayNameService, IChainOfCommandService chainOfCommandService)
-    {
-        _displayNameService = displayNameService;
-        _chainOfCommandService = chainOfCommandService;
-    }
-
     public Loa MapToLoa(DomainLoaWithAccount loa)
     {
-        var displayName = _displayNameService.GetDisplayName(loa.Account);
-        var inContextChainOfCommand = _chainOfCommandService.InContextChainOfCommand(loa.Recipient);
+        var inContextChainOfCommand = chainOfCommandService.InContextChainOfCommand(loa.Recipient);
         return new Loa
         {
             Id = loa.Id,
@@ -32,9 +24,9 @@ public class LoaMapper : ILoaMapper
             State = loa.State,
             Emergency = loa.Emergency,
             Late = loa.Late,
-            Reason = loa.Reason,
+            Reason = ReasonVisibility.CanViewLoaReason(httpContextService, inContextChainOfCommand) ? loa.Reason : null,
             LongTerm = (loa.End - loa.Start).Days > 21,
-            Name = displayName,
+            Name = displayNameService.GetDisplayName(loa.Account),
             InChainOfCommand = inContextChainOfCommand
         };
     }

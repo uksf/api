@@ -52,10 +52,11 @@ public class AssignmentService(
     )
     {
         StringBuilder notificationBuilder = new();
+        var change = new NotificationChange();
 
-        var (unitUpdate, unitPositive) = await UpdateUnit(id, unitString, notificationBuilder);
-        var (roleUpdate, rolePositive) = await UpdateRole(id, role, unitUpdate, notificationBuilder);
-        var (rankUpdate, rankPositive) = await UpdateRank(id, rankString, unitUpdate, roleUpdate, notificationBuilder);
+        var (unitUpdate, unitPositive) = await UpdateUnit(id, unitString, notificationBuilder, change);
+        var (roleUpdate, rolePositive) = await UpdateRole(id, role, unitUpdate, notificationBuilder, change);
+        var (rankUpdate, rankPositive) = await UpdateRank(id, rankString, unitUpdate, roleUpdate, notificationBuilder, change);
         bool positive;
         if (rankPositive)
         {
@@ -71,18 +72,26 @@ public class AssignmentService(
             return null;
         }
 
+        string nameChangeQuote = null;
         if (string.IsNullOrEmpty(message))
         {
             message = notificationBuilder.ToString();
             if (!string.IsNullOrEmpty(reason))
             {
                 message = $"{message} because {reason}";
+                change.Reason = reason;
             }
 
             if (rankUpdate)
             {
-                message = $"{message}. Please change your TeamSpeak and Arma name to {displayNameService.GetDisplayName(id)}";
+                var displayName = displayNameService.GetDisplayName(id);
+                nameChangeQuote = $"Change your TeamSpeak and Arma name to {displayName}";
+                message = $"{message}. Please change your TeamSpeak and Arma name to {displayName}";
             }
+        }
+        else
+        {
+            change = null;
         }
 
         await serviceRecordService.AddServiceRecord(id, message, notes);
@@ -92,7 +101,10 @@ public class AssignmentService(
             {
                 Owner = id,
                 Message = message,
-                Icon = positive ? Icons.Promotion : Icons.Demotion
+                Icon = positive ? Icons.Promotion : Icons.Demotion,
+                Kind = NotificationKind.AssignmentChanged,
+                Change = change,
+                Quote = nameChangeQuote
             }
             : null;
     }
@@ -152,7 +164,7 @@ public class AssignmentService(
         eventBus.Send(new ContextEventData<DomainAccount>(id, account), nameof(AssignmentService));
     }
 
-    private async Task<Tuple<bool, bool>> UpdateUnit(string id, string unitString, StringBuilder notificationMessage)
+    private async Task<Tuple<bool, bool>> UpdateUnit(string id, string unitString, StringBuilder notificationMessage, NotificationChange change)
     {
         var unitUpdate = false;
         var positive = true;
@@ -166,7 +178,10 @@ public class AssignmentService(
             }
 
             await unitsService.AddMember(id, unit.Id);
-            notificationMessage.Append($"You have been transferred to {unitsService.GetChainString(unit)}");
+            var chain = unitsService.GetChainString(unit);
+            notificationMessage.Append($"You have been transferred to {chain}");
+            change.Unit = chain;
+            change.UnitAction = NotificationChange.Transferred;
             unitUpdate = true;
         }
         else if (unitString == RemoveFlag)
@@ -180,7 +195,10 @@ public class AssignmentService(
             unit = unitsContext.GetSingle(x => x.Name == currentUnit);
             await unitsService.RemoveMember(id, currentUnit);
             await accountContext.Update(id, x => x.UnitAssignment, null);
-            notificationMessage.Append($"You have been removed from {unitsService.GetChainString(unit)}");
+            var chain = unitsService.GetChainString(unit);
+            notificationMessage.Append($"You have been removed from {chain}");
+            change.Unit = chain;
+            change.UnitAction = NotificationChange.Removed;
             unitUpdate = true;
             positive = false;
         }
@@ -188,13 +206,15 @@ public class AssignmentService(
         return new Tuple<bool, bool>(unitUpdate, positive);
     }
 
-    private async Task<Tuple<bool, bool>> UpdateRole(string id, string role, bool unitUpdate, StringBuilder notificationMessage)
+    private async Task<Tuple<bool, bool>> UpdateRole(string id, string role, bool unitUpdate, StringBuilder notificationMessage, NotificationChange change)
     {
         var roleUpdate = false;
         var positive = true;
         if (!string.IsNullOrEmpty(role) && role != RemoveFlag)
         {
             await accountContext.Update(id, x => x.RoleAssignment, role);
+            change.Role = role;
+            change.RoleAction = NotificationChange.Assigned;
             notificationMessage.Append(
                 $"{(unitUpdate ? $" as {AvsAn.Query(role).Article} {role}" : $"You have been assigned as {AvsAn.Query(role).Article} {role}")}"
             );
@@ -204,6 +224,16 @@ public class AssignmentService(
         {
             var currentRole = accountContext.GetSingle(id).RoleAssignment;
             await accountContext.Update(id, x => x.RoleAssignment, null);
+            if (string.IsNullOrEmpty(currentRole))
+            {
+                change.RoleAction = NotificationChange.Cleared;
+            }
+            else
+            {
+                change.Role = currentRole;
+                change.RoleAction = NotificationChange.Unassigned;
+            }
+
             notificationMessage.Append(
                 string.IsNullOrEmpty(currentRole)
                     ? $"{(unitUpdate ? " and unassigned from your role" : "You have been unassigned from your role")}"
@@ -217,7 +247,14 @@ public class AssignmentService(
         return new Tuple<bool, bool>(roleUpdate, positive);
     }
 
-    private async Task<Tuple<bool, bool>> UpdateRank(string id, string rank, bool unitUpdate, bool roleUpdate, StringBuilder notificationMessage)
+    private async Task<Tuple<bool, bool>> UpdateRank(
+        string id,
+        string rank,
+        bool unitUpdate,
+        bool roleUpdate,
+        StringBuilder notificationMessage,
+        NotificationChange change
+    )
     {
         var rankUpdate = false;
         var positive = true;
@@ -231,6 +268,8 @@ public class AssignmentService(
 
             await accountContext.Update(id, x => x.Rank, rank);
             var promotion = string.IsNullOrEmpty(currentRank) || ranksService.IsSuperior(rank, currentRank);
+            change.Rank = rank;
+            change.RankAction = promotion ? NotificationChange.Promoted : NotificationChange.Demoted;
             notificationMessage.Append(
                 $"{(unitUpdate || roleUpdate ? $" and {(promotion ? "promoted" : "demoted")} to {rank}" : $"You have been {(promotion ? "promoted" : "demoted")} to {rank}")}"
             );
@@ -239,6 +278,8 @@ public class AssignmentService(
         else if (rank == RemoveFlag)
         {
             await accountContext.Update(id, x => x.Rank, null);
+            change.Rank = currentRank;
+            change.RankAction = NotificationChange.Removed;
             notificationMessage.Append($"{(unitUpdate || roleUpdate ? $" and demoted from {currentRank}" : $"You have been demoted from {currentRank}")}");
             rankUpdate = true;
             positive = false;

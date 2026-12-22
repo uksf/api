@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using MongoDB.Bson;
 using UKSF.Api.Core;
 using UKSF.Api.Core.Commands;
 using UKSF.Api.Core.Context;
@@ -11,9 +12,12 @@ using UKSF.Api.Core.Services;
 using UKSF.Api.Exceptions;
 using UKSF.Api.Mappers;
 using UKSF.Api.Models.Request;
+using UKSF.Api.Models.Response;
 using UKSF.Api.Queries;
 
 namespace UKSF.Api.Controllers;
+
+public record Sr1EnabledRequest(bool? Sr1Enabled);
 
 [Route("recruitment")]
 public class RecruitmentController(
@@ -30,7 +34,7 @@ public class RecruitmentController(
 {
     [HttpGet("applications/completed")]
     [Permissions(Permissions.Recruiter)]
-    public async Task<PagedResult<CompletedApplication>> GetCompletedApplicationsPaged(
+    public async Task<PagedResult<RecruitmentCompletedResponse>> GetCompletedApplicationsPaged(
         [FromQuery] int page,
         [FromQuery] int pageSize = 15,
         [FromQuery] string query = null,
@@ -43,20 +47,21 @@ public class RecruitmentController(
             new GetCompletedApplicationsPagedQuery(page, pageSize, query, sortMode, sortDirection, recruiterId)
         );
 
-        var completedApplications = pagedResult.Data.Select(completedApplicationMapper.MapToCompletedApplication);
-        return new PagedResult<CompletedApplication>(pagedResult.TotalCount, completedApplications);
+        var completedApplications =
+            pagedResult.Data.Select(account => RecruitmentAccountProjection.Completed(completedApplicationMapper.MapToCompletedApplication(account)));
+        return new PagedResult<RecruitmentCompletedResponse>(pagedResult.TotalCount, completedApplications);
     }
 
     [HttpGet("applications/active")]
     [Permissions(Permissions.Recruiter)]
-    public List<ActiveApplication> GetActiveApplications()
+    public List<RecruitmentActiveResponse> GetActiveApplications()
     {
-        return recruitmentService.GetActiveApplications();
+        return recruitmentService.GetActiveApplications().Select(RecruitmentAccountProjection.Active).ToList();
     }
 
     [HttpGet("applications/{accountId}")]
     [Authorize]
-    public DetailedApplication GetSingle([FromRoute] string accountId)
+    public RecruitmentDetailResponse GetSingle([FromRoute] string accountId)
     {
         var contextId = httpContextService.GetUserId();
         if (contextId != accountId && !httpContextService.UserHasPermission(Permissions.Recruiter) && !httpContextService.UserHasPermission(Permissions.Admin))
@@ -65,7 +70,7 @@ public class RecruitmentController(
         }
 
         var account = accountContext.GetSingle(accountId);
-        return recruitmentService.GetApplication(account);
+        return RecruitmentAccountProjection.Detail(recruitmentService.GetApplication(account));
     }
 
     [HttpPost("applications/{accountId}")]
@@ -106,18 +111,48 @@ public class RecruitmentController(
         var account = accountContext.GetSingle(accountId);
         if (account.Application.State == ApplicationState.Waiting)
         {
+            var subject = $"{account.Firstname} {account.Lastname}";
             notificationsService.Add(
                 new DomainNotification
                 {
                     Owner = assignRecruiterRequest.NewRecruiter,
                     Icon = Icons.Application,
-                    Message = $"{account.Firstname} {account.Lastname}'s application has been transferred to you",
-                    Link = $"/recruitment/{account.Id}"
+                    Message = $"{subject}'s application has been transferred to you",
+                    Link = $"/recruitment/{account.Id}",
+                    Kind = NotificationKind.Application,
+                    Detail = "transferred",
+                    Subject = subject
                 }
             );
         }
 
         logger.LogAudit($"Application recruiter changed for {accountId} to {assignRecruiterRequest.NewRecruiter}");
+    }
+
+    [HttpPut("recruiters/{accountId}/sr1-enabled")]
+    [Authorize]
+    public async Task<IActionResult> SetSr1Enabled([FromRoute] string accountId, [FromBody] Sr1EnabledRequest request)
+    {
+        var isLead = httpContextService.UserHasPermission(Permissions.RecruiterLead);
+        if (!isLead && (httpContextService.GetUserId() != accountId || !httpContextService.UserHasPermission(Permissions.Recruiter)))
+        {
+            throw new AccessDeniedException();
+        }
+
+        if (!ObjectId.TryParse(accountId, out _) || request?.Sr1Enabled == null)
+        {
+            return BadRequest();
+        }
+
+        var account = accountContext.GetSingle(accountId);
+        if (account == null || !recruitmentService.IsRecruiter(account))
+        {
+            return BadRequest("Target account must be a recruiter.");
+        }
+
+        await accountContext.Update(accountId, x => x.Settings.Sr1Enabled, request.Sr1Enabled.Value);
+        logger.LogAudit($"SR1 availability for {accountId} set to {request.Sr1Enabled}");
+        return Ok(new Sr1EnabledRequest(accountContext.GetSingle(accountId).Settings.Sr1Enabled));
     }
 
     [HttpGet("recruiters")]
@@ -151,7 +186,8 @@ public class RecruitmentController(
                                          )
                                          .Select(x => new RecruitmentActivityDataset
                                              {
-                                                 Account = new { id = x.recruiterAccount.Id, settings = x.recruiterAccount.Settings },
+                                                 Account =
+                                                     new { id = x.recruiterAccount.Id, settings = new { x.recruiterAccount.Settings.Sr1Enabled } },
                                                  Name = displayNameService.GetDisplayName(x.recruiterAccount),
                                                  Active = x.recruiterApplications.Count(y => y.Application.State == ApplicationState.Waiting),
                                                  Accepted = x.recruiterApplications.Count(y => y.Application.State == ApplicationState.Accepted),
