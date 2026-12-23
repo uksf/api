@@ -147,7 +147,7 @@ public class RecruitmentController(
         var account = accountContext.GetSingle(accountId);
         if (account == null || !recruitmentService.IsRecruiter(account))
         {
-            return BadRequest("Target account must be a recruiter.");
+            return BadRequest("Target account must be a recruiter");
         }
 
         await accountContext.Update(accountId, x => x.Settings.Sr1Enabled, request.Sr1Enabled.Value);

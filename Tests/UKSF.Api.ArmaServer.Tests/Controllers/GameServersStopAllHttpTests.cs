@@ -56,14 +56,14 @@ public sealed class GameServersStopAllHttpTests : IAsyncLifetime
         var launching = new DomainGameServer { Id = "s2", Name = "Training" };
         _servers.Setup(x => x.GetServers()).Returns([loaded, launching]);
         _processes.Setup(x => x.StopIfMissionLoadedAsync("s1")).ReturnsAsync(GameServerStopOutcome.Sent);
-        _processes.Setup(x => x.StopIfMissionLoadedAsync("s2")).ReturnsAsync(GameServerStopOutcome.NotSent("The server is still launching."));
+        _processes.Setup(x => x.StopIfMissionLoadedAsync("s2")).ReturnsAsync(GameServerStopOutcome.NotSent("The server is still launching"));
 
         var response = await _host.Client.SendAsync(Request(HttpMethod.Post, "SERVERS", "/gameservers/stopall", new { confirm = true }));
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         (await response.Content.ReadAsStringAsync()).Should()
                                                     .Be(
-                                                        "{\"stopped\":[{\"id\":\"s1\",\"name\":\"Main\"}],\"notStopped\":[{\"id\":\"s2\",\"name\":\"Training\",\"reason\":\"The server is still launching.\"}]}"
+                                                        "{\"stopped\":[{\"id\":\"s1\",\"name\":\"Main\"}],\"notStopped\":[{\"id\":\"s2\",\"name\":\"Training\",\"reason\":\"The server is still launching\"}]}"
                                                     );
     }
 

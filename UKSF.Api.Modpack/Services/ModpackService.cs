@@ -208,7 +208,7 @@ public class ModpackService(
         var latestRelease = releaseService.GetRelease(latestVersion);
         if (latestRelease is { IsDraft: true })
         {
-            throw new BadRequestException($"Cannot create a release for version {version} because the previous version {latestVersion} has not been released.");
+            throw new BadRequestException($"Cannot create a release for version {version} because the previous version {latestVersion} has not been released");
         }
 
         var sourcesPath = variablesService.GetVariable("BUILD_PATH_SOURCES").AsString();

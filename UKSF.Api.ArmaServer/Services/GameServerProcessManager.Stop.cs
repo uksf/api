@@ -9,10 +9,10 @@ public partial class GameServerProcessManager
     private const string SqfShutdownCommandEnvelope = "[\"shutdown\"]";
     private const string SqfIdleShutdownCommandEnvelope = "[\"shutdown\",\"idle\"]";
     private const string RetryNote = "The API will try again if the server does not start stopping.";
-    private static readonly GameServerStopOutcome AlreadyStopping = GameServerStopOutcome.NotSent("The server is already stopping.");
+    private static readonly GameServerStopOutcome AlreadyStopping = GameServerStopOutcome.NotSent("The server is already stopping");
 
     private static readonly GameServerStopOutcome Unidentified =
-        GameServerStopOutcome.NotSent("The server process could not be identified, so no shutdown was sent.");
+        GameServerStopOutcome.NotSent("The server process could not be identified, so no shutdown was sent");
 
     public async Task StopServerAsync(DomainGameServer requested)
     {
@@ -25,7 +25,7 @@ public partial class GameServerProcessManager
         var serverLock = GetServerLock(id);
         if (!await serverLock.WaitAsync(StopAllLockWait))
         {
-            return GameServerStopOutcome.NotSent("Another operation on this server did not finish in time, so no shutdown was sent.");
+            return GameServerStopOutcome.NotSent("Another operation on this server did not finish in time, so no shutdown was sent");
         }
 
         try
@@ -49,12 +49,12 @@ public partial class GameServerProcessManager
     private static GameServerStopOutcome RefusalToStop(DomainGameServer server) =>
         server switch
         {
-            null                                                                       => GameServerStopOutcome.NotSent("The server no longer exists."),
-            { Status: null }                                                           => GameServerStopOutcome.NotSent("The server status could not be read."),
+            null                                                                       => GameServerStopOutcome.NotSent("The server no longer exists"),
+            { Status: null }                                                           => GameServerStopOutcome.NotSent("The server status could not be read"),
             { Status: var status } when StopPhaseWatchdog.ShutdownAcknowledged(status) => AlreadyStopping,
-            { Status: { Launching: true, Running: false } }                            => GameServerStopOutcome.NotSent("The server is still launching."),
+            { Status: { Launching: true, Running: false } }                            => GameServerStopOutcome.NotSent("The server is still launching"),
             { Status.Running: false }                                                  => GameServerStopOutcome.NotRunning,
-            { Status: var status } when !StopPhaseWatchdog.MissionLoaded(status)       => GameServerStopOutcome.NotSent("No mission is loaded on this server."),
+            { Status: var status } when !StopPhaseWatchdog.MissionLoaded(status)       => GameServerStopOutcome.NotSent("No mission is loaded on this server"),
             _                                                                          => null
         };
 
@@ -146,7 +146,7 @@ public partial class GameServerProcessManager
         {
             logger.LogWarning($"Not sending shutdown for '{server.Name}': the server process this API launched is no longer running");
             return ownership == OwnedProcessState.Gone
-                ? GameServerStopOutcome.NotSent("The server process that the API launched is no longer running.")
+                ? GameServerStopOutcome.NotSent("The server process that the API launched is no longer running")
                 : Unidentified;
         }
 

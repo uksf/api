@@ -54,13 +54,13 @@ public class GameServersControllerStopAllTests
     [Fact]
     public async Task ARefusalIsNamedAndDoesNotBlockTheNextServer()
     {
-        _processes.Setup(x => x.StopIfMissionLoadedAsync("s1")).ReturnsAsync(GameServerStopOutcome.NotSent("No mission is loaded on this server."));
+        _processes.Setup(x => x.StopIfMissionLoadedAsync("s1")).ReturnsAsync(GameServerStopOutcome.NotSent("No mission is loaded on this server"));
 
         var result = await _sut.StopAllServers(Confirmed);
 
         result.Stopped.Should().Equal(new GameServerStopAllStopped("s2", "Second"));
-        result.NotStopped.Should().Equal(new GameServerStopAllRefused("s1", "First", "No mission is loaded on this server."));
-        _logger.Verify(x => x.LogInfo("Stop all did not stop 'First': No mission is loaded on this server."), Times.Once);
+        result.NotStopped.Should().Equal(new GameServerStopAllRefused("s1", "First", "No mission is loaded on this server"));
+        _logger.Verify(x => x.LogInfo("Stop all did not stop 'First': No mission is loaded on this server"), Times.Once);
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public class GameServersControllerStopAllTests
                     ]
                 );
         _processes.Setup(x => x.StopIfMissionLoadedAsync("s1")).ThrowsAsync(new InvalidOperationException("failure"));
-        _processes.Setup(x => x.StopIfMissionLoadedAsync("s3")).ReturnsAsync(GameServerStopOutcome.NotSent("The server is still launching."));
+        _processes.Setup(x => x.StopIfMissionLoadedAsync("s3")).ReturnsAsync(GameServerStopOutcome.NotSent("The server is still launching"));
         _logger.Setup(x => x.LogAudit("Game server stop requested for 'Second'", null)).Throws(new InvalidOperationException("audit"));
         _logger.Setup(x => x.LogInfo(It.IsAny<string>())).Throws(new InvalidOperationException("info"));
         _logger.Setup(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>())).Throws(new InvalidOperationException("error"));
@@ -99,7 +99,7 @@ public class GameServersControllerStopAllTests
         result.NotStopped.Should()
               .Equal(
                   new GameServerStopAllRefused("s1", "First", "The stop failed unexpectedly. Check the server before you try again."),
-                  new GameServerStopAllRefused("s3", "Third", "The server is still launching.")
+                  new GameServerStopAllRefused("s3", "Third", "The server is still launching")
               );
     }
 

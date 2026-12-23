@@ -23,7 +23,7 @@ public class GameServersStopAllOutcomeTests : GameServersStopAllTestBase
     {
         TestProcess.Sight();
 
-        await MainIsRefused("The server process that the API launched is no longer running.");
+        await MainIsRefused("The server process that the API launched is no longer running");
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public class GameServersStopAllOutcomeTests : GameServersStopAllTestBase
     {
         OwnedProcesses.SightingReader.Value = _ => new ProcessSighting(ProcessSight.Unreadable);
 
-        await MainIsRefused("The server process could not be identified, so no shutdown was sent.");
+        await MainIsRefused("The server process could not be identified, so no shutdown was sent");
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public class GameServersStopAllOutcomeTests : GameServersStopAllTestBase
 
         result.Stopped.Should().Equal(new GameServerStopAllStopped("s2", "Next"));
         result.NotStopped.Should()
-              .Equal(new GameServerStopAllRefused("s1", "Main", "Another operation on this server did not finish in time, so no shutdown was sent."));
+              .Equal(new GameServerStopAllRefused("s1", "Main", "Another operation on this server did not finish in time, so no shutdown was sent"));
         _posts.Should().Equal("http://127.0.0.1:2313/command [\"shutdown\"]");
         _stored.Status.StopPhase.Should().Be(StopPhase.None);
     }

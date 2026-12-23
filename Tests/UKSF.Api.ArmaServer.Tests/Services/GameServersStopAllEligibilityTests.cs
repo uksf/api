@@ -35,7 +35,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
         TestProcess.Sight(MainProcess);
         _stored.Status.CurrentMissionSessionId = null;
 
-        await MainIsRefused("No mission is loaded on this server.");
+        await MainIsRefused("No mission is loaded on this server");
 
         _stored.Status.StopPhase.Should().Be(StopPhase.None);
     }
@@ -107,7 +107,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
     {
         _stored.Status = new GameServerStatus { Launching = true };
 
-        await MainIsRefused("The server is still launching.");
+        await MainIsRefused("The server is still launching");
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
     {
         _stored.Status = null;
 
-        await MainIsRefused("The server status could not be read.");
+        await MainIsRefused("The server status could not be read");
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
     {
         _servers.Clear();
 
-        await MainIsRefused("The server no longer exists.");
+        await MainIsRefused("The server no longer exists");
     }
 
     [Fact]
@@ -133,7 +133,7 @@ public class GameServersStopAllEligibilityTests : GameServersStopAllTestBase
         _stored.Status.StopPhase = StopPhase.Saving;
         _stored.Status.StopPhaseEnteredAt = DateTime.UtcNow;
 
-        await MainIsRefused("The server is already stopping.");
+        await MainIsRefused("The server is already stopping");
     }
 
     [Fact]
