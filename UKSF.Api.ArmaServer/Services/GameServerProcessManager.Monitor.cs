@@ -8,7 +8,7 @@ public partial class GameServerProcessManager
     {
         try
         {
-            await missionStatsService.FinaliseKilledSessionAsync(sessionId);
+            await missionSessionService.FinaliseKilledSessionAsync(sessionId);
         }
         catch (Exception ex)
         {

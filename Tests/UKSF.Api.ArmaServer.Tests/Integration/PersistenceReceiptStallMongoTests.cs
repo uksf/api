@@ -103,7 +103,6 @@ public sealed class PersistenceReceiptStallMongoTests : IDisposable
             Mock.Of<IGameServerProcessManager>(),
             Mock.Of<IGameServersContext>(),
             Mock.Of<IMissionSessionService>(),
-            Mock.Of<IPerformanceService>(),
             service,
             logger,
             Mock.Of<INpcBrokerService>(),

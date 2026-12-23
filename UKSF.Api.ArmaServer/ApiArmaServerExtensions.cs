@@ -91,7 +91,6 @@ public static class ApiArmaServerExtensions
                            .AddSingleton<IRptLogService, RptLogService>()
                            .AddSingleton<ISteamCmdService, SteamCmdService>()
                            .AddTransient<IMissionSessionService, MissionSessionService>()
-                           .AddTransient<IPerformanceService, PerformanceService>()
                            .AddScoped<IGameServerEventHandler, GameServerEventHandler>()
                            .AddSingleton<IGameServerProcessManager, GameServerProcessManager>()
                            .AddSingleton<ISyntheticServerLauncher, SyntheticServerLauncher>()

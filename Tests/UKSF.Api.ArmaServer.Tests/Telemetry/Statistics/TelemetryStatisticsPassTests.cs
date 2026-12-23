@@ -96,7 +96,7 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
         first.Kills.Direct.Should().Be(1);
         first.TotalShots.Should().Be(1);
         first.TimesUnconscious.Should().Be(0);
-        first.FpsMin.Should().Be(40);
+        first.FpsMin.Should().BeNull();
 
         await Store("run", 2, LateClientSegment(), Received.AddMinutes(10));
         (await _pass.Run(Received.AddMinutes(13), CancellationToken.None)).Should().Equal("run");
@@ -107,7 +107,7 @@ public sealed class TelemetryStatisticsPassTests : IDisposable
         rebuilt[0].Kills.Direct.Should().Be(1);
         rebuilt[0].TotalShots.Should().Be(2);
         rebuilt[0].TimesUnconscious.Should().Be(1);
-        rebuilt[0].FpsMin.Should().Be(40);
+        rebuilt[0].FpsMin.Should().BeNull();
         var mission = await _database.GetCollection<MissionStats>("missionStats").Find(x => x.MissionSessionId == "run").SingleAsync();
         mission.TelemetryRun.Should().Be("run");
         mission.TelemetrySegments.Should().Be(2);

@@ -51,7 +51,6 @@ public abstract class GameServerLifecycleReportHarness : GameServerMongoHarness
             manager,
             context,
             stats.Object,
-            Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
             Logger.Object,
             Mock.Of<INpcBrokerService>(),

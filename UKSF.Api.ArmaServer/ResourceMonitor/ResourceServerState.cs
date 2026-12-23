@@ -8,27 +8,6 @@ public record HeadlessFps(string Name, int? Fps);
 
 public record RunningServer(string Id, string Name, int? Fps, int AiCount, string Mission, DateTime? StartedAt, IReadOnlyList<HeadlessFps> Headless);
 
-public static class FpsSeries
-{
-    public static int? Latest(IReadOnlyList<int> samples)
-    {
-        if (samples is null)
-        {
-            return null;
-        }
-
-        for (var index = samples.Count - 1; index >= 0; index--)
-        {
-            if (samples[index] > 0)
-            {
-                return samples[index];
-            }
-        }
-
-        return null;
-    }
-}
-
 public record MissionSpan(string Mission, string Server, DateTime Start, DateTime End)
 {
     public static MissionSpan From(MissionSession session)
@@ -117,8 +96,8 @@ public class ResourceServerState(IGameServersContext servers, IMongoDatabase dat
                           Projection.Include(session => session.SessionId)
                                     .Include(session => session.Mission)
                                     .Include(session => session.MissionStarted)
-                                    .Include(session => session.ServerFps)
-                                    .Include(session => session.HeadlessClientPerformance)
+                                    .Include(session => session.LatestServerFps)
+                                    .Include(session => session.LatestHeadlessFps)
                       )
                       .ToList()
                       .ToDictionary(session => session.SessionId);
@@ -160,11 +139,11 @@ public class ResourceServerState(IGameServersContext servers, IMongoDatabase dat
         new(
             server.Id,
             server.Name,
-            FpsSeries.Latest(session?.ServerFps),
+            session?.LatestServerFps,
             server.Status.AiCount,
             First(session?.Mission, server.Status.Mission),
             session?.MissionStarted,
-            (session?.HeadlessClientPerformance ?? []).Select(client => new HeadlessFps(client.Name, FpsSeries.Latest(client.Fps))).ToList()
+            (session?.LatestHeadlessFps ?? []).Select(client => new HeadlessFps(client.Name, client.Fps)).ToList()
         );
 
     private static string First(params string[] values) => values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));

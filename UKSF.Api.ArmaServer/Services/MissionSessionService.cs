@@ -13,10 +13,10 @@ public interface IMissionSessionService
     Task HandlePlayerConnectedAsync(string sessionId, string uid, string name, DateTime timestamp);
     Task HandlePlayerDisconnectedAsync(string sessionId, string uid, DateTime timestamp);
     Task FinaliseKilledSessionAsync(string sessionId);
+    Task RecordPerformanceAsync(string sessionId, int? serverFps, IReadOnlyList<HeadlessClientFps> headless, DateTime reportedAt);
 }
 
-public partial class MissionSessionService(IMissionSessionsContext sessionsContext, IPerformanceService performanceService, IUksfLogger logger)
-    : IMissionSessionService
+public partial class MissionSessionService(IMissionSessionsContext sessionsContext, IUksfLogger logger) : IMissionSessionService
 {
     public Task<MissionSession> GetSessionAsync(string sessionId)
     {
@@ -64,12 +64,29 @@ public partial class MissionSessionService(IMissionSessionsContext sessionsConte
             return;
         }
 
-        if (existing.MissionEnded is null)
-        {
-            await performanceService.ComputeFinalFpsStatsAsync(sessionId);
-        }
-
         var naturalEnd = Builders<MissionSession>.Update.Set(x => x.MissionEnded, timestamp).Set(x => x.DurationSeconds, durationSeconds);
         await sessionsContext.Update(existing.Id, naturalEnd);
+    }
+
+    public async Task RecordPerformanceAsync(string sessionId, int? serverFps, IReadOnlyList<HeadlessClientFps> headless, DateTime reportedAt)
+    {
+        var session = sessionsContext.FindFirst(s => s.SessionId == sessionId);
+        if (session is null)
+        {
+            return;
+        }
+
+        var update = Builders<MissionSession>.Update.Set(x => x.LastEventReceived, reportedAt);
+        if (serverFps is { } fps)
+        {
+            update = update.Set(x => x.LatestServerFps, fps);
+        }
+
+        if (headless is not null)
+        {
+            update = update.Set(x => x.LatestHeadlessFps, headless.ToList());
+        }
+
+        await sessionsContext.Update(session.Id, update);
     }
 }

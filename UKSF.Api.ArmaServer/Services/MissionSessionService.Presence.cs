@@ -44,8 +44,6 @@ public partial class MissionSessionService
             return;
         }
 
-        await performanceService.ComputeFinalFpsStatsAsync(sessionId);
-
         logger.LogInfo($"FinaliseKilledSession: finalised session '{sessionId}' — closed {openPresenceEntries.Count} open player entries");
     }
 

@@ -18,8 +18,7 @@ public interface IGameServerEventHandler
 public partial class GameServerEventHandler(
     IGameServerProcessManager processManager,
     IGameServersContext gameServersContext,
-    IMissionSessionService missionStatsService,
-    IPerformanceService performanceService,
+    IMissionSessionService missionSessionService,
     IPersistenceSessionsService persistenceSessionsService,
     IUksfLogger logger,
     INpcBrokerService npcBrokerService,
@@ -95,11 +94,11 @@ public partial class GameServerEventHandler(
         if (isConnected)
         {
             var name = data.TryGetValue("name", out var nameValue) ? nameValue.ToString() : string.Empty;
-            await missionStatsService.HandlePlayerConnectedAsync(sessionId, uid, name, now);
+            await missionSessionService.HandlePlayerConnectedAsync(sessionId, uid, name, now);
         }
         else
         {
-            await missionStatsService.HandlePlayerDisconnectedAsync(sessionId, uid, now);
+            await missionSessionService.HandlePlayerDisconnectedAsync(sessionId, uid, now);
         }
     }
 
@@ -111,39 +110,25 @@ public partial class GameServerEventHandler(
             return;
         }
 
-        var serverFps = ToIntList(data.GetValueOrDefault("server"));
-
-        var headlessClients = new List<HeadlessClientPerformance>();
-        if (data.TryGetValue("headlessClients", out var hcValue) && hcValue is List<object> hcList)
+        var serverFps = data.ContainsKey("server") ? LastReading(data["server"]) : null;
+        List<HeadlessClientFps> headless = null;
+        if (data.TryGetValue("headlessClients", out var hcValue))
         {
-            foreach (var entry in hcList)
+            headless = [];
+            foreach (var entry in ToList(hcValue))
             {
                 var hc = ToDict(entry);
                 var name = hc.GetValueOrDefault("name")?.ToString() ?? string.Empty;
-                var fps = ToIntList(hc.GetValueOrDefault("fps"));
-                if (!string.IsNullOrEmpty(name) && fps.Count > 0)
+                if (string.IsNullOrEmpty(name) || !hc.ContainsKey("fps") || LastReading(hc["fps"]) is not { } fps)
                 {
-                    headlessClients.Add(new HeadlessClientPerformance { Name = name, Fps = fps });
+                    continue;
                 }
+
+                headless.Add(new HeadlessClientFps { Name = name, Fps = fps });
             }
         }
 
-        var players = new List<PlayerPerformance>();
-        if (data.TryGetValue("players", out var playersValue) && playersValue is List<object> playerList)
-        {
-            foreach (var entry in playerList)
-            {
-                var player = ToDict(entry);
-                var uid = player.GetValueOrDefault("uid")?.ToString() ?? string.Empty;
-                var fps = ToIntList(player.GetValueOrDefault("fps"));
-                if (!string.IsNullOrEmpty(uid) && fps.Count > 0)
-                {
-                    players.Add(new PlayerPerformance { Uid = uid, Fps = fps });
-                }
-            }
-        }
-
-        await performanceService.HandlePerformanceEventAsync(sessionId, serverFps, headlessClients, players);
+        await missionSessionService.RecordPerformanceAsync(sessionId, serverFps, headless, DateTime.UtcNow);
     }
 
     private async Task HandlePersistenceSaveEvent(GameServerEvent gameServerEvent)
@@ -165,20 +150,14 @@ public partial class GameServerEventHandler(
         logger.LogInfo($"persistence_save handled: key='{key}'");
     }
 
-    private static List<int> ToIntList(object value)
-    {
-        if (value is not List<object> list) return [];
-        var result = new List<int>(list.Count);
-        foreach (var entry in list)
-        {
-            switch (entry)
-            {
-                case long l:   result.Add((int)l); break;
-                case int i:    result.Add(i); break;
-                case double d: result.Add((int)d); break;
-            }
-        }
+    private static int? LastReading(object value) => value is List<object> list ? list.Count == 0 ? null : Reading(list[^1]) : Reading(value);
 
-        return result;
-    }
+    private static int? Reading(object value) =>
+        value switch
+        {
+            int number    => number,
+            long number   => (int)number,
+            double number => (int)number,
+            _             => null
+        };
 }

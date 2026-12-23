@@ -2,6 +2,7 @@ using System;
 using System.Linq.Expressions;
 using System.Threading;
 using System.Threading.Tasks;
+using FluentAssertions;
 using MongoDB.Driver;
 using Moq;
 using UKSF.Api.ArmaServer.DataContext;
@@ -15,12 +16,11 @@ namespace UKSF.Api.ArmaServer.Tests.Services;
 public class MissionSessionServiceFinalisationTests
 {
     private readonly Mock<IMissionSessionsContext> _sessions = new();
-    private readonly Mock<IPerformanceService> _performance = new();
     private readonly MissionSessionService _subject;
 
     public MissionSessionServiceFinalisationTests()
     {
-        _subject = new MissionSessionService(_sessions.Object, _performance.Object, new Mock<IUksfLogger>().Object);
+        _subject = new MissionSessionService(_sessions.Object, new Mock<IUksfLogger>().Object);
     }
 
     private static MissionSession RunningSession(DateTime lastBatch)
@@ -62,7 +62,7 @@ public class MissionSessionServiceFinalisationTests
 
         await _subject.FinaliseKilledSessionAsync("session-1");
 
-        _performance.Verify(x => x.ComputeFinalFpsStatsAsync(It.IsAny<string>()), Times.Never);
+        _sessions.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<MissionSession>>()), Times.Never);
     }
 
     [Fact]
@@ -104,6 +104,6 @@ public class MissionSessionServiceFinalisationTests
 
         await Task.WhenAll(_subject.FinaliseKilledSessionAsync("session-1"), _subject.FinaliseKilledSessionAsync("session-1"));
 
-        _performance.Verify(x => x.ComputeFinalFpsStatsAsync("session-1"), Times.Once);
+        stored.MissionEnded.Should().Be(lastBatch);
     }
 }

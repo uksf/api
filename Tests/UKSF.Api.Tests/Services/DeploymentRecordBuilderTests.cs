@@ -188,17 +188,14 @@ public class DeploymentRecordBuilderTests
         using var runner = TestMongo.Start();
         var database = new MongoClient(runner.ConnectionString).GetDatabase($"deployments-{ObjectId.GenerateNewId()}");
         var sessionsContext = new MissionSessionsContext(new MongoCollectionFactory(database), Mock.Of<IEventBus>());
-        var clock = new Mock<IClock>();
-        var performanceService = new PerformanceService(sessionsContext, Mock.Of<IPlayerMissionStatsContext>(), clock.Object);
-        var missionStatsService = new MissionSessionService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
+        var missionSessionService = new MissionSessionService(sessionsContext, Mock.Of<IUksfLogger>());
         var startedAt = Utc(1, 1, 10);
 
-        await missionStatsService.HandleMissionStartedAsync("session-1", "co40_op_eagle", "Altis", "Main", startedAt);
-        await missionStatsService.HandlePlayerConnectedAsync("session-1", "player", "Player", startedAt);
-        clock.Setup(x => x.UtcNow()).Returns(startedAt.AddMinutes(30));
-        await performanceService.HandlePerformanceEventAsync("session-1", [50], [], []);
+        await missionSessionService.HandleMissionStartedAsync("session-1", "co40_op_eagle", "Altis", "Main", startedAt);
+        await missionSessionService.HandlePlayerConnectedAsync("session-1", "player", "Player", startedAt);
+        await missionSessionService.RecordPerformanceAsync("session-1", 50, [], startedAt.AddMinutes(30));
 
-        var session = await missionStatsService.GetSessionAsync("session-1");
+        var session = await missionSessionService.GetSessionAsync("session-1");
         var record = DeploymentRecordBuilder.Build("player", [new PlayerMissionStats()], [session]);
 
         record.FieldHours.Should().Be(0.5);

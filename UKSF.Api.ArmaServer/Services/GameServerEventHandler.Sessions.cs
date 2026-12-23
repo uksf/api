@@ -28,12 +28,12 @@ public partial class GameServerEventHandler
                 }
 
                 npcTraceMissions?.Started(sessionId, mission, map, gameServer?.Name);
-                await missionStatsService.HandleMissionStartedAsync(sessionId, mission, map, gameServer?.Name, now);
+                await missionSessionService.HandleMissionStartedAsync(sessionId, mission, map, gameServer?.Name, now);
             };
 
             var accepted = tracked
                 ? await processManager.RecordMissionSessionAsync(apiPort, sessionId, true, EnqueueTime(data), start)
-                : (await missionStatsService.GetSessionAsync(sessionId))?.MissionEnded is null;
+                : (await missionSessionService.GetSessionAsync(sessionId))?.MissionEnded is null;
             if (!accepted)
             {
                 logger.LogWarning($"Ignoring mission_started for session '{sessionId}': it already ended or predates the server process");
@@ -52,7 +52,7 @@ public partial class GameServerEventHandler
         else
         {
             var duration = data.TryGetValue("duration", out var durationValue) && double.TryParse(durationValue?.ToString(), out var parsed) ? parsed : 0;
-            Func<Task> end = () => missionStatsService.HandleMissionEndedAsync(sessionId, duration, EnqueueTimeOr(data, now));
+            Func<Task> end = () => missionSessionService.HandleMissionEndedAsync(sessionId, duration, EnqueueTimeOr(data, now));
             if (tracked)
             {
                 await processManager.RecordMissionSessionAsync(apiPort, sessionId, false, EnqueueTime(data), end);

@@ -77,6 +77,7 @@ public sealed class TelemetryStatistics
         NormalizeMinDistances(_players.Values);
         Run.Samples.Clear();
         _mission.Gaps = TelemetryGaps.Find(Run, _coverage);
+        TelemetryFps.Apply(this);
         return new TelemetryStatisticsResult(_players, _mission);
     }
 

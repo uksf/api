@@ -11,16 +11,10 @@ public class PlayerPresence
     public DateTime? Disconnected { get; set; }
 }
 
-public class HeadlessClientPerformance
+public class HeadlessClientFps
 {
     public string Name { get; set; } = string.Empty;
-    public List<int> Fps { get; set; } = [];
-}
-
-public class PlayerPerformance
-{
-    public string Uid { get; set; } = string.Empty;
-    public List<int> Fps { get; set; } = [];
+    public int Fps { get; set; }
 }
 
 public class MissionSession : MongoObject
@@ -41,8 +35,6 @@ public class MissionSession : MongoObject
     public double? DurationSeconds { get; set; }
 
     public List<PlayerPresence> PlayerPresence { get; set; } = [];
-
-    public List<int> ServerFps { get; set; } = [];
-    public List<HeadlessClientPerformance> HeadlessClientPerformance { get; set; } = [];
-    public List<PlayerPerformance> PlayerPerformance { get; set; } = [];
+    public int? LatestServerFps { get; set; }
+    public List<HeadlessClientFps> LatestHeadlessFps { get; set; } = [];
 }

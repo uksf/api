@@ -22,7 +22,6 @@ public class GameServerEventHandlerNpcTraceTests
             Mock.Of<IGameServerProcessManager>(),
             Mock.Of<IGameServersContext>(),
             Mock.Of<IMissionSessionService>(),
-            Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
             Mock.Of<IUksfLogger>(),
             broker.Object,

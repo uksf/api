@@ -23,15 +23,6 @@ public class ResourceServerStateTests
     private static readonly DateTime Start = new(2026, 12, 12, 18, 0, 0, DateTimeKind.Utc);
 
     [Fact]
-    public void Latest_fps_skips_a_trailing_gap()
-    {
-        FpsSeries.Latest([40, 41, -5]).Should().Be(41);
-        FpsSeries.Latest([-2, -3]).Should().BeNull();
-        FpsSeries.Latest([]).Should().BeNull();
-        FpsSeries.Latest(null).Should().BeNull();
-    }
-
-    [Fact]
     public void Op_run_takes_the_mission_with_the_longest_overlap()
     {
         var run = Run(RunKinds.Op, Start, Start.AddHours(4));
@@ -111,14 +102,11 @@ public class ResourceServerStateTests
         using var runner = TestMongo.Start();
         var database = new MongoClient(runner.ConnectionString).GetDatabase($"resources-{ObjectId.GenerateNewId()}");
         var sessionsContext = new MissionSessionsContext(new MongoCollectionFactory(database), Mock.Of<IEventBus>());
-        var clock = new Mock<IClock>();
-        var performanceService = new PerformanceService(sessionsContext, Mock.Of<IPlayerMissionStatsContext>(), clock.Object);
-        var missionStatsService = new MissionSessionService(sessionsContext, performanceService, Mock.Of<IUksfLogger>());
+        var missionSessionService = new MissionSessionService(sessionsContext, Mock.Of<IUksfLogger>());
         var startedAt = new DateTime(DateTime.UtcNow.AddMinutes(-30).Ticks / TimeSpan.TicksPerSecond * TimeSpan.TicksPerSecond, DateTimeKind.Utc);
 
-        await missionStatsService.HandleMissionStartedAsync("session-1", "co40_op_eagle", "Altis", "Main", startedAt);
-        clock.Setup(x => x.UtcNow()).Returns(startedAt.AddMinutes(20));
-        await performanceService.HandlePerformanceEventAsync("session-1", [50], [], []);
+        await missionSessionService.HandleMissionStartedAsync("session-1", "co40_op_eagle", "Altis", "Main", startedAt);
+        await missionSessionService.RecordPerformanceAsync("session-1", 50, [], startedAt.AddMinutes(20));
 
         var run = new ResourceRun
         {

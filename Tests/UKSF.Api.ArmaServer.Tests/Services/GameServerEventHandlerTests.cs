@@ -23,7 +23,6 @@ public class GameServerEventHandlerTests
     private readonly Mock<IGameServerProcessManager> _mockProcessManager = new();
     private readonly Mock<IGameServersContext> _mockContext = new();
     private readonly Mock<IMissionSessionService> _mockMissionSessionService = new();
-    private readonly Mock<IPerformanceService> _mockPerformanceService = new();
     private readonly Mock<IPersistenceSessionsService> _mockPersistenceSessionsService = new();
     private readonly Mock<IUksfLogger> _mockLogger = new();
     private readonly Mock<INpcBrokerService> _mockNpcBrokerService = new();
@@ -36,7 +35,6 @@ public class GameServerEventHandlerTests
             _mockProcessManager.Object,
             _mockContext.Object,
             _mockMissionSessionService.Object,
-            _mockPerformanceService.Object,
             _mockPersistenceSessionsService.Object,
             _mockLogger.Object,
             _mockNpcBrokerService.Object,
@@ -53,71 +51,6 @@ public class GameServerEventHandlerTests
             ApiPort = apiPort,
             Data = PersistenceConversionHelpers.ToDict(parsed[1])
         };
-    }
-
-    [Fact]
-    public async Task HandleEventAsync_Performance_PassesParsedDataToPerformanceService()
-    {
-        const string sqf = "[\"performance\",[" +
-                           "[\"sessionId\",\"test-session-id\"]," +
-                           "[\"timestamp\",\"2026-04-04T18:15:17Z\"]," +
-                           "[\"server\",[60,59,61]]," +
-                           "[\"headlessClients\",[[[\"name\",\"HC1\"],[\"fps\",[55,56]]]]]," +
-                           "[\"players\",[[[\"uid\",\"76561198000000000\"],[\"fps\",[70,72]]]]]" +
-                           "]]";
-        var evt = EventFromSqf(sqf);
-
-        await _sut.HandleEventAsync(evt);
-
-        _mockPerformanceService.Verify(
-            x => x.HandlePerformanceEventAsync(
-                "test-session-id",
-                It.Is<List<int>>(l => l.SequenceEqual(new[] { 60, 59, 61 })),
-                It.Is<List<HeadlessClientPerformance>>(l => l.Count == 1 && l[0].Name == "HC1" && l[0].Fps.SequenceEqual(new[] { 55, 56 })),
-                It.Is<List<PlayerPerformance>>(l => l.Count == 1 && l[0].Uid == "76561198000000000" && l[0].Fps.SequenceEqual(new[] { 70, 72 }))
-            ),
-            Times.Once
-        );
-    }
-
-    [Fact]
-    public async Task HandleEventAsync_Performance_RealServiceProducesMongoUpdate()
-    {
-        var mockSessionsContext = new Mock<IMissionSessionsContext>();
-        var mockPlayerStatsContext = new Mock<IPlayerMissionStatsContext>();
-
-        var session = new MissionSession { SessionId = "test-session-id", MissionStarted = DateTime.UtcNow.AddMinutes(-5) };
-        mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
-                           .Returns(session);
-        mockPlayerStatsContext.Setup(x => x.GetSingle(It.IsAny<Func<PlayerMissionStats, bool>>())).Returns((PlayerMissionStats)null);
-
-        var realPerformanceService = new PerformanceService(mockSessionsContext.Object, mockPlayerStatsContext.Object, new Clock());
-
-        var sut = new GameServerEventHandler(
-            _mockProcessManager.Object,
-            _mockContext.Object,
-            _mockMissionSessionService.Object,
-            realPerformanceService,
-            _mockPersistenceSessionsService.Object,
-            _mockLogger.Object,
-            _mockNpcBrokerService.Object,
-            _mockOpSessionCaptureService.Object
-        );
-
-        const string sqf = "[\"performance\",[" +
-                           "[\"sessionId\",\"test-session-id\"]," +
-                           "[\"timestamp\",\"2026-04-04T18:15:17Z\"]," +
-                           "[\"server\",[60,59,61]]," +
-                           "[\"headlessClients\",[[[\"name\",\"HC1\"],[\"fps\",[55,56]]]]]," +
-                           "[\"players\",[[[\"uid\",\"76561198000000000\"],[\"fps\",[70,72]]]]]" +
-                           "]]";
-        var evt = EventFromSqf(sqf);
-
-        await sut.HandleEventAsync(evt);
-
-        mockSessionsContext.Verify(x => x.Update(session.Id, It.IsAny<UpdateDefinition<MissionSession>>()), Times.Exactly(2));
-
-        _mockLogger.Verify(x => x.LogError(It.IsAny<string>(), It.IsAny<Exception>()), Times.Never);
     }
 
     [Fact]

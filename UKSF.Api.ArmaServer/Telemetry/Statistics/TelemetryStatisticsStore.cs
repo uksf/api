@@ -122,5 +122,9 @@ public class TelemetryStatisticsStore(IMongoDatabase database)
                                     .Set(x => x.ExplosivesPlaced, stats.ExplosivesPlaced)
                                     .Set(x => x.TimesUnconscious, stats.TimesUnconscious)
                                     .Set(x => x.TimesInCardiacArrest, stats.TimesInCardiacArrest)
-                                    .Set(x => x.TimesInComa, stats.TimesInComa);
+                                    .Set(x => x.TimesInComa, stats.TimesInComa)
+                                    .Set(x => x.FpsAverage, stats.FpsAverage)
+                                    .Set(x => x.FpsP1, stats.FpsP1)
+                                    .Set(x => x.FpsMin, stats.FpsMin)
+                                    .Set(x => x.FpsMax, stats.FpsMax);
 }

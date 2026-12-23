@@ -24,7 +24,6 @@ public class GameServerEventHandlerRoutingTests
             _mockProcessManager.Object,
             Mock.Of<IGameServersContext>(),
             Mock.Of<IMissionSessionService>(),
-            Mock.Of<IPerformanceService>(),
             Mock.Of<IPersistenceSessionsService>(),
             _mockLogger.Object,
             Mock.Of<INpcBrokerService>(),

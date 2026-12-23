@@ -59,8 +59,8 @@ public sealed class ReadingOrderContractTests : IAsyncLifetime
         {
             SessionId = "session-order",
             Mission = "Iron Wake",
-            ServerFps = [19],
-            HeadlessClientPerformance = [new HeadlessClientPerformance { Name = "Jarvis", Fps = [9] }]
+            LatestServerFps = 19,
+            LatestHeadlessFps = [new HeadlessClientFps { Name = "Jarvis", Fps = 9 }]
         };
         await _host.Database.GetCollection<MissionSession>("missionSessions").InsertOneAsync(session);
 
@@ -71,8 +71,8 @@ public sealed class ReadingOrderContractTests : IAsyncLifetime
         await _host.Database.GetCollection<MissionSession>("missionSessions")
                    .UpdateOneAsync(
                        Builders<MissionSession>.Filter.Eq(item => item.SessionId, "session-order"),
-                       Builders<MissionSession>.Update.Set(item => item.ServerFps, [19, 41])
-                                               .Set(item => item.HeadlessClientPerformance, [new HeadlessClientPerformance { Name = "Jarvis", Fps = [9, 24] }])
+                       Builders<MissionSession>.Update.Set(item => item.LatestServerFps, 41)
+                                               .Set(item => item.LatestHeadlessFps, [new HeadlessClientFps { Name = "Jarvis", Fps = 24 }])
                    );
 
         var second = await Live();
