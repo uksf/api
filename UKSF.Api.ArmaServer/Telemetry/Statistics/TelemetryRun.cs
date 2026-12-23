@@ -150,6 +150,11 @@ public sealed class TelemetryRun
 
     public TelemetrySeat SeatAt(string unit, long time) => Seats.LastOrDefault(x => x.Unit == unit && x.From <= time && time < x.To);
 
+    public string VehicleHolding(string unit, long time) => Seats.LastOrDefault(x => x.Unit == unit && x.From <= time && time <= x.To)?.Vehicle;
+
+    public string DriverOf(string vehicle, long time) =>
+        Seats.LastOrDefault(x => x.Vehicle == vehicle && x.Role == "driver" && x.From <= time && time <= x.To)?.Unit;
+
     public TelemetryControl ControlOf(string controlled, long time, int rtt, Func<int, bool> mode)
     {
         var covering = Covering(controlled, time, rtt, mode);

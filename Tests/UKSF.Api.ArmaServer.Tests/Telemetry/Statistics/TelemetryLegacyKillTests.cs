@@ -12,7 +12,7 @@ public class TelemetryLegacyKillTests
     private static readonly double[] Target = [30, 40, 1];
 
     [Fact]
-    public void Friendly_civilian_and_captive_deaths_are_direct_kills_like_legacy()
+    public void Friendly_civilian_and_captive_deaths_each_have_their_own_count_and_are_not_kills()
     {
         var result = Build(
             Base()
@@ -25,18 +25,17 @@ public class TelemetryLegacyKillTests
                 .Row(4, "11:1", "2:1", "2:1")
         );
 
-        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Direct = 3 });
         result.Players["P1"]
-        .KillsByTargetType["infantry"]
-        .Types.Should()
-        .Equal(
-            new Dictionary<string, int>
+        .Kills.Should()
+        .BeEquivalentTo(
+            new KillStats
             {
-                ["B_Soldier_F"] = 1,
-                ["O_Soldier_F"] = 1,
-                ["C_man_1"] = 1
+                FriendlyFire = 1,
+                Captives = 1,
+                Civilians = 1
             }
         );
+        result.Players["P1"].KillsByTargetType.Should().BeEmpty();
     }
 
     [Fact]
@@ -130,7 +129,7 @@ public class TelemetryLegacyKillTests
     }
 
     [Fact]
-    public void A_roadkill_credits_the_instigating_driver_as_a_direct_kill_with_no_weapon()
+    public void A_vehicle_kill_with_no_collision_wound_credits_the_driver_as_a_direct_kill_with_no_weapon()
     {
         var result = Build(Base().Identity("5:1", "B_MRAP_01_F", "WEST").Row(9, "2:1", "5:1", "driver", new[] { "-1" }).At(3).Row(4, "3:1", "5:1", "2:1"));
 

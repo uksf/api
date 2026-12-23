@@ -104,19 +104,22 @@ public sealed class TelemetryStatistics
         return stats;
     }
 
-    internal string Credit(string unit, long time, int rtt, string controller = "", int? role = null)
+    internal string Credit(string unit, long time, int rtt, string controller = "", int? role = null) =>
+        CreditedUnit(unit, time, rtt, controller, role) is { } credited ? Run.Uid(credited, time) : null;
+
+    internal string CreditedUnit(string unit, long time, int rtt, string controller = "", int? role = null)
     {
-        if (controller.Length > 0) return Run.Uid(controller, time);
+        if (controller.Length > 0) return controller;
         if (Run.UnderZeus(unit, time, rtt)) return null;
         var vehicle = Run.SeatAt(unit, time)?.Vehicle ?? (Run.IsVehicle(unit) ? unit : null);
         if (vehicle is not null)
         {
             Func<int, bool> mode = role is { } wanted ? match => match == wanted : match => match > TelemetryRun.ControlMode;
             if (Run.ControlAmbiguous(vehicle, time, rtt, mode)) return null;
-            if (Run.ControlOf(vehicle, time, rtt, mode) is { } control) return Run.Uid(control.Player, time);
+            if (Run.ControlOf(vehicle, time, rtt, mode) is { } control) return control.Player;
         }
 
-        return Run.Uid(unit, time);
+        return unit;
     }
 
     internal static string Key(string key)
@@ -223,7 +226,7 @@ public sealed class TelemetryStatistics
         dealer.DamageDealtByAmmo[damageType] = dealer.DamageDealtByAmmo.GetValueOrDefault(damageType) + damage;
     }
 
-    private string WoundAttacker(TelemetryRow wound)
+    internal string WoundAttacker(TelemetryRow wound)
     {
         if (wound.Id(2).Length > 0) return wound.Id(2);
         var shooter = wound.Id(1);
