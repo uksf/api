@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using FluentAssertions;
 using UKSF.Api.ArmaServer.Models;
 using Xunit;
@@ -130,6 +131,80 @@ public class TelemetryDeathCategoryTests
 
         result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats());
         result.Mission.CasualtiesBySide["WEST"].Killed.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(3, 1, 1)]
+    [InlineData(12, 0, 1)]
+    [InlineData(14, 0, 0)]
+    public void A_driver_who_dies_or_leaves_up_to_ten_seconds_before_the_passenger_is_hurt_still_caused_the_crash(int second, int millisecond, int collisions)
+    {
+        var result = Build(
+            Squad()
+                .Row(9, "2:1", "9:1", "driver", new[] { "-1" })
+                .Row(9, "12:1", "9:1", "cargo", new[] { "0" })
+                .At(3)
+                .Row(5, "2:1", "2:1", "", "vehiclecrash", "Body", 1)
+                .Row(4, "2:1", "2:1", "")
+                .At(second, millisecond)
+                .Row(5, "12:1", "12:1", "", "vehiclecrash", "Body", 1)
+                .Row(4, "12:1", "12:1", "")
+        );
+
+        (result.Players.GetValueOrDefault("P1")?.Kills.Collisions ?? 0).Should().Be(collisions);
+    }
+
+    [Theory]
+    [InlineData("12:1", "")]
+    [InlineData("13:1", "13:1")]
+    public void A_passenger_who_bleeds_out_unconscious_long_after_the_crash_is_still_a_collision(string killer, string instigator)
+    {
+        var result = Build(
+            Squad()
+                .Row(9, "2:1", "9:1", "driver", new[] { "-1" })
+                .Row(9, "12:1", "9:1", "cargo", new[] { "0" })
+                .At(3)
+                .Row(5, "12:1", "12:1", "", "vehiclecrash", "Body", 1)
+                .Row(7, "12:1", 1)
+                .At(90)
+                .Row(4, "12:1", killer, instigator)
+        );
+
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Collisions = 1 });
+        result.Mission.CasualtiesBySide["WEST"].Killed.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(13, 0, 1)]
+    [InlineData(13, 1, 0)]
+    public void A_conscious_passenger_has_ten_seconds_to_die_of_the_crash(int second, int millisecond, int collisions)
+    {
+        var result = Build(
+            Squad()
+                .Row(9, "2:1", "9:1", "driver", new[] { "-1" })
+                .Row(9, "12:1", "9:1", "cargo", new[] { "0" })
+                .At(3)
+                .Row(5, "12:1", "12:1", "", "vehiclecrash", "Body", 1)
+                .At(second, millisecond)
+                .Row(4, "12:1", "12:1", "")
+        );
+
+        (result.Players.GetValueOrDefault("P1")?.Kills.Collisions ?? 0).Should().Be(collisions);
+    }
+
+    [Fact]
+    public void Running_over_a_captive_is_a_collision_and_not_a_captive_kill()
+    {
+        var result = Build(
+            Squad()
+                .Identity("14:1", "O_Soldier_F", "EAST", "Prisoner", "", 1)
+                .Row(9, "2:1", "9:1", "driver", new[] { "-1" })
+                .At(3)
+                .Row(5, "14:1", "9:1", "2:1", "collision", "Body", 1)
+                .Row(4, "14:1", "9:1", "2:1")
+        );
+
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { Collisions = 1 });
     }
 
     [Fact]

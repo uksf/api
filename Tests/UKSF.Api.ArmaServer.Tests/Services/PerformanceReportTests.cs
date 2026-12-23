@@ -55,7 +55,7 @@ public class PerformanceReportTests
                            "[\"sessionId\",\"session-1\"]," +
                            "[\"timestamp\",\"2026-04-04T18:15:17Z\"]," +
                            "[\"server\",48]," +
-                           "[\"headlessClients\",[[[\"name\",\"HC1\"],[\"fps\",37]],[[\"name\",\"HC1\"],[\"fps\",33]],[[\"name\",\"HC2\"],[\"fps\",12]]]]" +
+                           "[\"headlessClients\",[[[\"name\",\"HC1\"],[\"fps\",33]],[[\"name\",\"HC2\"],[\"fps\",12]]]]" +
                            "]]";
 
         var session = await Store(sqf);

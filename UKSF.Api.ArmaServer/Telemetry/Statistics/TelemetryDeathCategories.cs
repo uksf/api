@@ -40,7 +40,7 @@ internal sealed class TelemetryDeathCategories
     {
         var vehicle = wound.Text(3) == "vehiclecrash" ? Run.VehicleHolding(death.Id(0), wound.Time) :
             Run.IsVehicle(wound.Id(1))                ? wound.Id(1) : Run.VehicleHolding(wound.Id(1), wound.Time);
-        var driver = vehicle is null ? null : Run.DriverOf(vehicle, wound.Time);
+        var driver = vehicle is null ? null : Run.LatestDriver(vehicle, wound.Time, CollisionWindow);
         if (driver is null) return null;
         var credited = _statistics.CreditedUnit(driver, wound.Time, wound.Rtt, "", 2);
         return credited == death.Id(0) ? null : credited;
@@ -49,10 +49,8 @@ internal sealed class TelemetryDeathCategories
     public (string Unit, string Uid)? EnemyWhoDowned(TelemetryRow death)
     {
         var victim = death.Id(0);
-        if (LastBefore(_unconscious, death)?.Text(1) != "1") return null;
-        var recovered = _unconscious[victim].LastOrDefault(x => x.Text(1) != "1" && Precedes(x, death));
         var wound = LastBefore(_wounds, death);
-        if (wound is null || recovered is not null && Precedes(wound, recovered)) return null;
+        if (wound is null || !StayedDown(wound, death)) return null;
         if (_statistics.WoundAttacker(wound) is not { } attacker) return null;
         if (!Hostile(Run.Identity(attacker, wound.Time)?.Side, Run.Identity(victim, wound.Time)?.Side)) return null;
         var credited = _statistics.CreditedUnit(attacker, wound.Time, wound.Rtt);
@@ -63,8 +61,16 @@ internal sealed class TelemetryDeathCategories
 
     private static bool IsCombatant(string side) => side is "WEST" or "EAST" or "GUER";
 
-    private static bool Caused(TelemetryRow wound, TelemetryRow death) =>
+    private bool StayedDown(TelemetryRow wound, TelemetryRow death)
+    {
+        if (LastBefore(_unconscious, death)?.Text(1) != "1") return false;
+        var recovered = _unconscious[death.Id(0)].LastOrDefault(x => x.Text(1) != "1" && Precedes(x, death));
+        return recovered is null || !Precedes(wound, recovered);
+    }
+
+    private bool Caused(TelemetryRow wound, TelemetryRow death) =>
         death.Time - wound.Time <= CollisionWindow ||
+        StayedDown(wound, death) ||
         new[] { death.Id(1), death.Id(2) }.Any(x => x.Length > 0 && x != death.Id(0) && (x == wound.Id(1) || x == wound.Id(2)));
 
     private static TelemetryRow LastBefore(Dictionary<string, List<TelemetryRow>> rows, TelemetryRow death) =>

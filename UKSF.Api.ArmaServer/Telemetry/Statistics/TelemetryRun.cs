@@ -152,8 +152,8 @@ public sealed class TelemetryRun
 
     public string VehicleHolding(string unit, long time) => Seats.LastOrDefault(x => x.Unit == unit && x.From <= time && time <= x.To)?.Vehicle;
 
-    public string DriverOf(string vehicle, long time) =>
-        Seats.LastOrDefault(x => x.Vehicle == vehicle && x.Role == "driver" && x.From <= time && time <= x.To)?.Unit;
+    public string LatestDriver(string vehicle, long time, long leftWithin) =>
+        Seats.Where(x => x.Vehicle == vehicle && x.Role == "driver" && x.From <= time && time - leftWithin <= x.To).MaxBy(x => x.From)?.Unit;
 
     public TelemetryControl ControlOf(string controlled, long time, int rtt, Func<int, bool> mode)
     {
