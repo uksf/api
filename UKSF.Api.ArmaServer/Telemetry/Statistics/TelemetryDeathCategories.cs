@@ -5,6 +5,7 @@ namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 internal sealed class TelemetryDeathCategories
 {
     private const long CollisionWindow = 10_000;
+    private const long CrashWoundSpread = 1_000;
     private static readonly string[] CollisionDamage = ["collision", "vehiclecrash"];
 
     private readonly TelemetryStatistics _statistics;
@@ -49,7 +50,7 @@ internal sealed class TelemetryDeathCategories
     public (string Unit, string Uid)? EnemyWhoDowned(TelemetryRow death)
     {
         var victim = death.Id(0);
-        var wound = LastBefore(_wounds, death);
+        var wound = _wounds.GetValueOrDefault(victim)?.LastOrDefault(x => Precedes(x, death) && x.Text(3) != "vehiclecrash");
         if (wound is null || !StayedDown(wound, death)) return null;
         if (_statistics.WoundAttacker(wound) is not { } attacker) return null;
         if (!Hostile(Run.Identity(attacker, wound.Time)?.Side, Run.Identity(victim, wound.Time)?.Side)) return null;
@@ -68,9 +69,14 @@ internal sealed class TelemetryDeathCategories
         return recovered is null || !Precedes(wound, recovered);
     }
 
+    private bool KnockedOutUntilDeath(TelemetryRow wound, TelemetryRow death) =>
+        StayedDown(wound, death) &&
+        _unconscious[death.Id(0)].Where(x => Precedes(x, death)).Reverse().TakeWhile(x => x.Text(1) == "1").Last().Time - wound.Time is >= -CrashWoundSpread
+            and <= CollisionWindow;
+
     private bool Caused(TelemetryRow wound, TelemetryRow death) =>
         death.Time - wound.Time <= CollisionWindow ||
-        StayedDown(wound, death) ||
+        KnockedOutUntilDeath(wound, death) ||
         new[] { death.Id(1), death.Id(2) }.Any(x => x.Length > 0 && x != death.Id(0) && (x == wound.Id(1) || x == wound.Id(2)));
 
     private static TelemetryRow LastBefore(Dictionary<string, List<TelemetryRow>> rows, TelemetryRow death) =>

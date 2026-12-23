@@ -11,7 +11,7 @@ public class TelemetryDeathCategoryTests
     private static readonly double[] Origin = [0, 0, 0];
     private static readonly double[] Target = [30, 40, 1];
 
-    private static SegmentWriter Squad() =>
+    internal static SegmentWriter Squad() =>
         Base()
             .Identity("12:1", "B_Soldier_F", "WEST", "Two", "P2")
             .Identity("13:1", "O_Soldier_F", "EAST", "Red", "E1")
