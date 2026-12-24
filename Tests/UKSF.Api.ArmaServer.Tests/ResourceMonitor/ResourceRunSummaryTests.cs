@@ -87,7 +87,7 @@ public class ResourceRunSummaryTests
             Sample(T0.AddMinutes(3), 400, 9000, Server(90, 900, 9000))
         ];
 
-        var summary = ResourceRunSummary.Summarise(run, samples);
+        var summary = ResourceRunSummary.Summarise(run, samples, []);
 
         summary.RunId.Should().Be(run.Id);
         summary.RunEnd.Should().Be(T0.AddMinutes(2));
@@ -111,7 +111,7 @@ public class ResourceRunSummaryTests
             End = T0.AddMinutes(1)
         };
 
-        var summary = ResourceRunSummary.Summarise(run, [Sample(T0, 100, 1000, Server(40, 100, 1000), Untracked("other", 300, 4000))]);
+        var summary = ResourceRunSummary.Summarise(run, [Sample(T0, 100, 1000, Server(40, 100, 1000), Untracked("other", 300, 4000))], []);
 
         summary.PeakPlayers.Should().Be(99);
         summary.AvgArmaCpuCentiCores.Should().Be(300);
@@ -123,8 +123,8 @@ public class ResourceRunSummaryTests
     {
         var run = OpRun(T0, T0.AddMinutes(1));
 
-        var empty = ResourceRunSummary.Summarise(run, []);
-        var noPlayers = ResourceRunSummary.Summarise(run, [Sample(T0, 100, 1000, Server(null, null, 1000))]);
+        var empty = ResourceRunSummary.Summarise(run, [], []);
+        var noPlayers = ResourceRunSummary.Summarise(run, [Sample(T0, 100, 1000, Server(null, null, 1000))], []);
 
         empty.Samples.Should().Be(0);
         empty.PeakPlayers.Should().BeNull();
@@ -142,9 +142,9 @@ public class ResourceRunSummaryTests
     {
         var run = OpRun(T0, T0.AddMinutes(10));
 
-        var single = ResourceRunSummary.Summarise(run, [OnCores(T0, 63, 32)]);
-        var mixed = ResourceRunSummary.Summarise(run, [OnCores(T0, 63, 32), OnCores(T0.AddMinutes(1), 1, 32)]);
-        var withGaps = ResourceRunSummary.Summarise(run, [OnCores(T0, 63, 32), OnCores(T0.AddMinutes(1), null, 32), OnCores(T0.AddMinutes(2), 500, 0)]);
+        var single = ResourceRunSummary.Summarise(run, [OnCores(T0, 63, 32)], []);
+        var mixed = ResourceRunSummary.Summarise(run, [OnCores(T0, 63, 32), OnCores(T0.AddMinutes(1), 1, 32)], []);
+        var withGaps = ResourceRunSummary.Summarise(run, [OnCores(T0, 63, 32), OnCores(T0.AddMinutes(1), null, 32), OnCores(T0.AddMinutes(2), 500, 0)], []);
 
         single.AvgHostCpuPercent.Should().Be(2);
         mixed.AvgHostCpuPercent.Should().Be(1);
@@ -162,10 +162,27 @@ public class ResourceRunSummaryTests
 
         var summary = ResourceRunSummary.Summarise(
             run,
-            [Sample(T0, 100, 1000, Server(10, 100, 1000), second), Sample(T0.AddMinutes(1), 100, 1000, Server(20, 100, 1000))]
+            [Sample(T0, 100, 1000, Server(10, 100, 1000), second), Sample(T0.AddMinutes(1), 100, 1000, Server(20, 100, 1000))],
+            []
         );
 
         summary.PeakPlayers.Should().Be(25);
+    }
+
+    [Fact]
+    public void RunSummary_Should_Add_Up_Time_Above_Ninety_Percent_Load()
+    {
+        var run = OpRun(T0, T0.AddMinutes(10));
+
+        var busy = ResourceRunSummary.Summarise(
+            run,
+            [OnCores(T0, 360, 4), OnCores(T0.AddSeconds(30), 361, 4), OnCores(T0.AddSeconds(60), 400, 4), OnCores(T0.AddSeconds(90), null, 4)],
+            []
+        );
+        var unknown = ResourceRunSummary.Summarise(run, [OnCores(T0, null, 4)], []);
+
+        busy.BusyHostCpuSeconds.Should().Be(60);
+        unknown.BusyHostCpuSeconds.Should().BeNull();
     }
 
     private static ResourceSample OnCores(DateTime at, int? cpu, int cores)

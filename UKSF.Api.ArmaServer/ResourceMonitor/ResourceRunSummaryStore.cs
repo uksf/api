@@ -35,14 +35,17 @@ public class ResourceRunSummaryStore(IMongoDatabase database, IResourceStore sto
         var now = clock.UtcNow();
         var settled = (await store.RunsAsync(RunsConsidered)).Where(run => run.End is { } end && end <= now - Settle).ToList();
         var stored = await StoredAsync(settled);
-        foreach (var run in settled.Where(run => !stored.ContainsKey(run.Id)).Take(RunsPerPass))
+        foreach (var run in settled.Where(run => NeedsSummary(run, stored.GetValueOrDefault(run.Id), now)).Take(RunsPerPass))
         {
             var samples = await SamplesAsync(run, cancellationToken);
-            var summary = ResourceRunSummary.Summarise(run, samples);
+            var summary = ResourceRunSummary.Summarise(run, samples, await store.EventsAsync(run.Start, run.End.Value));
             summary.Partial = samples.Count >= sampleCap || run.Start < now - ResourceStore.SlowRetention;
-            await Summaries.InsertOneAsync(summary, cancellationToken: cancellationToken);
+            await Summaries.ReplaceOneAsync(existing => existing.RunId == run.Id, summary, new ReplaceOptions { IsUpsert = true }, cancellationToken);
         }
     }
+
+    private static bool NeedsSummary(ResourceRun run, ResourceRunSummary stored, DateTime now) =>
+        stored is null || (stored.RedAlerts is null && run.Start >= now - ResourceStore.SlowRetention);
 
     private async Task<Dictionary<string, ResourceRunSummary>> StoredAsync(List<ResourceRun> runs)
     {

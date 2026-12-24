@@ -84,6 +84,9 @@ public sealed class ResourceSummaryContractTests : IAsyncLifetime
                          "avgHostMemoryMiB",
                          "avgArmaCpuCentiCores",
                          "avgArmaMemoryMiB",
+                         "busyHostCpuSeconds",
+                         "redAlerts",
+                         "amberAlerts",
                          "partial",
                          "pending",
                          "mission"
@@ -94,6 +97,9 @@ public sealed class ResourceSummaryContractTests : IAsyncLifetime
         oldest.GetProperty("samples").GetInt32().Should().Be(1);
         oldest.GetProperty("peakPlayers").GetInt32().Should().Be(7);
         oldest.GetProperty("avgHostCpuPercent").GetInt32().Should().Be(2);
+        oldest.GetProperty("busyHostCpuSeconds").GetInt32().Should().Be(0);
+        oldest.GetProperty("redAlerts").GetInt32().Should().Be(0);
+        oldest.GetProperty("amberAlerts").GetInt32().Should().Be(0);
         oldest.GetProperty("partial").GetBoolean().Should().BeFalse();
         oldest.GetProperty("pending").GetBoolean().Should().BeFalse();
     }
