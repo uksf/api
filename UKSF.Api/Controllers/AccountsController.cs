@@ -232,6 +232,14 @@ public class AccountsController(
     public async Task ChangePassword([FromBody] ChangePasswordRequest changePasswordRequest)
     {
         var contextId = httpContextService.GetUserId();
+        var storedPassword = accountContext.GetSingle(contextId).Password;
+        if (changePasswordRequest.CurrentPassword != null &&
+            !string.IsNullOrEmpty(storedPassword) &&
+            !BCrypt.Net.BCrypt.Verify(changePasswordRequest.CurrentPassword, storedPassword))
+        {
+            throw new BadRequestException("That is not your current password");
+        }
+
         await accountContext.Update(contextId, x => x.Password, BCrypt.Net.BCrypt.HashPassword(changePasswordRequest.Password));
         logger.LogAudit($"Password changed for {contextId}");
     }
