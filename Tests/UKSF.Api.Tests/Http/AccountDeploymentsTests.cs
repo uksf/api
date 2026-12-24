@@ -13,14 +13,12 @@ using UKSF.Api.Core;
 using UKSF.Api.Core.Models.Domain;
 using UKSF.Api.Core.Services;
 using Xunit;
+using static UKSF.Api.Tests.Http.AccountDeploymentsFixture;
 
 namespace UKSF.Api.Tests.Http;
 
 public sealed class AccountDeploymentsTests : IAsyncLifetime
 {
-    private const string PlayerUid = "76561198000000001";
-    private const string OtherUid = "76561198000000002";
-
     private const string EmptyRecord =
         """{"operations":0,"fieldHours":0,"lastDeployed":null,"mostPlayedMap":null,"mostPlayedCampaign":null,"campaigns":null,"attendance":[],"inField":{"accuracyPercent":null,"onFootMetres":0,"flownMetres":null,"timesWounded":0,"timesUnconscious":0,"explosivesPlaced":0}}""";
 
@@ -49,108 +47,6 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
         await _host.DisposeAsync();
     }
 
-    private static DateTime Utc(int month, int day, int hour, int minute = 0) => new(2026, month, day, hour, minute, 0, DateTimeKind.Utc);
-
-    private static PlayerPresence Presence(string uid, DateTime connected, DateTime? disconnected) =>
-        new()
-        {
-            Uid = uid,
-            Connected = connected,
-            Disconnected = disconnected
-        };
-
-    private static MissionSession[] Sessions() =>
-    [
-        new()
-        {
-            SessionId = "s1",
-            Map = "Altis",
-            MissionStarted = Utc(3, 3, 19),
-            FirstEventReceived = Utc(3, 3, 19),
-            PlayerPresence = [Presence(PlayerUid, Utc(3, 3, 19), Utc(3, 3, 21, 30)), Presence(OtherUid, Utc(3, 3, 19), Utc(3, 3, 23))]
-        },
-        new()
-        {
-            SessionId = "s2",
-            Map = "Altis",
-            MissionStarted = Utc(3, 5, 19),
-            MissionEnded = Utc(3, 5, 21, 15),
-            FirstEventReceived = Utc(3, 5, 19),
-            PlayerPresence = [Presence(PlayerUid, Utc(3, 5, 19), Utc(3, 5, 20)), Presence(PlayerUid, Utc(3, 5, 20, 15), null)]
-        },
-        new()
-        {
-            SessionId = "s3",
-            Map = "Altis",
-            MissionStarted = Utc(3, 5, 22),
-            FirstEventReceived = Utc(3, 5, 22),
-            PlayerPresence = [Presence(PlayerUid, Utc(3, 5, 22), Utc(3, 5, 22, 30))]
-        },
-        new()
-        {
-            SessionId = "legacy-s4",
-            Map = "Tanoa",
-            FirstEventReceived = Utc(3, 12, 19)
-        },
-        new()
-        {
-            SessionId = "other-only",
-            Map = "Malden",
-            MissionStarted = Utc(4, 1, 19),
-            FirstEventReceived = Utc(4, 1, 19)
-        }
-    ];
-
-    private static PlayerMissionStats[] Stats() =>
-    [
-        new()
-        {
-            MissionSessionId = "s1",
-            PlayerUid = PlayerUid,
-            TotalShots = 110,
-            TotalHits = 140,
-            BallisticShots = 100,
-            BallisticHits = 30,
-            DistanceOnFoot = 1500.5,
-            DistanceInVehicle = 5000,
-            TimesWounded = 2,
-            TimesUnconscious = 1,
-            ExplosivesPlaced = 1
-        },
-        new()
-        {
-            MissionSessionId = "s2",
-            PlayerUid = PlayerUid,
-            BallisticShots = 50,
-            BallisticHits = 20,
-            DistanceOnFoot = 2000,
-            TimesWounded = 1,
-            ExplosivesPlaced = 2
-        },
-        new() { MissionSessionId = "s3", PlayerUid = PlayerUid },
-        new()
-        {
-            MissionSessionId = "legacy-s4",
-            PlayerUid = PlayerUid,
-            DistanceOnFoot = 500,
-            TimesUnconscious = 1
-        },
-        new()
-        {
-            MissionSessionId = "s1",
-            PlayerUid = OtherUid,
-            BallisticShots = 10,
-            BallisticHits = 10,
-            TimesWounded = 9
-        },
-        new()
-        {
-            MissionSessionId = "other-only",
-            PlayerUid = OtherUid,
-            DistanceOnFoot = 9999
-        }
-    ];
-
     private async Task<(HttpStatusCode Status, string Body)> Read(string accountId, string callerId, params string[] roles)
     {
         var response = await _host.As(callerId, roles).GetAsync($"/accounts/{accountId}/deployments");
@@ -158,14 +54,14 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task A_member_reads_their_own_record_derived_from_their_sessions()
+    public async Task Only_saturday_main_ops_count_and_a_restarted_op_counts_once()
     {
         var (status, body) = await Read(_deployed, _deployed, Permissions.Member);
 
         status.Should().Be(HttpStatusCode.OK);
         body.Should()
             .Be(
-                """{"operations":4,"fieldHours":null,"lastDeployed":"2026-03-12T19:00:00Z","mostPlayedMap":"Altis","mostPlayedCampaign":null,"campaigns":null,"attendance":[{"week":"2026-03-02","nights":2},{"week":"2026-03-09","nights":1}],"inField":{"accuracyPercent":null,"onFootMetres":4000.5,"flownMetres":null,"timesWounded":3,"timesUnconscious":2,"explosivesPlaced":3}}"""
+                """{"operations":2,"fieldHours":5.5,"lastDeployed":"2026-03-14T20:30:00Z","mostPlayedMap":"Tanoa","mostPlayedCampaign":null,"campaigns":null,"attendance":[{"week":"2026-03-02","nights":1},{"week":"2026-03-09","nights":1}],"inField":{"accuracyPercent":null,"onFootMetres":3500.5,"flownMetres":null,"timesWounded":3,"timesUnconscious":1,"explosivesPlaced":3}}"""
             );
     }
 
@@ -175,7 +71,7 @@ public sealed class AccountDeploymentsTests : IAsyncLifetime
         var (status, body) = await Read(_deployed, ObjectId.GenerateNewId().ToString(), Permissions.Member, Permissions.Command);
 
         status.Should().Be(HttpStatusCode.OK);
-        body.Should().Contain("\"operations\":4");
+        body.Should().Contain("\"operations\":2");
     }
 
     [Fact]

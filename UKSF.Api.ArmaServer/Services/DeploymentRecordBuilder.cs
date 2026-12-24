@@ -7,13 +7,13 @@ public static class DeploymentRecordBuilder
 {
     public static DeploymentRecord Build(string playerUid, IReadOnlyCollection<PlayerMissionStats> stats, IReadOnlyCollection<MissionSession> sessions)
     {
-        var starts = sessions.Select(StartOf).ToList();
+        var starts = sessions.Select(MainOpSession.StartOf).ToList();
         return new DeploymentRecord(
-            stats.Count,
+            starts.Select(MainOpSession.LondonDate).Distinct().Count(),
             stats.Count != sessions.Count ||
             sessions.Any(session => session.PlayerPresence == null ||
                                     !session.PlayerPresence.Any(x => x.Uid == playerUid) ||
-                                    (session.MissionEnded ?? session.LastEventReceived) < StartOf(session)
+                                    (session.MissionEnded ?? session.LastEventReceived) < MainOpSession.StartOf(session)
             )
                 ? null
                 : Math.Round(sessions.Sum(session => HoursPresent(session, playerUid)), 1),
@@ -33,11 +33,9 @@ public static class DeploymentRecordBuilder
         );
     }
 
-    private static DateTime StartOf(MissionSession session) => session.MissionStarted ?? session.FirstEventReceived;
-
     private static double HoursPresent(MissionSession session, string playerUid)
     {
-        var start = StartOf(session);
+        var start = MainOpSession.StartOf(session);
         var end = session.MissionEnded ?? session.LastEventReceived;
         var intervals = session.PlayerPresence.Where(x => x.Uid == playerUid)
                                .Select(x => (Start: x.Connected > start ? x.Connected : start,
@@ -62,8 +60,7 @@ public static class DeploymentRecordBuilder
 
     private static List<AttendanceWeek> Attendance(IEnumerable<DateTime> starts)
     {
-        var london = TimeZoneInfo.FindSystemTimeZoneById("Europe/London");
-        return starts.Select(x => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(x, DateTimeKind.Utc), london)))
+        return starts.Select(MainOpSession.LondonDate)
                      .Distinct()
                      .GroupBy(WeekStart)
                      .OrderBy(x => x.Key)

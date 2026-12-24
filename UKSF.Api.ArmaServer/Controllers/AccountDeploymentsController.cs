@@ -25,6 +25,7 @@ public class AccountDeploymentsController(IMongoDatabase database, IAccountConte
 
     private static readonly ProjectionDefinition<MissionSession> SessionFields = Builders<MissionSession>.Projection.Include(x => x.SessionId)
                                                                                                          .Include(x => x.Map)
+                                                                                                         .Include(x => x.Server)
                                                                                                          .Include(x => x.MissionStarted)
                                                                                                          .Include(x => x.MissionEnded)
                                                                                                          .Include(x => x.FirstEventReceived)
@@ -65,6 +66,8 @@ public class AccountDeploymentsController(IMongoDatabase database, IAccountConte
                                      .Find(Builders<MissionSession>.Filter.In(x => x.SessionId, sessionIds))
                                      .Project<MissionSession>(SessionFields)
                                      .ToListAsync();
-        return DeploymentRecordBuilder.Build(account.Steamname, stats, sessions);
+        var mainOps = sessions.Where(MainOpSession.Is).ToList();
+        var mainOpIds = mainOps.Select(x => x.SessionId).ToHashSet();
+        return DeploymentRecordBuilder.Build(account.Steamname, stats.Where(x => mainOpIds.Contains(x.MissionSessionId)).ToList(), mainOps);
     }
 }
