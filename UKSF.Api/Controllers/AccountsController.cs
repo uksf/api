@@ -232,7 +232,7 @@ public class AccountsController(
     public async Task ChangePassword([FromBody] ChangePasswordRequest changePasswordRequest)
     {
         var contextId = httpContextService.GetUserId();
-        var storedPassword = accountContext.GetSingle(contextId).Password;
+        var storedPassword = accountContext.GetSingle(contextId)?.Password;
         if (changePasswordRequest.CurrentPassword != null &&
             !string.IsNullOrEmpty(storedPassword) &&
             !BCrypt.Net.BCrypt.Verify(changePasswordRequest.CurrentPassword, storedPassword))
