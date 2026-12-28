@@ -16,6 +16,7 @@
 *.md text eol=lf
 *.txt text eol=lf
 *.sh text eol=lf
+Scripts/git-hooks/* text eol=lf
 
 # Declare files that will always have CRLF line endings on checkout
 *.ps1 text eol=crlf
