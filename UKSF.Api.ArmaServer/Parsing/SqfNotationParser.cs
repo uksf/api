@@ -39,17 +39,6 @@ public static class SqfNotationParser
         return value;
     }
 
-    /// <summary>
-    /// Parse and recursively normalise pair-lists to dictionaries.
-    ///
-    /// <para>SQF <c>HashMap</c> and an array of two-element pairs serialise identically via <c>str</c>
-    /// (e.g. <c>[["a",1],["b",2]]</c>). The persistence schema never uses arrays of <c>[string, value]</c>
-    /// pairs as positional data — every such shape in practice is a hashmap (top-level session, players,
-    /// individual object/player records, ACE medical wound buckets). This method applies the heuristic
-    /// "every element is a 2-element list whose first element is a string ⇒ dictionary" and converts
-    /// matching lists to <see cref="Dictionary{String,Object}"/>. Empty lists are kept as empty lists
-    /// (caller-side ToDict will produce an empty dict on demand).</para>
-    /// </summary>
     public static object ParseAndNormalize(string input) => Normalize(Parse(input));
 
     private static object Normalize(object value)
@@ -82,9 +71,10 @@ public static class SqfNotationParser
     private static bool LooksLikeHashmap(List<object> list)
     {
         if (list.Count == 0) return false;
+        var keys = new HashSet<string>(list.Count);
         foreach (var entry in list)
         {
-            if (entry is not List<object> pair || pair.Count != 2 || pair[0] is not string) return false;
+            if (entry is not List<object> pair || pair.Count != 2 || pair[0] is not string key || !keys.Add(key)) return false;
         }
 
         return true;

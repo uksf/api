@@ -134,6 +134,18 @@ public partial class SqfNotationParserTests
     }
 
     [Fact]
+    public void ParseAndNormalize_PairListWithRepeatedName_KeepsEveryPair()
+    {
+        var result = SqfNotationParser.ParseAndNormalize("""[["PylonRack_1Rnd_LG_scalpel",1],["PylonRack_1Rnd_LG_scalpel",0]]""");
+
+        result.Should()
+              .BeEquivalentTo(
+                  new List<object> { new List<object> { "PylonRack_1Rnd_LG_scalpel", 1L }, new List<object> { "PylonRack_1Rnd_LG_scalpel", 0L } },
+                  options => options.WithStrictOrdering()
+              );
+    }
+
+    [Fact]
     public void ParseAndNormalize_EmptyArray_StaysAsEmptyList()
     {
         SqfNotationParser.ParseAndNormalize("[]").Should().BeEquivalentTo(new List<object>());
