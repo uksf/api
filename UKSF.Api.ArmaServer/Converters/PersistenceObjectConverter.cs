@@ -29,7 +29,8 @@ public static class PersistenceObjectConverter
             AceFortify = ParseAceFortify(ToList(raw.GetValueOrDefault("aceFortify"))),
             AceMedical = ParseAceMedical(ToList(raw.GetValueOrDefault("aceMedical"))),
             AceRepair = ParseAceRepair(ToList(raw.GetValueOrDefault("aceRepair"))),
-            CustomName = ToSafeString(raw.GetValueOrDefault("customName"))
+            CustomName = ToSafeString(raw.GetValueOrDefault("customName")),
+            HitPoints = ToList(raw.GetValueOrDefault("hitPoints")).Select(ToDouble).ToArray()
         };
     }
 
@@ -58,7 +59,8 @@ public static class PersistenceObjectConverter
                 obj.AceMedical.MedicalFacility
             },
             ["aceRepair"] = new List<object> { (object)obj.AceRepair.RepairVehicle, (object)obj.AceRepair.RepairFacility },
-            ["customName"] = obj.CustomName
+            ["customName"] = obj.CustomName,
+            ["hitPoints"] = obj.HitPoints.Cast<object>().ToList()
         };
 
     private static List<TurretWeaponsEntry> ParseTurretWeapons(List<object> raw) =>
@@ -137,7 +139,8 @@ public static class PersistenceObjectConverter
             Weapons = ParseCargoSlot(ToList(raw[0])),
             Magazines = ParseCargoSlot(ToList(raw[1])),
             Items = ParseCargoSlot(ToList(raw[2])),
-            Backpacks = ParseCargoSlot(ToList(raw[3]))
+            Backpacks = ParseCargoSlot(ToList(raw[3])),
+            Contents = ToList(raw.ElementAtOrDefault(4))
         };
     }
 
@@ -216,17 +219,17 @@ public static class PersistenceObjectConverter
                )
                .ToList();
 
-    private static object SerializeInventory(InventoryContainer inv) =>
-        // Always emit the 4-slot positional shape — matches what the SQF
-        // [getWeaponCargo, getMagazineCargo, getItemCargo, getBackpackCargo] capture
-        // produces, so profile vs API comparisons line up byte-for-byte.
-        new List<object>
-        {
+    private static List<object> SerializeInventory(InventoryContainer inv)
+    {
+        List<object> slots =
+        [
             SerializeCargoSlot(inv.Weapons),
             SerializeCargoSlot(inv.Magazines),
             SerializeCargoSlot(inv.Items),
             SerializeCargoSlot(inv.Backpacks)
-        };
+        ];
+        return inv.Contents.Count == 0 ? slots : [..slots, inv.Contents];
+    }
 
     private static List<object> SerializeCargoSlot(CargoSlot slot) => new() { slot.ClassNames.Cast<object>().ToList(), slot.Counts.Cast<object>().ToList() };
 }

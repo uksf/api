@@ -13,6 +13,13 @@ public static class PersistenceBsonClassMaps
             }
         );
 
+        BsonClassMap.TryRegisterClassMap<InventoryContainer>(cm =>
+            {
+                cm.AutoMap();
+                cm.GetMemberMap(x => x.Contents).SetSerializer(PlainObjectListBsonSerializer.Instance);
+            }
+        );
+
         BsonClassMap.TryRegisterClassMap<DomainPersistenceSession>(cm =>
             {
                 cm.AutoMap();

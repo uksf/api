@@ -57,4 +57,7 @@ public class PersistenceObject
 
     [JsonPropertyName("customName")]
     public string CustomName { get; set; } = string.Empty;
+
+    [JsonPropertyName("hitPoints")]
+    public double[] HitPoints { get; set; } = [];
 }

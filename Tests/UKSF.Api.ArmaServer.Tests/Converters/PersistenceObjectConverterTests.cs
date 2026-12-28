@@ -94,7 +94,7 @@ public class PersistenceObjectConverterTests
 
         var result = PersistenceObjectConverter.ToHashmap(obj);
 
-        result.Should().HaveCount(18);
+        result.Should().HaveCount(19);
         result.Keys.Should()
               .BeEquivalentTo(
                   new[]
@@ -116,7 +116,8 @@ public class PersistenceObjectConverterTests
                       "aceFortify",
                       "aceMedical",
                       "aceRepair",
-                      "customName"
+                      "customName",
+                      "hitPoints"
                   }
               );
     }

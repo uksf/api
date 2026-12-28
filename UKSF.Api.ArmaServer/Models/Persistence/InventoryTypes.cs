@@ -24,6 +24,9 @@ public class InventoryContainer
 
     [JsonPropertyName("backpacks")]
     public CargoSlot Backpacks { get; set; } = new();
+
+    [JsonPropertyName("contents")]
+    public List<object> Contents { get; set; } = [];
 }
 
 public class AceCargoEntry
