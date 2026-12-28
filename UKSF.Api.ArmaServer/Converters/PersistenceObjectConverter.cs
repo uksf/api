@@ -121,7 +121,8 @@ public static class PersistenceObjectConverter
                        ClassName = ToSafeString(list[0]),
                        Cargo = ParseAceCargo(ToList(list[1])),
                        Inventory = ParseInventory(ToList(list[2])),
-                       CustomName = ToSafeString(list[3])
+                       CustomName = ToSafeString(list[3]),
+                       Id = ToSafeString(list.ElementAtOrDefault(4))
                    };
                }
            )
@@ -209,12 +210,10 @@ public static class PersistenceObjectConverter
         entries.Select(e => (object)new List<object> { e.ClassName, e.Offset.Cast<object>().ToList() }).ToList();
 
     private static List<object> SerializeAceCargo(List<AceCargoEntry> entries) =>
-        entries.Select(e => (object)new List<object>
+        entries.Select(e =>
                    {
-                       e.ClassName,
-                       SerializeAceCargo(e.Cargo),
-                       SerializeInventory(e.Inventory),
-                       e.CustomName
+                       List<object> entry = [e.ClassName, SerializeAceCargo(e.Cargo), SerializeInventory(e.Inventory), e.CustomName];
+                       return (object)(e.Id.Length == 0 ? entry : [..entry, e.Id]);
                    }
                )
                .ToList();

@@ -31,6 +31,9 @@ public class InventoryContainer
 
 public class AceCargoEntry
 {
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
     [JsonPropertyName("className")]
     public string ClassName { get; set; } = string.Empty;
 

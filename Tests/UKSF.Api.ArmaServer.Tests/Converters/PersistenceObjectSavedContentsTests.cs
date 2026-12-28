@@ -40,6 +40,18 @@ public class PersistenceObjectSavedContentsTests
     }
 
     [Fact]
+    public void Ace_cargo_keeps_its_persistence_id_only_when_it_has_one()
+    {
+        var cargo = List(List("Box_NATO_Equip_F", List(), Inventory(), "", "crate_002"), List("ACE_Wheel", List(), Inventory(), ""));
+        var raw = Saved(Inventory());
+        raw["aceCargo"] = cargo;
+
+        var result = SaveAndLoad(raw);
+
+        result["aceCargo"].Should().BeEquivalentTo(cargo, options => options.WithStrictOrdering());
+    }
+
+    [Fact]
     public void Hit_point_damage_survives_the_database()
     {
         var raw = Saved(Inventory());
