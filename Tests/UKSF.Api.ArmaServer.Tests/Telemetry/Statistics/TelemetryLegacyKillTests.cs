@@ -154,8 +154,8 @@ public class TelemetryLegacyKillTests
 
         result.Mission.VehiclesDestroyed.Should().Be(1);
         result.Mission.CasualtiesBySide.Should().BeEmpty();
-        result.Players["P1"].KillsByTargetType.Keys.Should().Equal("vehicle");
-        result.Players["P1"].KillsByTargetType["vehicle"].Types.Should().Equal(new Dictionary<string, int> { ["B_Truck_01_transport_F"] = 1 });
+        result.Players["P1"].Kills.Should().BeEquivalentTo(new KillStats { EmptyVehicles = 1 });
+        result.Players["P1"].KillsByTargetType.Should().BeEmpty();
         result.Players["P1"].TotalFuelLitres.Should().Be(0);
     }
 

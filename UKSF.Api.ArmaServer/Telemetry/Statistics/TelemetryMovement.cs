@@ -47,7 +47,7 @@ internal static class TelemetryMovement
                 if (used <= 0 ||
                     !double.TryParse(run.ClassExtra(status.Key, previous.Time), NumberStyles.Float, CultureInfo.InvariantCulture, out var capacity) ||
                     capacity <= 0) continue;
-                foreach (var seat in vehicleSeats.Where(x => x.From <= previous.Time && previous.Time < x.To))
+                foreach (var seat in vehicleSeats.Where(x => x.Role == "driver" && x.From <= previous.Time && previous.Time < x.To))
                     if (statistics.Player(run.Uid(seat.Unit, previous.Time)) is { } stats)
                         stats.TotalFuelLitres += used * capacity;
             }

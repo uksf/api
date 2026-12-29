@@ -53,6 +53,8 @@ public class TelemetryKillFixTests
         var server = new SegmentWriter("run", 1).At(0)
                                                 .Identity("2:222", "O_MBT_02_cannon_F", "EAST")
                                                 .Class("O_MBT_02_cannon_F", "CfgVehicles", "1200")
+                                                .Identity("2:223", "O_crew_F", "EAST")
+                                                .Row(9, "2:223", "2:222", "driver", new[] { "-1" })
                                                 .Identity("2:214", "uksf_air_reaper_raf", "WEST")
                                                 .At(14, 655)
                                                 .Row(4, "2:222", "2:214", "2:200", "", "");

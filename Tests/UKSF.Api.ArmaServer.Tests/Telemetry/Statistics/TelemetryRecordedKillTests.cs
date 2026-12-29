@@ -11,8 +11,12 @@ namespace UKSF.Api.ArmaServer.Tests.Telemetry.Statistics;
 
 public class TelemetryRecordedKillTests
 {
-    private static TelemetryStatisticsResult Build(string file) =>
-        TelemetryStatistics.Build([TelemetryRows.Parse(new StringReader(File.ReadAllText(file))).ToList()]);
+    private const string RecordedTank = "R\t14\t2:261\tO_MBT_02_cannon_F\t";
+    private const string TankDriver = "R\t14\t2:900\tO_crew_F\tEAST\nR\t9\t2:900\t2:261\tdriver\n";
+
+    private static TelemetryStatisticsResult Build(string file) => BuildText(File.ReadAllText(file));
+
+    private static TelemetryStatisticsResult BuildText(string text) => TelemetryStatistics.Build([TelemetryRows.Parse(new StringReader(text)).ToList()]);
 
     [Fact]
     public void Recorded_rifle_rows_count_the_civilian_apart_from_the_enemy_kills()
@@ -27,9 +31,28 @@ public class TelemetryRecordedKillTests
     }
 
     [Fact]
-    public void Recorded_mission_rows_keep_the_hellfire_on_the_tank_kill_and_count_each_missile_once()
+    public void Recorded_mission_rows_count_the_tank_nobody_crewed_as_an_empty_vehicle()
     {
         var result = Build("TestData/parity-mission-rows.txt");
+        var stats = result.Players["76561198041153310"];
+
+        stats.Kills.Should()
+        .BeEquivalentTo(
+            new KillStats
+            {
+                Direct = 2,
+                Civilians = 1,
+                EmptyVehicles = 1
+            }
+        );
+        stats.KillsByTargetType.Keys.Should().Equal("infantry");
+        result.Mission.VehiclesDestroyed.Should().Be(1);
+    }
+
+    [Fact]
+    public void Recorded_mission_rows_keep_the_hellfire_on_a_crewed_tank_and_count_each_missile_once()
+    {
+        var result = BuildText(File.ReadAllText("TestData/parity-mission-rows.txt").Replace(RecordedTank, TankDriver + RecordedTank));
         var stats = result.Players["76561198041153310"];
 
         stats.Kills.Should().BeEquivalentTo(new KillStats { Direct = 3, Civilians = 1 });

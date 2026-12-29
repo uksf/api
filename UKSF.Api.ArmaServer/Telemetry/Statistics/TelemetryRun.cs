@@ -90,9 +90,9 @@ public sealed class TelemetryRun
                     Men.Add(row.Id(0));
                     Vehicles.Add(row.Id(1));
                     break;
-                case 10: CloseSeat(openSeats, row.Id(0), row.Time); break;
-                case 14: AddIdentity(row); break;
-                case 25: Classes[row.Text(0)] = new TelemetryClass(row.Text(1), row.Text(3), row.Text(4)); break;
+                case 10 or 29: CloseSeat(openSeats, row.Id(0), row.Time); break;
+                case 14:       AddIdentity(row); break;
+                case 25:       Classes[row.Text(0)] = new TelemetryClass(row.Text(1), row.Text(3), row.Text(4)); break;
             }
         }
 
@@ -153,7 +153,10 @@ public sealed class TelemetryRun
     public string VehicleHolding(string unit, long time) => Seats.LastOrDefault(x => x.Unit == unit && x.From <= time && time <= x.To)?.Vehicle;
 
     public string LatestDriver(string vehicle, long time, long leftWithin) =>
-        Seats.Where(x => x.Vehicle == vehicle && x.Role == "driver" && x.From <= time && time - leftWithin <= x.To).MaxBy(x => x.From)?.Unit;
+        Crew(vehicle, time, leftWithin).Where(x => x.Role == "driver").MaxBy(x => x.From)?.Unit;
+
+    public IEnumerable<TelemetrySeat> Crew(string vehicle, long time, long leftWithin) =>
+        Seats.Where(x => x.Vehicle == vehicle && x.From <= time && time - leftWithin <= x.To);
 
     public TelemetryControl ControlOf(string controlled, long time, int rtt, Func<int, bool> mode)
     {

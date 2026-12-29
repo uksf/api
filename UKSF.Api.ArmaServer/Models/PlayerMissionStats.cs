@@ -30,6 +30,7 @@ public class KillStats
     public int Civilians { get; set; }
     public int Captives { get; set; }
     public int Collisions { get; set; }
+    public int EmptyVehicles { get; set; }
 }
 
 public class KillTargetTypeStats

@@ -5,6 +5,7 @@ namespace UKSF.Api.ArmaServer.Telemetry.Statistics;
 internal sealed class TelemetryDeathCategories
 {
     private const long CollisionWindow = 10_000;
+    private const long BailOutWindow = 10_000;
     private const long CrashWoundSpread = 1_000;
     private static readonly string[] CollisionDamage = ["collision", "vehiclecrash"];
 
@@ -29,6 +30,21 @@ internal sealed class TelemetryDeathCategories
         else if (victim.Side == attacker?.Side) kills.FriendlyFire++;
         else return false;
         return true;
+    }
+
+    public bool CountOutsideVehicleKills(KillStats kills, string vehicle, TelemetryIdentity attacker, IEnumerable<long> attackTimes)
+    {
+        var crewSides = attackTimes.Select(time => CrewSide(vehicle, time)).OfType<string>().ToList();
+        if (crewSides.Count == 0) kills.EmptyVehicles++;
+        else if (attacker is not null && crewSides.Contains(attacker.Side)) kills.FriendlyFire++;
+        else return false;
+        return true;
+    }
+
+    private string CrewSide(string vehicle, long time)
+    {
+        var commander = Run.Crew(vehicle, time, BailOutWindow).OrderByDescending(x => x.Role == "driver").ThenByDescending(x => x.From).FirstOrDefault();
+        return commander is null ? null : Run.Identity(commander.Unit, commander.From)?.Side ?? "";
     }
 
     public TelemetryRow Collision(TelemetryRow death)

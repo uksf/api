@@ -73,11 +73,22 @@ internal sealed class TelemetryKills
         var (attacker, uid, indirect) = Killer(death, instigator.Length > 0 ? instigator : killer, launch);
         if (attacker == victim || _statistics.Player(uid) is not { } stats) return;
         if (targetType == "infantry" && _categories.CountOutsideKills(stats.Kills, target, Run.Identity(attacker, death.Time))) return;
+        if (targetType == "vehicle" &&
+            _categories.CountOutsideVehicleKills(stats.Kills, victim, Run.Identity(attacker, death.Time), AttackTimes(death, uid))) return;
         AddKill(stats, targetType, target, indirect);
 
         var hit = launch?.Uid == uid ? launch : lateHits.Find(x => x.Uid == uid) ?? _lastHits.GetValueOrDefault(victim);
         if (hit is not null && hit.Uid == uid) AddWeapon(stats, hit);
     }
+
+    private IEnumerable<long> AttackTimes(TelemetryRow death, string uid) =>
+        _hitsByVictim.GetValueOrDefault(death.Id(0), [])
+                     .Where(x => x.Time < death.Time)
+                     .Select(Impact)
+                     .OfType<LastHit>()
+                     .Where(x => x.Uid == uid)
+                     .Select(x => x.Time)
+                     .Append(death.Time);
 
     private void Respawn(TelemetryRow death)
     {

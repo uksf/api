@@ -131,6 +131,7 @@ public class TelemetryKillTests
             Base()
                 .Identity("5:1", "O_MBT_02_cannon_F", "EAST")
                 .Class("O_MBT_02_cannon_F", "CfgVehicles", "99")
+                .Row(9, "3:1", "5:1", "driver", new[] { "-1" })
                 .Class("ace_hellfire_launcher_drone", "CfgWeapons", "MissileLauncher")
                 .Class("ACE_Hellfire_AGM114K_drone", "CfgAmmo", "shotMissile")
                 .At(1)

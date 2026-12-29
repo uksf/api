@@ -57,6 +57,7 @@ internal static class TelemetryStatisticsSum
         total.Kills.Civilians += stats.Kills.Civilians;
         total.Kills.Captives += stats.Kills.Captives;
         total.Kills.Collisions += stats.Kills.Collisions;
+        total.Kills.EmptyVehicles += stats.Kills.EmptyVehicles;
         AddCounts(total.BodyPartHits, stats.BodyPartHits);
         AddCounts(total.HitsByTargetType, stats.HitsByTargetType);
         AddCounts(total.KillsByWeaponType, stats.KillsByWeaponType);
