@@ -26,8 +26,6 @@ public class KillStats
 {
     public int Direct { get; set; }
     public int Indirect { get; set; }
-    public int AsVehicleCrew { get; set; }
-    public int AsUavOperator { get; set; }
     public int FriendlyFire { get; set; }
     public int Civilians { get; set; }
     public int Captives { get; set; }

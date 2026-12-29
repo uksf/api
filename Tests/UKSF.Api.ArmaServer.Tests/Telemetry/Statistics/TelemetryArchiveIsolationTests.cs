@@ -66,6 +66,43 @@ public sealed class TelemetryArchiveIsolationTests : IDisposable
         (await Players("good-run")).Kills.Direct.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("gzip")]
+    [InlineData("header")]
+    [InlineData("list field")]
+    public async Task One_corrupt_segment_is_left_out_and_the_rest_of_the_run_is_written(string fault)
+    {
+        var corrupt = fault switch
+        {
+            "gzip"   => "not-a-segment"u8.ToArray(),
+            "header" => TelemetrySegment.Seal("H\tx\tbad\tx\tx\tx\tx\tx\n"u8.ToArray()),
+            _        => TelemetrySegment.Seal("H\trun\t1\tserver\t2\t0\t0\t0\nS\t2026\t12\t17\t72000\t0\nR\t2\t1\t3:1\t30\t40\t0\t\u001e[bad\n"u8.ToArray())
+        };
+        var logger = new Mock<IUksfLogger>();
+        var pass = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => _archive, logger.Object);
+        await Store("run", Good().Sealed(), Received);
+        await Store("run", corrupt, Received, 2);
+
+        (await pass.Run(Received.AddMinutes(3), CancellationToken.None)).Should().Equal("run");
+        (await pass.Run(Received.AddMinutes(4), CancellationToken.None)).Should().BeEmpty();
+
+        (await Players("run")).Kills.Direct.Should().Be(1);
+        logger.Verify(x => x.LogError(It.Is<string>(message => message.Contains("run run") && message.Contains("1/2"))), Times.Once);
+        logger.Verify(x => x.LogError(It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task A_run_that_keeps_failing_the_same_way_is_logged_once()
+    {
+        var logger = new Mock<IUksfLogger>();
+        var pass = new TelemetryStatisticsPass(new TelemetryStatisticsStore(_database), () => _archive, logger.Object);
+        await Store("bad-run", "not-a-segment"u8.ToArray(), Received);
+
+        for (var minute = 3; minute < 8; minute++) await pass.Run(Received.AddMinutes(minute), CancellationToken.None);
+
+        logger.Verify(x => x.LogError(It.IsAny<string>()), Times.Once);
+    }
+
     [Fact]
     public async Task A_save_failure_is_logged_and_the_sibling_run_is_still_written()
     {
@@ -84,7 +121,7 @@ public sealed class TelemetryArchiveIsolationTests : IDisposable
     private async Task<PlayerMissionStats> Players(string run) =>
         await _database.GetCollection<PlayerMissionStats>("playerMissionStats").Find(x => x.MissionSessionId == run && x.PlayerUid == "P1").SingleAsync();
 
-    private async Task Store(string run, byte[] bytes, DateTime received)
+    private async Task Store(string run, byte[] bytes, DateTime received, int segNo = 1)
     {
         var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
         await File.WriteAllBytesAsync(Path.Combine(_archive, hash), bytes);
@@ -94,7 +131,7 @@ public sealed class TelemetryArchiveIsolationTests : IDisposable
             {
                 RunId = run,
                 ProducerId = 1,
-                SegNo = 1,
+                SegNo = segNo,
                 Sha256 = hash,
                 ReceivedAt = received
             }

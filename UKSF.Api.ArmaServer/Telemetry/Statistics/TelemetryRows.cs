@@ -17,6 +17,11 @@ public sealed record TelemetryRow(int Producer, long Time, int Rtt, int Kind, st
     public double Number(int index) =>
         double.TryParse(Text(index), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value) ? value : 0;
 
+    public void CheckLists()
+    {
+        for (var index = 0; index < Fields.Length; index++) Strings(index);
+    }
+
     public IReadOnlyList<string> Strings(int index)
     {
         var text = Text(index);
@@ -103,8 +108,15 @@ public static class TelemetryRows
 
         if (parts.Length == 5)
         {
-            var day = new DateTimeOffset((int)parts[0], (int)parts[1], (int)parts[2], 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
-            return day + parts[3] * 1000 + parts[4];
+            try
+            {
+                var day = new DateTimeOffset((int)parts[0], (int)parts[1], (int)parts[2], 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+                return day + parts[3] * 1000 + parts[4];
+            }
+            catch (ArgumentOutOfRangeException exception)
+            {
+                throw new TelemetryDecodeException($"malformed stamp: {exception.Message}");
+            }
         }
 
         if (parts.Length != 4)

@@ -53,8 +53,6 @@ internal static class TelemetryStatisticsSum
         total.TimesInComa += stats.TimesInComa;
         total.Kills.Direct += stats.Kills.Direct;
         total.Kills.Indirect += stats.Kills.Indirect;
-        total.Kills.AsVehicleCrew += stats.Kills.AsVehicleCrew;
-        total.Kills.AsUavOperator += stats.Kills.AsUavOperator;
         total.Kills.FriendlyFire += stats.Kills.FriendlyFire;
         total.Kills.Civilians += stats.Kills.Civilians;
         total.Kills.Captives += stats.Kills.Captives;

@@ -28,7 +28,7 @@ public partial class GameServerEventHandler
                 }
 
                 npcTraceMissions?.Started(sessionId, mission, map, gameServer?.Name);
-                await missionSessionService.HandleMissionStartedAsync(sessionId, mission, map, gameServer?.Name, now);
+                await missionSessionService.HandleMissionStartedAsync(sessionId, mission, map, gameServer?.Name, EnqueueTimeOr(data, now));
             };
 
             var accepted = tracked

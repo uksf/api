@@ -53,6 +53,8 @@ public class GameServerEventHandlerSessionTests
                     { "sessionId", sessionId },
                     { "mission", "op" },
                     { "map", "Altis" },
+                    { "uid", "76561198000000001" },
+                    { "name", "Player" },
                     { "enqueueAt", "2026-10-14T12:00:00.000Z" }
                 }
             }
@@ -118,6 +120,21 @@ public class GameServerEventHandlerSessionTests
             Times.Once
         );
         _missionStats.Verify(x => x.HandleMissionStartedAsync("new", "op", "Altis", "Main", It.IsAny<DateTime>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SessionEvents_DeliveredLate_KeepTheTimeTheyHappened()
+    {
+        var happened = new DateTime(2026, 10, 14, 12, 0, 0, DateTimeKind.Utc);
+        ProcessManagerDecides(true);
+
+        await Send("mission_started", "s1");
+        await Send("player_connected", "s1");
+        await Send("player_disconnected", "s1");
+
+        _missionStats.Verify(x => x.HandleMissionStartedAsync("s1", "op", "Altis", "Main", happened), Times.Once);
+        _missionStats.Verify(x => x.HandlePlayerConnectedAsync("s1", "76561198000000001", "Player", happened), Times.Once);
+        _missionStats.Verify(x => x.HandlePlayerDisconnectedAsync("s1", "76561198000000001", happened), Times.Once);
     }
 
     [Fact]

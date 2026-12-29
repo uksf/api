@@ -27,8 +27,10 @@ public partial class GameServerEventHandler(
     IGameServerLifecycleReports lifecycleReports = null
 ) : IGameServerEventHandler
 {
+    public static bool IsOrdered(string type) => type is "mission_started" or "player_connected" or "player_disconnected";
+
     public static bool IsAcknowledged(string type) =>
-        type is "persistence_save" or "mission_ended" || type.StartsWith("lifecycle_") || type.StartsWith("shutdown_");
+        type is "persistence_save" or "mission_ended" || IsOrdered(type) || type.StartsWith("lifecycle_") || type.StartsWith("shutdown_");
 
     public async Task HandleEventAsync(GameServerEvent gameServerEvent)
     {
@@ -89,7 +91,7 @@ public partial class GameServerEventHandler(
             return;
         }
 
-        var now = DateTime.UtcNow;
+        var now = EnqueueTimeOr(data, DateTime.UtcNow);
 
         if (isConnected)
         {

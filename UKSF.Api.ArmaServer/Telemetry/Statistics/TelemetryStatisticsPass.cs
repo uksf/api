@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using UKSF.Api.Core;
@@ -10,6 +11,7 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
     public static readonly TimeSpan Lookback = TimeSpan.FromDays(7);
     private const string FingerprintVersion = "3";
     private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly Dictionary<string, string> _failures = [];
     private int _waiting;
 
     internal int GateWaiting => Volatile.Read(ref _waiting);
@@ -21,7 +23,7 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
         {
             if (archive() is null) return null;
             var runs = new List<TelemetryStatisticsResult>();
-            foreach (var runId in runIds) runs.Add(From(await store.Segments(runId, cancellationToken)));
+            foreach (var runId in runIds) runs.Add(From(Readable(await store.Segments(runId, cancellationToken)).Segments));
             return runs.Count == 1 ? runs[0] : TelemetryStatisticsSum.Sum(runs);
         }
         finally
@@ -50,18 +52,25 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
                     step = "reading the build marker";
                     if ((await store.Build(runId, cancellationToken))?.Fingerprint == fingerprint) continue;
                     step = "building statistics";
-                    var result = From(segments);
+                    var (readable, corrupt) = Readable(segments);
+                    var result = From(readable);
                     result.Mission.TelemetryRun = runId;
-                    result.Mission.TelemetrySegments = segments.Count;
+                    result.Mission.TelemetrySegments = readable.Count;
                     step = "saving statistics";
                     await store.Save(runId, fingerprint, result, cancellationToken);
                     rebuilt.Add(runId);
+                    _failures.Remove(runId);
+                    foreach (var (segment, exception) in corrupt)
+                        logger.LogError($"Telemetry statistics run {runId} left out corrupt segment {segment.ProducerId}/{segment.SegNo}: {exception.Message}");
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException)
                 {
                     if (exception is TelemetryDecodeException) step = "decoding segments";
                     else if (step != "saving statistics" && exception is IOException or InvalidDataException) step = "reading segments";
-                    logger.LogError($"Telemetry statistics run {runId} failed while {step}: {exception.Message}");
+                    var failure = $"Telemetry statistics run {runId} failed while {step}: {exception.Message}";
+                    if (_failures.GetValueOrDefault(runId) == failure) continue;
+                    _failures[runId] = failure;
+                    logger.LogError(failure);
                 }
             }
         }
@@ -71,6 +80,27 @@ public sealed class TelemetryStatisticsPass(TelemetryStatisticsStore store, Func
         }
 
         return rebuilt;
+    }
+
+    private (List<TelemetryEntry> Segments, List<(TelemetryEntry Segment, Exception Exception)> Corrupt) Readable(IReadOnlyList<TelemetryEntry> segments)
+    {
+        var readable = new List<TelemetryEntry>();
+        var corrupt = new List<(TelemetryEntry Segment, Exception Exception)>();
+        foreach (var segment in segments)
+        {
+            try
+            {
+                foreach (var row in Rows([segment])) row.CheckLists();
+                readable.Add(segment);
+            }
+            catch (Exception exception) when (exception is TelemetryDecodeException or InvalidDataException)
+            {
+                corrupt.Add((segment, exception));
+            }
+        }
+
+        if (readable.Count == 0 && corrupt.Count > 0) ExceptionDispatchInfo.Throw(corrupt[0].Exception);
+        return (readable, corrupt);
     }
 
     private TelemetryStatisticsResult From(IReadOnlyList<TelemetryEntry> segments)

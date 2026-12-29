@@ -44,6 +44,9 @@ public class GameServerEventsControllerAcknowledgedTests
     [InlineData("lifecycle_phase")]
     [InlineData("lifecycle_participant")]
     [InlineData("lifecycle_producer")]
+    [InlineData("mission_started")]
+    [InlineData("player_connected")]
+    [InlineData("player_disconnected")]
     public async Task AcknowledgedEvent_IsHandledBeforeTheResponse(string type)
     {
         SetRequest(type);
@@ -58,6 +61,9 @@ public class GameServerEventsControllerAcknowledgedTests
     [InlineData("mission_ended")]
     [InlineData("shutdown_stopping")]
     [InlineData("lifecycle_participant")]
+    [InlineData("mission_started")]
+    [InlineData("player_connected")]
+    [InlineData("player_disconnected")]
     public async Task AcknowledgedEvent_WhenHandlingFails_ReturnsAServerErrorSoTheExtensionRetries(string type)
     {
         SetRequest(type);
@@ -66,5 +72,19 @@ public class GameServerEventsControllerAcknowledgedTests
         var result = await _sut.ReceiveEvent();
 
         result.Should().BeOfType<StatusCodeResult>().Which.StatusCode.Should().Be(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    [Theory]
+    [InlineData("mission_started")]
+    [InlineData("player_connected")]
+    [InlineData("player_disconnected")]
+    public async Task OrderedEvent_ThatCanNeverSucceed_IsAcceptedSoTheQueueBehindItIsNotBlocked(string type)
+    {
+        SetRequest(type);
+        _handler.Setup(x => x.HandleEventAsync(It.IsAny<GameServerEvent>())).ThrowsAsync(new InvalidOperationException("bad event"));
+
+        var result = await _sut.ReceiveEvent();
+
+        result.Should().BeOfType<OkResult>();
     }
 }

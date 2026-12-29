@@ -96,6 +96,22 @@ public class MissionSessionServiceTests
     }
 
     [Fact]
+    public async Task HandlePlayerConnectedAsync_WhenTheSameConnectArrivesTwice_ShouldRecordItOnce()
+    {
+        var connectedAt = new DateTime(2026, 12, 19, 19, 30, 0, DateTimeKind.Utc);
+        var session = new MissionSession
+        {
+            SessionId = "session-123", PlayerPresence = [new PlayerPresence { Uid = "76561198000000001", Connected = connectedAt }]
+        };
+        _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))
+                            .Returns(session);
+
+        await _subject.HandlePlayerConnectedAsync("session-123", "76561198000000001", "Player", connectedAt);
+
+        _mockSessionsContext.Verify(x => x.Update(It.IsAny<string>(), It.IsAny<UpdateDefinition<MissionSession>>()), Times.Never);
+    }
+
+    [Fact]
     public async Task FinaliseKilledSessionAsync_WhenSessionNotFound_ShouldDoNothing()
     {
         _mockSessionsContext.Setup(x => x.FindFirst(It.IsAny<Expression<Func<MissionSession, bool>>>(), It.IsAny<Expression<Func<MissionSession, object>>>()))

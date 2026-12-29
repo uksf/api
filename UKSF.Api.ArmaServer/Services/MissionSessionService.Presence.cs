@@ -55,6 +55,11 @@ public partial class MissionSessionService
             return;
         }
 
+        if (existing.PlayerPresence.Any(p => p.Uid == uid && (p.Connected - timestamp).Duration() < TimeSpan.FromMilliseconds(1)))
+        {
+            return;
+        }
+
         await CloseOpenPresenceAsync(existing, uid, timestamp);
 
         var presence = new PlayerPresence

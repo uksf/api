@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Driver;
 using UKSF.Api.ArmaServer.Models;
 using UKSF.Api.ArmaServer.Models.Persistence;
 using UKSF.Api.ArmaServer.Parsing;
@@ -106,6 +107,10 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
             {
                 return Undeliverable(exception.Message);
             }
+            catch (Exception exception) when (GameServerEventHandler.IsOrdered(type) && !IsTemporary(exception))
+            {
+                return Ok();
+            }
             catch (Exception)
             {
                 return StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -173,6 +178,10 @@ public class GameServerEventsController(IGameServerEventHandler eventHandler, IS
             return StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
     }
+
+    private static bool IsTemporary(Exception exception) =>
+        exception is TimeoutException or MongoConnectionException or MongoNotPrimaryException or MongoNodeIsRecoveringException
+            or MongoExecutionTimeoutException;
 
     private static async Task<byte[]> ReadBody(Stream body)
     {
