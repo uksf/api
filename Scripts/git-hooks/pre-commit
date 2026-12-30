@@ -13,8 +13,8 @@ formatted.
 
 jb runs on a temporary copy of the staged content, so unstaged changes never
 enter the commit. After every file is formatted, the hook stages the results.
-It never writes to a working file. For each working file that differs from the
-commit, it prints a command that updates the file.
+It also updates each working file that has no unstaged edits. It never changes
+a file with unstaged edits, and prints a command that updates that file.
 
 A file that fails to format is retried once on its own. If the retry also
 fails, the hook prints the jb output for that file, changes nothing, and
@@ -285,16 +285,36 @@ fi
 git read-tree -i -m "$SNAPSHOT" "$RESULT" || fail "git could not stage the formatted files. Any files that you staged while the hook ran are kept. Commit again to format them."
 echo "Code formatting completed successfully!"
 
-RESTORE="restore"
+update_clean_working_files() (
+    export GIT_INDEX_FILE="$TEMP_DIR/index"
+    edited="$TEMP_DIR/edited"
+    git read-tree "$SNAPSHOT" || return
+    git update-index -q --refresh >/dev/null
+    git diff-files --raw -z --no-abbrev > "$edited" || return
+    while IFS=' ' read -r -d '' mode _ blob _ && IFS= read -r -d '' file; do
+        printf '%s %s\t%s\0' "${mode#:}" "$blob" "$file"
+    done < "$edited" > "$TEMP_DIR/index-info"
+    target=$(export GIT_INDEX_FILE="$TEMP_DIR/target" && git read-tree "$RESULT" && git update-index -z --index-info < "$TEMP_DIR/index-info" && git write-tree) || return
+    git read-tree -m -u "$SNAPSHOT" "$target"
+)
+
+update_clean_working_files || echo "Warning: git could not update the working files." >&2
+
+COMMIT_HAS_PATHS=false
 case "${GIT_INDEX_FILE:-}" in
-    *next-index-*) RESTORE="restore --source=HEAD --staged --worktree" ;;
+    *next-index-*) COMMIT_HAS_PATHS=true ;;
 esac
 for file in "${STAGED_FILES[@]}"; do
-    git --literal-pathspecs diff --quiet -- "$file" && continue
-    printf '  git -C %q --literal-pathspecs %s -- %q\n' "$PWD" "$RESTORE" "$file"
+    restore="restore"
+    "$COMMIT_HAS_PATHS" && restore="restore --source=HEAD --staged --worktree"
+    if git --literal-pathspecs diff --quiet -- "$file"; then
+        "$COMMIT_HAS_PATHS" && ! git --literal-pathspecs diff --quiet "$SNAPSHOT" "$RESULT" -- "$file" || continue
+        restore="restore --source=HEAD --staged"
+    fi
+    printf '  git -C %q --literal-pathspecs %s -- %q\n' "$PWD" "$restore" "$file"
 done > "$TEMP_DIR/restore"
 if [ -s "$TEMP_DIR/restore" ]; then
-    echo "The commit has the formatted content, but some working files differ from it."
+    echo "The commit has the formatted content, but git status will still show changes in some of the files."
     echo "To update a file, run its command in bash after the commit succeeds. The command discards every other uncommitted change in that file:"
     cat "$TEMP_DIR/restore"
 fi

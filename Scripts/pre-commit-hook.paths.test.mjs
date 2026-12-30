@@ -73,7 +73,7 @@ test('a spaced filename does not format or stage another file that matches part 
         write('Part', 'unstaged bystander');
         const { status, output } = commit();
         assert.equal(status, 0, output);
-        assert.equal(git('status', '--porcelain'), ' M "Part.cs Whole.cs"\n?? Part.cs\n');
+        assert.equal(git('status', '--porcelain'), '?? Part.cs\n');
         assert.equal(workingCopy('Part'), 'unstaged bystander');
     });
 });

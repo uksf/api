@@ -70,7 +70,7 @@ PATH="\${PATH#*:}"
 git "$@"
 result=$?
 case "$*" in
-    "hash-object -- "*|"diff --name-only"*|"--literal-pathspecs diff"*) printf '%s' '${text}' > '${target}' ;;
+    "hash-object -- "*|"diff --name-only"*|"diff-files"*|"--literal-pathspecs diff"*) printf '%s' '${text}' > '${target}' ;;
 esac
 exit "$result"
 `;
@@ -144,6 +144,11 @@ export function withRepo(names, body, settings = 'Test.sln.DotSettings') {
                 writeFileSync(join(bin, 'git'), savingGitStub(join(repo, `${name}.cs`), text));
                 chmodSync(join(bin, 'git'), 0o755);
             },
+            addHook: (name, script) => {
+                writeFileSync(join(hooks, name), script);
+                chmodSync(join(hooks, name), 0o755);
+            },
+            removeHook: name => rmSync(join(hooks, name)),
             aFormatterFinished: () => existsSync(join(state, 'finished')),
             formatters: () => readIfPresent(join(state, 'formatters')).split(/\s+/).filter(Boolean).map(Number),
             remove: name => rmSync(join(repo, `${name}.cs`)),

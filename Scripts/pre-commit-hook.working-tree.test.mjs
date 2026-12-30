@@ -30,7 +30,7 @@ test('a file outside the repository survives when a symbolic link replaces its d
 });
 
 test('another hard link to a staged file keeps its content', () => {
-    withRepo(['Alpha'], ({ repo, outside, commit, committed }) => {
+    withRepo(['Alpha'], ({ repo, outside, commit, committed, workingCopy }) => {
         writeFileSync(outside, content('Alpha'));
         rmSync(join(repo, 'Alpha.cs'));
         linkSync(outside, join(repo, 'Alpha.cs'));
@@ -38,20 +38,7 @@ test('another hard link to a staged file keeps its content', () => {
         assert.equal(status, 0, output);
         assert.equal(readFileSync(outside, 'utf8'), content('Alpha'));
         assert.equal(committed('Alpha'), formatted('Alpha'));
-    });
-});
-
-test('each printed restore command updates one working file', () => {
-    withRepo(['Alpha', 'Edited'], ({ git, run, write, commit, workingCopy }) => {
-        write('Edited', newer);
-        const { status, output } = commit();
-        assert.equal(status, 0, output);
-        assert.equal(workingCopy('Alpha'), content('Alpha'));
-        const [restoreAlpha, ...others] = restoreCommands(output);
-        assert.equal(others.length, 1);
-        assert.equal(run('bash', ['-c', restoreAlpha]).status, 0);
         assert.equal(workingCopy('Alpha'), formatted('Alpha'));
-        assert.equal(git('status', '--porcelain'), ' M Edited.cs\n');
     });
 });
 
@@ -65,15 +52,16 @@ test('a working file that already has the formatted content is not named', () =>
     });
 });
 
-const forms = [['git commit', () => []], ['git commit -a', () => ['-a']], ['git commit with a path', name => ['--', `${name}.cs`]]];
+const forms = [['git commit with unstaged edits', () => [], 'unstaged edit'], ['git commit with a path', name => ['--', `${name}.cs`], newer]];
 
-for (const [form, args] of forms) {
+for (const [form, args, unstaged] of forms) {
     for (const name of ['Alpha', '*', '[ab]', ':(exclude)Alpha', "it's $(printf EXPANDED)", 'two\nlines']) {
         test(`the restore command for ${JSON.stringify(name)} after ${form} touches no other file`, { skip }, () => {
             withRepo([name, 'a', 'src/a'], ({ repo, git, run, write, staged, workingCopy }) => {
                 git('commit', '-q', '--no-verify', '-m', 'add');
                 write(name, newer);
                 git('--literal-pathspecs', 'add', '--', `${name}.cs`);
+                write(name, unstaged);
                 const { status, stderr } = run('git', ['--literal-pathspecs', 'commit', '-q', '-m', 'change', ...args(name)]);
                 assert.equal(status, 0, stderr);
                 write('a', 'staged edit');

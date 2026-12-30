@@ -55,7 +55,7 @@ test('a file that jb damages on a failed attempt is retried from its staged cont
         const { status, output } = commit({ JB_WRITE_ON_ATTEMPT: '1', JB_WRITE: 'damaged' });
         assert.equal(status, 0, output);
         assert.equal(committed('Flaky'), formatted('Flaky'));
-        assert.equal(workingCopy('Flaky'), content('Flaky'));
+        assert.equal(workingCopy('Flaky'), formatted('Flaky'));
     });
 });
 

@@ -49,8 +49,8 @@ for (const name of ['Alpha', 'My Alpha', 'Flaky', 'My Flaky']) {
             assert.equal(status, 0, output);
             assert.equal(committed(name), formatted(name));
             assert.equal(workingCopy(name), edited);
-            assert.equal(restoreCommands(output).length, 2, output);
-            assert.equal(workingCopy('Zulu'), content('Zulu'));
+            assert.equal(restoreCommands(output).length, 1, output);
+            assert.equal(workingCopy('Zulu'), formatted('Zulu'));
         });
     });
 }
@@ -63,7 +63,7 @@ test('unstaged edits in a file that is not staged do not stop the commit', () =>
         git('add', 'Beta.cs');
         const { status, output } = commit();
         assert.equal(status, 0, output);
-        assert.equal(git('status', '--porcelain'), ' M Alpha.cs\n M Beta.cs\n');
+        assert.equal(git('status', '--porcelain'), ' M Alpha.cs\n');
     });
 });
 
@@ -87,15 +87,14 @@ for (const [when, names, attempt] of [
     });
 }
 
-test('the commit and git restore keep the file mode', { skip: process.platform === 'win32' }, () => {
+test('the commit and the updated working files keep the file mode', { skip: process.platform === 'win32' }, () => {
     withRepo(['Alpha', 'Tool'], ({ git, run, commit }) => {
         run('chmod', ['+x', 'Tool.cs']);
         git('add', '.');
         const { status, output } = commit();
         assert.equal(status, 0, output);
         assert.match(git('ls-tree', 'HEAD'), /100644 blob \w+\tAlpha\.cs\n[^]*100755 blob \w+\tTool\.cs/);
-        git('restore', '--', '.');
-        assert.equal(git('diff-files', '--name-only'), '');
+        assert.equal(git('status', '--porcelain'), '');
     });
 });
 
@@ -117,7 +116,7 @@ test('a staged file that is missing from the working tree stays missing, and its
         assert.equal(status, 0, output);
         assert.equal(committed('Alpha'), formatted('Alpha'));
         assert.equal(committed('Gone'), formatted('Gone'));
-        assert.equal(git('status', '--porcelain'), ' M Alpha.cs\n D Gone.cs\n');
+        assert.equal(git('status', '--porcelain'), ' D Gone.cs\n');
     });
 });
 
