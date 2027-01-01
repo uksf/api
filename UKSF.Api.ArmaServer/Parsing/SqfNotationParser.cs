@@ -238,7 +238,7 @@ public static class SqfNotationParser
 
         public bool AtEnd => Position >= input.Length;
 
-        public char Peek() => input[Position];
+        public char Peek() => AtEnd ? throw new FormatException($"Unexpected end of input at position {Position}") : input[Position];
 
         public char Read()
         {

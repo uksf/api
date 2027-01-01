@@ -240,4 +240,17 @@ public partial class SqfNotationParserTests
         Action a = () => SqfNotationParser.Parse("FOOBAR");
         a.Should().Throw<FormatException>();
     }
+
+    [Fact]
+    public void Parse_EveryTruncationOfAnEvent_ThrowsFormatException()
+    {
+        const string Event = "[\"a\",[[\"k\",[]],[\"n\",-1.5e+2],[\"b\",true]]]";
+
+        for (var length = 0; length < Event.Length; length++)
+        {
+            var truncated = Event[..length];
+            var action = () => SqfNotationParser.Parse(truncated);
+            action.Should().Throw<FormatException>($"'{truncated}' is cut short");
+        }
+    }
 }
