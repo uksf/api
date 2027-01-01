@@ -1,0 +1,320 @@
+#!/usr/bin/env bash
+
+DEFAULT_JOBS=4
+DEFAULT_MAX_FILES=100
+
+usage() {
+    cat <<USAGE
+Usage: pre-commit [-h | --help | --since <commit>]
+
+Formats the staged C# files with 'jb CleanupCode' and stages the result.
+Git runs this hook without arguments on each commit. Symbolic links are not
+formatted.
+
+jb runs on a temporary copy of the staged content, so unstaged changes never
+enter the commit. After every file is formatted, the hook stages the results.
+It also updates each working file that has no unstaged edits. It never changes
+a file with unstaged edits, and prints a command that updates that file.
+
+A file that fails to format is retried once on its own. If the retry also
+fails, the hook prints the jb output for that file, changes nothing, and
+aborts the commit.
+
+If more C# files are staged than UKSF_FORMAT_MAX_FILES, the hook formats
+nothing, prints a --since command that formats the files separately, and lets
+the commit go ahead.
+
+Options:
+  -h, --help              Print this help and change nothing.
+  --since <commit>        Format the C# files that HEAD adds or modifies since
+                          <commit>, without a size limit. Store the result in a
+                          new commit that is not on any branch, and print how to
+                          apply it. Change no staged or working files.
+
+Environment variables (whole numbers from 1 to 99999):
+  UKSF_FORMAT_JOBS        Number of jb processes to run at the same time.
+                          Default: $DEFAULT_JOBS
+  UKSF_FORMAT_MAX_FILES   Largest number of staged C# files that the hook
+                          formats. Default: $DEFAULT_MAX_FILES
+USAGE
+}
+
+SINCE=""
+case "${1:-}" in
+    "") ;;
+    --since) SINCE="${2:?--since needs a commit}" ;;
+    -h|--help) usage; exit 0 ;;
+    *)
+        echo "Error: unknown argument '$1'." >&2
+        usage >&2
+        exit 2
+        ;;
+esac
+
+require_count() {
+    [[ "$2" =~ ^[1-9][0-9]{0,4}$ ]] && return
+    echo "Error: $1 must be a whole number from 1 to 99999, but it is '$2'." >&2
+    exit 2
+}
+
+MAX_JOBS="${UKSF_FORMAT_JOBS:-$DEFAULT_JOBS}"
+MAX_FILES="${UKSF_FORMAT_MAX_FILES:-$DEFAULT_MAX_FILES}"
+require_count UKSF_FORMAT_JOBS "$MAX_JOBS"
+require_count UKSF_FORMAT_MAX_FILES "$MAX_FILES"
+
+unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS
+
+TEMP_DIR=$(mktemp -d) || exit 1
+WORKERS=()
+
+signal_workers() {
+    local worker
+    local reached=1
+    for worker in "${WORKERS[@]}" $!; do
+        kill "-$1" -- "-$worker" 2>/dev/null && reached=0
+    done
+    return "$reached"
+}
+
+stop_workers() {
+    local checks=0
+    signal_workers TERM
+    while signal_workers 0 && [ "$checks" -lt 100 ]; do
+        [ "$checks" -ge 20 ] && signal_workers KILL
+        sleep 0.1
+        checks=$((checks + 1))
+    done
+    WORKERS=()
+}
+
+clean_up() {
+    trap '' HUP INT TERM
+    stop_workers
+    rm -rf "$TEMP_DIR"
+}
+
+trap clean_up EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+fail() {
+    echo "Error: $1" >&2
+    exit 1
+}
+
+if [ -n "$SINCE" ]; then
+    SINCE=$(git rev-parse --verify "$SINCE^{tree}") && HEAD_COMMIT=$(git rev-parse --verify HEAD) || fail "git could not find the commits to compare."
+    cd "$(git rev-parse --show-toplevel)" || fail "could not open the repository root."
+    SNAPSHOT="$HEAD_COMMIT^{tree}"
+else
+    SNAPSHOT=$(git write-tree) || fail "git could not read the staged files."
+fi
+
+snapshot_git() {
+    GIT_INDEX_FILE="$TEMP_DIR/index" git "$@"
+}
+
+snapshot_git read-tree "$SNAPSHOT" || fail "git could not copy the list of files."
+
+echo "Running Rider code formatting..."
+
+snapshot_git diff --cached ${SINCE:+"$SINCE"} --raw -z --no-abbrev -M --diff-filter=AM > "$TEMP_DIR/staged" || fail "git could not list the staged files."
+
+STAGED_FILES=()
+STAGED_MODES=()
+while IFS=' ' read -r -d '' _ mode _ && IFS= read -r -d '' file; do
+    case "$mode:$file" in
+        *:*/bin/*|*:*/obj/*) ;;
+        100*:*.cs)
+            STAGED_FILES+=("$file")
+            STAGED_MODES+=("$mode")
+            ;;
+    esac
+done < "$TEMP_DIR/staged"
+
+TOTAL_FILES=${#STAGED_FILES[@]}
+if [ "$TOTAL_FILES" -eq 0 ]; then
+    echo "No C# files to format."
+    exit 0
+fi
+
+echo "Found $TOTAL_FILES C# files to format"
+
+if [ -z "$SINCE" ] && [ "$TOTAL_FILES" -gt "$MAX_FILES" ]; then
+    base=$(git rev-parse -q --verify HEAD) || base=$(git hash-object -t tree --stdin </dev/null) || fail "git could not find the base of the commit."
+    case "$0" in
+        /*|[A-Za-z]:*) hook="$0" ;;
+        *) hook="$PWD/$0" ;;
+    esac
+    echo "Skipped formatting: $TOTAL_FILES C# files are staged and the limit is $MAX_FILES (UKSF_FORMAT_MAX_FILES)."
+    echo "The commit goes ahead with these files unformatted."
+    echo "To format them separately, run this in bash after the commit succeeds:"
+    printf '  (cd %q && bash %q --since %s)\n' "$PWD" "$hook" "$base"
+    echo "To format them in this hook instead, which can take many minutes, set UKSF_FORMAT_MAX_FILES=$TOTAL_FILES for the commit."
+    exit 0
+fi
+
+command -v jb >/dev/null 2>&1 || fail "JetBrains Toolbox (jb) command not found. Install Rider via JetBrains Toolbox and make sure that 'jb' is in your PATH."
+
+TREE="$TEMP_DIR/tree"
+snapshot_git checkout-index -a --prefix="$TREE/" || fail "git could not copy the staged files."
+
+DOTSETTINGS_FILE=$(cd "$TREE" && find . -name '*.sln.DotSettings' -type f -print -quit)
+[ -n "$DOTSETTINGS_FILE" ] || fail "Could not find .DotSettings file in the repository."
+
+echo "Using settings file: $DOTSETTINGS_FILE"
+
+set_status() {
+    echo "$2" > "$TEMP_DIR/pending_$1" && mv "$TEMP_DIR/pending_$1" "$TEMP_DIR/status_$1"
+}
+
+get_status() {
+    cat "$TEMP_DIR/status_$1" 2>/dev/null
+}
+
+run_jb() {
+    local argument="$1"
+    case "$argument" in
+        -*) argument="./$argument" ;;
+    esac
+    cd "$TREE" && exec jb CleanupCode "$argument" --settings="$DOTSETTINGS_FILE" --verbosity="$2" </dev/null
+}
+
+format_file() {
+    local id="$1"
+    local verbosity="$2"
+    local file="${STAGED_FILES[$id]}"
+    local output="$TEMP_DIR/output_$id"
+    local exit_code blob
+
+    echo "Formatting: $file"
+    if ! snapshot_git checkout-index -f --prefix="$TREE/" -- "$file" >"$output" 2>&1; then
+        echo "Error: git could not copy the staged content." >> "$output"
+        set_status "$id" FAILED
+        return
+    fi
+
+    (run_jb "$file" "$verbosity") >"$output" 2>&1
+    exit_code=$?
+    if [ "$exit_code" -ne 0 ]; then
+        echo "jb exit code: $exit_code" >> "$output"
+        set_status "$id" FAILED
+    elif blob=$(git hash-object -w --path="$file" -- "$TREE/$file" 2>>"$output"); then
+        set_status "$id" "$blob" && echo "✓ Formatted: $file"
+    else
+        echo "Error: git could not store the formatted content." >> "$output"
+        set_status "$id" FAILED
+    fi
+}
+
+start_worker() {
+    set -m
+    format_file "$1" "$2" &
+    WORKERS+=("$!")
+    set +m
+}
+
+finish_workers() {
+    wait
+    stop_workers
+}
+
+print_failure() {
+    local file="${STAGED_FILES[$1]}"
+    echo "✗ Failed to format: $file"
+    echo "--- jb output for $file ---"
+    cat "$TEMP_DIR/output_$1" 2>/dev/null
+    echo "--- end of jb output ---"
+}
+
+for ((start = 0; start < TOTAL_FILES; start += MAX_JOBS)); do
+    end=$((start + MAX_JOBS < TOTAL_FILES ? start + MAX_JOBS : TOTAL_FILES))
+    for ((id = start; id < end; id++)); do
+        start_worker "$id" ERROR
+    done
+    finish_workers
+    echo "--- Progress: $end/$TOTAL_FILES done, $((TOTAL_FILES - end)) remaining ---"
+done
+
+for id in "${!STAGED_FILES[@]}"; do
+    if [ "$(get_status "$id")" = FAILED ]; then
+        print_failure "$id"
+        echo "Retrying on its own: ${STAGED_FILES[$id]}"
+        rm -f "$TEMP_DIR/status_$id"
+        start_worker "$id" INFO
+        finish_workers
+    fi
+done
+
+FORMATTED_BLOBS=()
+FAILED_COUNT=0
+for id in "${!STAGED_FILES[@]}"; do
+    status=$(get_status "$id")
+    case "$status" in
+        FAILED|"")
+            FAILED_COUNT=$((FAILED_COUNT + 1))
+            print_failure "$id"
+            ;;
+        *) FORMATTED_BLOBS[id]="$status" ;;
+    esac
+done
+
+if [ -z "$SINCE" ] && [ "$FAILED_COUNT" -gt 0 ]; then
+    echo "Commit aborted: $FAILED_COUNT files failed to format. The jb output for each file is above. The hook changed no files."
+    exit 1
+fi
+
+for id in "${!FORMATTED_BLOBS[@]}"; do
+    printf '%s %s\t%s\0' "${STAGED_MODES[$id]}" "${FORMATTED_BLOBS[$id]}" "${STAGED_FILES[$id]}" || fail "could not write to $TEMP_DIR."
+done > "$TEMP_DIR/index-info"
+snapshot_git update-index -z --index-info < "$TEMP_DIR/index-info" && RESULT=$(snapshot_git write-tree) || fail "git could not store the formatted files."
+
+if [ -n "$SINCE" ]; then
+    if git diff --quiet "$SNAPSHOT" "$RESULT"; then
+        echo "The formatting changes nothing."
+    else
+        result=$(git commit-tree -p "$HEAD_COMMIT" -m "Format C# files" "$RESULT") || fail "git could not store the formatted files."
+        echo "The formatted files are in a new commit that is not on your branch. Review it, then add it to your branch:"
+        printf '  git -C %q show %s\n  git -C %q cherry-pick %s\n' "$PWD" "$result" "$PWD" "$result"
+    fi
+    [ "$FAILED_COUNT" -eq 0 ] || fail "$FAILED_COUNT files failed to format and stay as they were. The jb output for each file is above."
+    exit 0
+fi
+
+git read-tree -i -m "$SNAPSHOT" "$RESULT" || fail "git could not stage the formatted files. Any files that you staged while the hook ran are kept. Commit again to format them."
+echo "Code formatting completed successfully!"
+
+update_clean_working_files() (
+    export GIT_INDEX_FILE="$TEMP_DIR/index"
+    edited="$TEMP_DIR/edited"
+    git read-tree "$SNAPSHOT" || return
+    git update-index -q --refresh >/dev/null
+    git diff-files --raw -z --no-abbrev > "$edited" || return
+    while IFS=' ' read -r -d '' mode _ blob _ && IFS= read -r -d '' file; do
+        printf '%s %s\t%s\0' "${mode#:}" "$blob" "$file"
+    done < "$edited" > "$TEMP_DIR/index-info"
+    target=$(export GIT_INDEX_FILE="$TEMP_DIR/target" && git read-tree "$RESULT" && git update-index -z --index-info < "$TEMP_DIR/index-info" && git write-tree) || return
+    git read-tree -m -u "$SNAPSHOT" "$target"
+)
+
+update_clean_working_files || echo "Warning: git could not update the working files." >&2
+
+COMMIT_HAS_PATHS=false
+case "${GIT_INDEX_FILE:-}" in
+    *next-index-*) COMMIT_HAS_PATHS=true ;;
+esac
+for file in "${STAGED_FILES[@]}"; do
+    restore="restore"
+    "$COMMIT_HAS_PATHS" && restore="restore --source=HEAD --staged --worktree"
+    if git --literal-pathspecs diff --quiet -- "$file"; then
+        "$COMMIT_HAS_PATHS" && ! git --literal-pathspecs diff --quiet "$SNAPSHOT" "$RESULT" -- "$file" || continue
+        restore="restore --source=HEAD --staged"
+    fi
+    printf '  git -C %q --literal-pathspecs %s -- %q\n' "$PWD" "$restore" "$file"
+done > "$TEMP_DIR/restore"
+if [ -s "$TEMP_DIR/restore" ]; then
+    echo "The commit has the formatted content, but git status will still show changes in some of the files."
+    echo "To update a file, run its command in bash after the commit succeeds. The command discards every other uncommitted change in that file:"
+    cat "$TEMP_DIR/restore"
+fi
