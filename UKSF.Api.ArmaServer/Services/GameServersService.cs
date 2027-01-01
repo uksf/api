@@ -132,7 +132,8 @@ public class GameServersService(
         List<GameServerMod> mods = [];
         foreach (var modsPath in availableModsFolders)
         {
-            var modFolders = new DirectoryInfo(modsPath).EnumerateDirectories("*.*", SearchOption.AllDirectories).Where(x => allowedPaths.IsMatch(x.Name));
+            var modFolders = InNameOrder(new DirectoryInfo(modsPath).EnumerateDirectories("*.*", SearchOption.AllDirectories))
+                .Where(x => allowedPaths.IsMatch(x.Name));
             foreach (var modFolder in modFolders)
             {
                 if (mods.Any(x => x.Path == modFolder.FullName))
@@ -177,7 +178,7 @@ public class GameServersService(
     public List<GameServerMod> GetEnvironmentMods(GameEnvironment environment)
     {
         var repoModsFolder = gameServerHelpers.GetGameServerModsPaths(environment);
-        var modFolders = new DirectoryInfo(repoModsFolder).EnumerateDirectories("@*", SearchOption.TopDirectoryOnly);
+        var modFolders = InNameOrder(new DirectoryInfo(repoModsFolder).EnumerateDirectories("@*", SearchOption.TopDirectoryOnly));
         return modFolders
                .Select(modFolder => new { modFolder, modFiles = new DirectoryInfo(modFolder.FullName).EnumerateFiles("*.pbo", SearchOption.AllDirectories) })
                .Where(x => x.modFiles.Any())
@@ -231,5 +232,11 @@ public class GameServersService(
     {
         await variablesContext.Update("SERVER_CONTROL_DISABLED", state);
         await serversHub.Clients.All.ReceiveDisabledState(state);
+    }
+
+    private static IEnumerable<DirectoryInfo> InNameOrder(IEnumerable<DirectoryInfo> folders)
+    {
+        return folders.OrderBy(x => x.FullName.Count(character => character == Path.DirectorySeparatorChar))
+                      .ThenBy(x => x.FullName, StringComparer.OrdinalIgnoreCase);
     }
 }

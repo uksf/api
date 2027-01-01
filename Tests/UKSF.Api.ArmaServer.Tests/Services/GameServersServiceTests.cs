@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -105,6 +107,42 @@ public class GameServersServiceTests
         var act = () => _subject.ResetServerMods("missing");
 
         act.Should().Throw<UKSF.Api.Core.Exceptions.BadRequestException>();
+    }
+
+    [Fact]
+    public void Mods_AreListedByNameWithNestedModsAndExtraFoldersLast()
+    {
+        var root = Directory.CreateTempSubdirectory("mod-order-").FullName;
+        try
+        {
+            var repo = Path.Join(root, "Repo");
+            var extra = Path.Join(root, "Extra");
+            string[] folders =
+            [
+                "@uksf_dependencies", "@CUP_Weapons", "@uksf_ace", "@uksf_ace/optionals/@ace_tracers", "@uksf_ace/optionals/@ace_particles", "@Jbad", "@CBA_A3",
+                "@uksf",
+                "@CUP_Terrains_Maps_2", "@CUP_Terrains_Maps"
+            ];
+            foreach (var folder in folders.Select(x => Path.Join(repo, x)).Append(Path.Join(extra, "@ocap")).Append(Path.Join(extra, "@KAT")))
+            {
+                Directory.CreateDirectory(Path.Join(folder, "addons"));
+                File.WriteAllText(Path.Join(folder, "addons", "main.pbo"), "");
+            }
+
+            _mockGameServersContext.Setup(x => x.GetSingle("s1")).Returns(new DomainGameServer { Id = "s1", Environment = GameEnvironment.Release });
+            _mockGameServerHelpers.Setup(x => x.GetGameServerExecutablePath(It.IsAny<DomainGameServer>())).Returns(Path.Join(root, "arma3server"));
+            _mockGameServerHelpers.Setup(x => x.GetGameServerModsPaths(GameEnvironment.Release)).Returns(repo);
+            _mockGameServerHelpers.Setup(x => x.GetGameServerExtraModsPaths()).Returns([extra]);
+            _mockGameServerHelpers.Setup(x => x.GetDlcModFoldersRegexString()).Returns("(?<!.)(vn)(?!.)");
+
+            string[] repoMods = ["@CBA_A3", "@CUP_Terrains_Maps", "@CUP_Terrains_Maps_2", "@CUP_Weapons", "@Jbad", "@uksf", "@uksf_ace", "@uksf_dependencies"];
+            _subject.GetAvailableMods("s1").Select(x => x.Name).Should().Equal([.. repoMods, "@ace_particles", "@ace_tracers", "@KAT", "@ocap"]);
+            _subject.GetEnvironmentMods(GameEnvironment.Release).Select(x => x.Name).Should().Equal(repoMods);
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
     }
 
     [Fact]
