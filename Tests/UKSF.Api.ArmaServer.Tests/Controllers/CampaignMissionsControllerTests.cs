@@ -52,7 +52,13 @@ public class CampaignMissionsControllerTests
         );
         _mockGameServers.Setup(x => x.GetServer(It.IsAny<string>())).Returns(new DomainGameServer { Name = "Main Server" });
         _mockService.Setup(x => x.ToDto(It.IsAny<DomainMission>()))
-                    .Returns<DomainMission>(m => new MissionDto { Mission = m, MissionFileState = MissionFileState.Present });
+                    .Returns<DomainMission>(m => new MissionDto
+                        {
+                            Mission = m,
+                            MissionFileState = MissionFileState.Present,
+                            HasWarno = m.Warno is not null
+                        }
+                    );
         _controller = new CampaignMissionsController(
             _mockMissions.Object,
             _mockOperations.Object,
@@ -173,6 +179,7 @@ public class CampaignMissionsControllerTests
         var full = _controller.GetByCampaign("c1").Single();
 
         summary.Mission.Warno.Should().BeNull();
+        summary.HasWarno.Should().BeTrue();
         summary.Mission.Id.Should().Be("m1");
         summary.Mission.Title.Should().Be("Alpha 1");
         full.Mission.Warno.Should().Be("<p>Long brief</p>");
