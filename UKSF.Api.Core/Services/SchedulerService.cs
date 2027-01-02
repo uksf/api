@@ -57,7 +57,12 @@ public class SchedulerService(ISchedulerContext context, IScheduledActionFactory
             return job;
         }
 
-        job = new DomainScheduledJob { Next = next, Action = actionName, ActionParameters = serializedParameters };
+        job = new DomainScheduledJob
+        {
+            Next = next,
+            Action = actionName,
+            ActionParameters = serializedParameters
+        };
 
         if (interval != TimeSpan.Zero)
         {
@@ -142,7 +147,14 @@ public class SchedulerService(ISchedulerContext context, IScheduledActionFactory
 
     private async Task SetNext(DomainScheduledJob job)
     {
-        await context.Update(job.Id, x => x.Next, job.Next);
+        try
+        {
+            await context.Update(job.Id, x => x.Next, job.Next);
+        }
+        catch (Exception exception)
+        {
+            uksfLogger.LogError(exception);
+        }
     }
 
     private bool IsCancelled(MongoObject job, CancellationTokenSource token)

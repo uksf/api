@@ -259,4 +259,28 @@ public class NotificationsServiceTests
             Times.Once
         );
     }
+
+    [Fact]
+    public async Task Add_ShouldStillSendTeamspeak_WhenTheEmailFails()
+    {
+        var failure = new TimeoutException("smtp is away");
+        var account = new DomainAccount
+        {
+            Id = "user1",
+            Email = "user@example.com",
+            MembershipState = MembershipState.Member,
+            TeamspeakIdentities = [7],
+            Settings = new AccountSettings { NotificationsEmail = true, NotificationsTeamspeak = true }
+        };
+        _mockAccountContext.Setup(x => x.GetSingle("user1")).Returns(account);
+        _mockSendEmailCommand.Setup(x => x.ExecuteAsync(It.IsAny<SendTemplatedEmailCommandArgs>())).ThrowsAsync(failure);
+        var teamspeakSent = new TaskCompletionSource<string>();
+        _mockEventBus.Setup(x => x.Send(It.IsAny<TeamspeakMessageEventData>(), It.IsAny<string>()))
+                     .Callback<EventData, string>((data, _) => teamspeakSent.TrySetResult(((TeamspeakMessageEventData)data).Message));
+
+        _subject.Add(new DomainNotification { Owner = "user1", Message = "Hi" });
+
+        (await teamspeakSent.Task.WaitAsync(TimeSpan.FromSeconds(5))).Should().Be("Hi");
+        _mockLogger.Verify(x => x.LogError(failure), Times.Once);
+    }
 }

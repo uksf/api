@@ -165,9 +165,16 @@ public class NotificationsService(
             return;
         }
 
-        await sendTemplatedEmailCommand.ExecuteAsync(
-            new SendTemplatedEmailCommandArgs(account.Email, "UKSF Notification", TemplatedEmailNames.NotificationTemplate, substitutions)
-        );
+        try
+        {
+            await sendTemplatedEmailCommand.ExecuteAsync(
+                new SendTemplatedEmailCommandArgs(account.Email, "UKSF Notification", TemplatedEmailNames.NotificationTemplate, substitutions)
+            );
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception);
+        }
     }
 
     private void SendTeamspeakNotification(DomainAccount account, string rawMessage)
