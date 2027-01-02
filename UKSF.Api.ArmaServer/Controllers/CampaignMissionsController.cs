@@ -26,11 +26,14 @@ public class CampaignMissionsController(
 {
     [HttpGet("~/campaigns/{campaignId}/missions")]
     [Authorize]
-    public IEnumerable<MissionDto> GetByCampaign([FromRoute] string campaignId)
+    public IEnumerable<MissionDto> GetByCampaign([FromRoute] string campaignId, [FromQuery] bool summary = false)
     {
         RequireVisibleCampaign(campaignId);
         var operationIds = operationsContext.Get(x => x.CampaignId == campaignId).Select(x => x.Id).ToHashSet();
-        return campaignMissionsContext.Get(x => operationIds.Contains(x.OperationId)).OrderBy(x => x.ScheduledTime).Select(campaignMissionsService.ToDto);
+        return campaignMissionsContext.Get(x => operationIds.Contains(x.OperationId))
+                                      .OrderBy(x => x.ScheduledTime)
+                                      .Select(campaignMissionsService.ToDto)
+                                      .Select(dto => summary ? WithoutWarno(dto) : dto);
     }
 
     [HttpGet]
@@ -137,6 +140,12 @@ public class CampaignMissionsController(
         }
 
         return operation;
+    }
+
+    private static MissionDto WithoutWarno(MissionDto dto)
+    {
+        dto.Mission = dto.Mission.WithoutWarno();
+        return dto;
     }
 
     private DomainMission RequireMission(string campaignId, string operationId, string missionId)

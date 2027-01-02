@@ -156,6 +156,29 @@ public class CampaignMissionsControllerTests
     }
 
     [Fact]
+    public void GetByCampaign_summary_leaves_out_the_warno_and_keeps_the_stored_mission_whole()
+    {
+        DomainOperation operation = new() { Id = "op1", CampaignId = "c1" };
+        DomainMission mission = new()
+        {
+            Id = "m1",
+            OperationId = "op1",
+            Title = "Alpha 1",
+            Warno = "<p>Long brief</p>"
+        };
+        _mockOperations.Setup(x => x.Get(It.IsAny<Func<DomainOperation, bool>>())).Returns([operation]);
+        _mockMissions.Setup(x => x.Get(It.IsAny<Func<DomainMission, bool>>())).Returns([mission]);
+
+        var summary = _controller.GetByCampaign("c1", true).Single();
+        var full = _controller.GetByCampaign("c1").Single();
+
+        summary.Mission.Warno.Should().BeNull();
+        summary.Mission.Id.Should().Be("m1");
+        summary.Mission.Title.Should().Be("Alpha 1");
+        full.Mission.Warno.Should().Be("<p>Long brief</p>");
+    }
+
+    [Fact]
     public void GetById_returns_dto_when_ancestors_match()
     {
         DomainMission mission = new()

@@ -203,6 +203,15 @@ public class CampaignMissionsServiceTests
         dto.MissionFileState.Should().Be(MissionFileState.Present);
     }
 
+    [Theory]
+    [InlineData("<p>Brief</p>", true)]
+    [InlineData("  ", false)]
+    [InlineData(null, false)]
+    public void ToDto_says_whether_the_mission_has_a_warno(string warno, bool expected)
+    {
+        _service.ToDto(new DomainMission { Warno = warno }).HasWarno.Should().Be(expected);
+    }
+
     [Fact]
     public void ToDto_includes_the_server_name()
     {

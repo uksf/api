@@ -59,7 +59,8 @@ public class CampaignMissionsService(
         {
             Mission = mission,
             MissionFileState = ResolveMissionFileState(mission.MissionName),
-            ServerName = gameServersService.GetServer(mission.ServerId)?.Name ?? ""
+            ServerName = gameServersService.GetServer(mission.ServerId)?.Name ?? "",
+            HasWarno = !string.IsNullOrWhiteSpace(mission.Warno)
         };
     }
 

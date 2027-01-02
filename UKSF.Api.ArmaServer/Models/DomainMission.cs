@@ -33,4 +33,11 @@ public class DomainMission : MongoObject
     public string LaunchedMission { get; set; }
     public DateTime? LaunchedAt { get; set; }
     public MissionAo Ao { get; set; }
+
+    public DomainMission WithoutWarno()
+    {
+        var copy = (DomainMission)MemberwiseClone();
+        copy.Warno = null;
+        return copy;
+    }
 }
