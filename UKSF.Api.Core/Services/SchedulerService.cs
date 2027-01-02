@@ -164,7 +164,15 @@ public class SchedulerService(ISchedulerContext context, IScheduledActionFactory
             return true;
         }
 
-        return context.GetSingle(job.Id) == null;
+        try
+        {
+            return context.GetSingle(job.Id) == null;
+        }
+        catch (Exception exception)
+        {
+            uksfLogger.LogError(exception);
+            return false;
+        }
     }
 
     private async Task ExecuteAction(DomainScheduledJob job)

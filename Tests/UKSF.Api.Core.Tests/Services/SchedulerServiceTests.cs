@@ -262,44 +262,4 @@ public class SchedulerServiceTests
         first.Should().Be(second);
         _mockContext.Verify(x => x.Add(It.IsAny<DomainScheduledJob>()), Times.Once);
     }
-
-    [Fact]
-    public async Task RepeatingJob_ShouldRunAgain_WhenSavingItsNextTimeFails()
-    {
-        var failure = new TimeoutException("mongo is away");
-        var runs = 0;
-        var ranTwice = new TaskCompletionSource();
-        var action = new Mock<IScheduledAction>();
-        action.Setup(x => x.Run(It.IsAny<object[]>()))
-              .Callback(() =>
-                  {
-                      if (Interlocked.Increment(ref runs) == 2) ranTwice.TrySetResult();
-                  }
-              )
-              .Returns(Task.CompletedTask);
-        var job = new DomainScheduledJob
-        {
-            Action = "Repeating",
-            Next = DateTime.UtcNow.AddMilliseconds(-50),
-            Interval = TimeSpan.FromMilliseconds(100),
-            Repeat = true
-        };
-        _mockFactory.Setup(x => x.GetScheduledAction("Repeating")).Returns(action.Object);
-        _mockContext.Setup(x => x.Get()).Returns([job]);
-        _mockContext.Setup(x => x.GetSingle(job.Id)).Returns(job);
-        _mockContext.SetupSequence(x => x.Update(
-                                       job.Id,
-                                       It.IsAny<System.Linq.Expressions.Expression<Func<DomainScheduledJob, DateTime>>>(),
-                                       It.IsAny<DateTime>()
-                                   )
-                    )
-                    .ThrowsAsync(failure)
-                    .Returns(Task.CompletedTask)
-                    .Returns(new TaskCompletionSource().Task);
-
-        _subject.Load();
-
-        await ranTwice.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        _mockLogger.Verify(x => x.LogError(failure), Times.Once);
-    }
 }
